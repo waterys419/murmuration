@@ -1,0 +1,851 @@
+extends Node3D
+## Murmuration: an evening over a marsh, and a sky full of starlings.
+
+enum { FLY, ROOST, NIGHT, DAWN }
+
+const SKIES := {
+	"golden hour": {
+		"zenith": Color(0.17, 0.25, 0.46), "mid": Color(0.55, 0.47, 0.58), "horizon": Color(1.0, 0.66, 0.36),
+		"sun": Color(1.0, 0.78, 0.45), "cloud_lit": Color(1.0, 0.66, 0.46), "cloud_dark": Color(0.36, 0.3, 0.42),
+		"cover": 0.38, "elev": 5.0, "az": 200.0, "glow": 1.0, "fog": 0.0026, "deep": Color(0.05, 0.05, 0.07),
+		"light": 1.6, "wind": 0.25, "snow": false, "storm": false, "bird": Color(0.035, 0.03, 0.04),
+	},
+	"blue dusk": {
+		"zenith": Color(0.08, 0.11, 0.27), "mid": Color(0.33, 0.3, 0.5), "horizon": Color(0.93, 0.55, 0.5),
+		"sun": Color(1.0, 0.55, 0.42), "cloud_lit": Color(0.95, 0.55, 0.6), "cloud_dark": Color(0.2, 0.2, 0.33),
+		"cover": 0.3, "elev": -1.5, "az": 160.0, "glow": 0.8, "fog": 0.003, "deep": Color(0.03, 0.035, 0.06),
+		"light": 0.5, "wind": 0.15, "snow": false, "storm": false, "bird": Color(0.025, 0.025, 0.04),
+	},
+	"storm coming": {
+		"zenith": Color(0.13, 0.15, 0.19), "mid": Color(0.3, 0.31, 0.35), "horizon": Color(0.95, 0.6, 0.32),
+		"sun": Color(1.0, 0.62, 0.3), "cloud_lit": Color(0.75, 0.5, 0.35), "cloud_dark": Color(0.13, 0.14, 0.18),
+		"cover": 0.72, "elev": 3.0, "az": 230.0, "glow": 1.0, "fog": 0.0036, "deep": Color(0.03, 0.035, 0.04),
+		"light": 1.1, "wind": 0.85, "snow": false, "storm": true, "bird": Color(0.03, 0.03, 0.035),
+	},
+	"first snow": {
+		"zenith": Color(0.3, 0.36, 0.5), "mid": Color(0.6, 0.6, 0.68), "horizon": Color(0.92, 0.8, 0.76),
+		"sun": Color(1.0, 0.86, 0.72), "cloud_lit": Color(0.9, 0.85, 0.85), "cloud_dark": Color(0.5, 0.52, 0.6),
+		"cover": 0.62, "elev": 4.0, "az": 190.0, "glow": 0.55, "fog": 0.0055, "deep": Color(0.07, 0.08, 0.1),
+		"light": 0.8, "wind": 0.3, "snow": true, "storm": false, "bird": Color(0.04, 0.04, 0.05),
+	},
+}
+const NIGHT_SKY := {
+	"zenith": Color(0.01, 0.015, 0.045), "mid": Color(0.03, 0.04, 0.09), "horizon": Color(0.1, 0.1, 0.18),
+	"sun": Color(0.5, 0.3, 0.3), "cloud_lit": Color(0.08, 0.08, 0.13), "cloud_dark": Color(0.03, 0.03, 0.06),
+	"deep": Color(0.01, 0.012, 0.02), "bird": Color(0.01, 0.01, 0.015),
+}
+const ORDER := ["golden hour", "blue dusk", "storm coming", "first snow"]
+const LINE := "No bird leads. Each one only watches a handful of neighbours, and the whole sky moves as one."
+
+var flock: Flock
+var falcon: Falcon
+var env: Environment
+var sky_mat := ShaderMaterial.new()
+var bird_mat := ShaderMaterial.new()
+var bird_mat_m: ShaderMaterial
+var falcon_mat := ShaderMaterial.new()
+var falcon_mat_m: ShaderMaterial
+var water_mat := ShaderMaterial.new()
+var reed_mat := ShaderMaterial.new()
+var land_mat := StandardMaterial3D.new()
+var sun: DirectionalLight3D
+var cam: Camera3D
+var snow: GPUParticles3D
+var sound: Node
+
+var yaw := 0.0
+var cam_h := 7.0
+var dist := 125.0
+var focus := Flock.HOME
+var idle := 0.0
+var mouse_idle := 0.0
+var rdrag := false
+var lhold := false
+var mouse := Vector2.ZERO
+var drag_vel := Vector2.ZERO
+
+var ev := 0.0
+var phase := FLY
+var phase_t := 0.0
+var auto_evening := true
+var cursor_scares := true
+var preset := "golden hour"
+var pal_a: Dictionary
+var pal_b: Dictionary
+var pal_mix := 1.0
+var clock := 0.0
+var flash := 0.0
+var flash_next := 8.0
+var wave_cool := 0.0
+var restless := 0.4
+var count_k := 0.4
+var sim_acc := 0.0
+
+var ui: CanvasLayer
+var menu: PanelContainer
+var hint: Label
+var msg: Label
+var msg_tw: Tween
+var sky_buttons := {}
+var full_btn: Button
+var sound_btn: CheckButton
+var falcon_btn: CheckButton
+var test_mode := false
+
+
+func _ready() -> void:
+	Engine.max_fps = 60
+	test_mode = "--selftest" in OS.get_cmdline_user_args()
+	pal_a = SKIES[preset]
+	pal_b = SKIES[preset]
+	_build_world()
+	_build_ui()
+	var s: Dictionary = SKIES[preset]
+	yaw = deg_to_rad(s.az) + PI
+	_apply_sky(0.0)
+	_place_camera(1.0)
+	_say("evening over the marsh", 1.5)
+	if test_mode:
+		var tr: Node = load("res://selftest.gd").new()
+		add_child(tr)
+
+
+# ---------------------------------------------------------------- world
+
+func _build_world() -> void:
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky_mat.shader = load("res://shaders/sky.gdshader")
+	sky.sky_material = sky_mat
+	sky.process_mode = Sky.PROCESS_MODE_REALTIME
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.7
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.05
+	env.glow_enabled = true
+	env.glow_intensity = 0.55
+	env.glow_bloom = 0.04
+	env.glow_hdr_threshold = 0.95
+	env.fog_enabled = true
+	env.fog_density = 0.0026
+	env.fog_aerial_perspective = 0.75
+	env.fog_sky_affect = 0.0
+	env.fog_sun_scatter = 0.25
+	env.adjustment_enabled = true
+	env.adjustment_saturation = 1.08
+	env.adjustment_contrast = 1.04
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = false
+	add_child(sun)
+
+	cam = Camera3D.new()
+	cam.fov = 58.0
+	cam.near = 0.3
+	cam.far = 6000.0
+	add_child(cam)
+	cam.current = true
+
+	var mirror := Node3D.new()
+	mirror.name = "Mirror"
+	mirror.scale = Vector3(1, -1, 1)
+	add_child(mirror)
+
+	# starlings
+	flock = Flock.new()
+	bird_mat.shader = load("res://shaders/bird.gdshader")
+	bird_mat_m = bird_mat.duplicate()
+	bird_mat_m.set_shader_parameter("mirror_sign", -1.0)
+	var bi := MultiMeshInstance3D.new()
+	bi.multimesh = flock.mm
+	bi.material_override = bird_mat
+	bi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(bi)
+	var bim := MultiMeshInstance3D.new()
+	bim.multimesh = flock.mm
+	bim.material_override = bird_mat_m
+	bim.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mirror.add_child(bim)
+
+	# the falcon
+	falcon = Falcon.new()
+	falcon_mat.shader = bird_mat.shader
+	falcon_mat.set_shader_parameter("flap_rate", 3.2)
+	falcon_mat.set_shader_parameter("flap_amp", 0.6)
+	falcon_mat_m = falcon_mat.duplicate()
+	falcon_mat_m.set_shader_parameter("mirror_sign", -1.0)
+	var fi := MultiMeshInstance3D.new()
+	fi.multimesh = falcon.mm
+	fi.material_override = falcon_mat
+	add_child(fi)
+	var fim := MultiMeshInstance3D.new()
+	fim.multimesh = falcon.mm
+	fim.material_override = falcon_mat_m
+	mirror.add_child(fim)
+
+	# water
+	water_mat.shader = load("res://shaders/water.gdshader")
+	var wm := PlaneMesh.new()
+	wm.size = Vector2(4200, 4200)
+	var wi := MeshInstance3D.new()
+	wi.mesh = wm
+	wi.material_override = water_mat
+	wi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(wi)
+
+	# land and trees
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var lm := Meshes.land(rng)
+	land_mat.vertex_color_use_as_albedo = true
+	land_mat.roughness = 1.0
+	land_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	for parent in [self, mirror]:
+		var li := MeshInstance3D.new()
+		li.mesh = lm
+		li.material_override = land_mat
+		li.position.y = 0.35
+		li.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(li)
+
+	# reed beds
+	reed_mat.shader = load("res://shaders/reed.gdshader")
+	var spots: Array = []
+	_reed_patch(spots, rng, flock.roost_c, flock.roost_r, 1500)
+	for k in 7:
+		var a := rng.randf() * TAU
+		var r := rng.randf_range(40.0, 170.0)
+		_reed_patch(spots, rng, Vector3(cos(a) * r, 0, sin(a) * r), rng.randf_range(10.0, 30.0), rng.randi_range(120, 380))
+	for k in 3400:
+		var th := rng.randf() * TAU
+		var r := Meshes.shore_radius(th) - pow(rng.randf(), 2.0) * 34.0 + 2.0
+		spots.append(Vector3(cos(th) * r, 0, sin(th) * r))
+	var variants := 3
+	for v in variants:
+		var mesh := Meshes.reed_clump(rng)
+		var mmr := MultiMesh.new()
+		mmr.transform_format = MultiMesh.TRANSFORM_3D
+		mmr.mesh = mesh
+		var mine: Array = []
+		for idx in spots.size():
+			if idx % variants == v:
+				mine.append(spots[idx])
+		mmr.instance_count = mine.size()
+		for idx in mine.size():
+			var tf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.3)), mine[idx])
+			mmr.set_instance_transform(idx, tf)
+		for parent in [self, mirror]:
+			var ri := MultiMeshInstance3D.new()
+			ri.multimesh = mmr
+			ri.material_override = reed_mat
+			ri.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(ri)
+
+	# snow
+	snow = GPUParticles3D.new()
+	snow.amount = 5000
+	snow.lifetime = 9.0
+	snow.preprocess = 9.0
+	snow.visibility_aabb = AABB(Vector3(-80, -40, -80), Vector3(160, 80, 160))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(70, 2, 70)
+	pm.direction = Vector3(0.2, -1, 0.1)
+	pm.spread = 15.0
+	pm.initial_velocity_min = 1.5
+	pm.initial_velocity_max = 3.0
+	pm.gravity = Vector3(0.4, -0.6, 0.2)
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 0.6
+	pm.turbulence_noise_scale = 6.0
+	snow.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(0.09, 0.09)
+	var sm := StandardMaterial3D.new()
+	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	sm.albedo_color = Color(0.95, 0.95, 1.0, 0.8)
+	q.material = sm
+	snow.draw_pass_1 = q
+	snow.emitting = false
+	add_child(snow)
+
+	sound = load("res://sound.gd").new()
+	add_child(sound)
+
+
+func _reed_patch(spots: Array, rng: RandomNumberGenerator, c: Vector3, r: float, k: int) -> void:
+	for i in k:
+		var a := rng.randf() * TAU
+		var d := sqrt(rng.randf()) * r
+		var p := c + Vector3(cos(a) * d * 1.2, 0, sin(a) * d * 0.85)
+		spots.append(p)
+
+
+# ---------------------------------------------------------------- sky and light
+
+func _lerp_pal(a: Dictionary, b: Dictionary, t: float, key: String):
+	var x = a[key]
+	var y = b[key]
+	if x is Color:
+		return (x as Color).lerp(y, t)
+	if x is bool:
+		return y if t > 0.5 else x
+	return lerpf(x, y, t)
+
+
+func _apply_sky(dt: float) -> void:
+	pal_mix = minf(pal_mix + dt / 3.0, 1.0)
+	var m := smoothstep(0.0, 1.0, pal_mix)
+	var night := smoothstep(0.3, 1.0, ev)
+	var p := {}
+	for key in pal_b.keys():
+		p[key] = _lerp_pal(pal_a, pal_b, m, key)
+	for key in NIGHT_SKY.keys():
+		p[key] = (p[key] as Color).lerp(NIGHT_SKY[key], night)
+	var elev := deg_to_rad(float(p.elev) - ev * 12.0)
+	var az := deg_to_rad(float(p.az))
+	var sd := Vector3(cos(elev) * sin(az), sin(elev), cos(elev) * cos(az))
+	var glow: float = p.glow * (1.0 - night * 0.8)
+	sky_mat.set_shader_parameter("zenith", p.zenith)
+	sky_mat.set_shader_parameter("mid", p.mid)
+	sky_mat.set_shader_parameter("horizon", p.horizon)
+	sky_mat.set_shader_parameter("sun_col", p.sun)
+	sky_mat.set_shader_parameter("cloud_lit", p.cloud_lit)
+	sky_mat.set_shader_parameter("cloud_dark", p.cloud_dark)
+	sky_mat.set_shader_parameter("cover", p.cover)
+	sky_mat.set_shader_parameter("sun_dir", sd)
+	sky_mat.set_shader_parameter("sun_glow", glow)
+	sky_mat.set_shader_parameter("stars", smoothstep(0.55, 1.0, ev))
+	sky_mat.set_shader_parameter("clock", clock)
+	sky_mat.set_shader_parameter("flash", flash)
+	var energy := clampf((rad_to_deg(elev) + 4.0) / 10.0, 0.0, 1.0) * float(p.light)
+	sun.light_energy = energy + flash * 1.5
+	sun.light_color = p.sun
+	if sd.y > -0.99:
+		sun.look_at_from_position(sd * 50.0, Vector3.ZERO, Vector3.UP if absf(sd.y) < 0.95 else Vector3.FORWARD)
+	env.ambient_light_energy = lerpf(0.75, 0.25, night)
+	env.fog_density = p.fog
+	env.fog_light_color = (p.horizon as Color).lerp(p.mid, 0.4)
+	env.fog_light_energy = lerpf(1.0, 0.4, night)
+	var bird: Color = p.bird
+	var glint: Color = (p.sun as Color) * 0.5 * glow
+	for mat in [bird_mat, bird_mat_m, falcon_mat, falcon_mat_m]:
+		mat.set_shader_parameter("bird_col", bird)
+		mat.set_shader_parameter("glint_col", glint)
+		mat.set_shader_parameter("sun_dir", sd)
+		mat.set_shader_parameter("clock", clock)
+	var wv := PackedVector4Array()
+	for w in flock.waves:
+		wv.append(Vector4(w.x, w.y, w.z, w.w - flock.t + clock))
+	while wv.size() < 4:
+		wv.append(Vector4(0, -1000, 0, -100))
+	bird_mat.set_shader_parameter("waves", wv)
+	bird_mat_m.set_shader_parameter("waves", wv)
+	water_mat.set_shader_parameter("deep_col", p.deep)
+	water_mat.set_shader_parameter("haze_col", env.fog_light_color * lerpf(1.0, 0.5, night))
+	water_mat.set_shader_parameter("sun_col", (p.sun as Color) * glow)
+	water_mat.set_shader_parameter("sun_dir", sd)
+	water_mat.set_shader_parameter("clock", clock)
+	var wind: float = p.wind
+	if p.storm:
+		wind += 0.35 * (0.5 + 0.5 * sin(clock * 0.7)) * (0.5 + 0.5 * sin(clock * 1.9))
+	wind += flock.gust * 0.012
+	water_mat.set_shader_parameter("wind", wind)
+	water_mat.set_shader_parameter("haze", float(p.fog) * 0.8)
+	reed_mat.set_shader_parameter("wind", wind)
+	reed_mat.set_shader_parameter("clock", clock)
+	reed_mat.set_shader_parameter("base_col", Color(0.03, 0.035, 0.02).lerp(Color(0.01, 0.01, 0.01), night))
+	reed_mat.set_shader_parameter("tip_col", Color(0.32, 0.24, 0.13).lerp(Color(0.04, 0.04, 0.05), night))
+	land_mat.albedo_color = Color(1, 1, 1).lerp(Color(0.4, 0.4, 0.5), night)
+	snow.emitting = p.snow and pal_mix > 0.3
+	flock.restless = clampf(restless + (0.25 if p.storm else 0.0), 0.0, 1.0)
+
+
+func set_sky(name: String) -> void:
+	if name == preset and pal_mix >= 1.0:
+		return
+	var m := smoothstep(0.0, 1.0, pal_mix)
+	var cur := {}
+	for key in pal_b.keys():
+		cur[key] = _lerp_pal(pal_a, pal_b, m, key)
+	pal_a = cur
+	pal_b = SKIES[name]
+	pal_mix = 0.0
+	preset = name
+	for k in sky_buttons.keys():
+		sky_buttons[k].set_pressed_no_signal(k == name)
+
+
+# ---------------------------------------------------------------- evening and roost
+
+func start_roost() -> void:
+	if phase == ROOST or phase == NIGHT:
+		return
+	phase = ROOST
+	phase_t = 0.0
+	flock.roosting = true
+	flock.roost_prog = 0.0
+	_say("down they go, into the reeds for the night", 0.0)
+
+
+func new_evening() -> void:
+	phase = DAWN
+	phase_t = 0.0
+	flock.lift_off()
+	_say("another evening", 0.0)
+
+
+func _update_phase(dt: float) -> void:
+	phase_t += dt
+	match phase:
+		FLY:
+			if auto_evening:
+				ev = minf(ev + dt / 240.0, 0.72)
+				if ev >= 0.72:
+					start_roost()
+		ROOST:
+			flock.roost_prog = minf(phase_t / 45.0, 1.05)
+			ev = move_toward(ev, 0.94, dt / 70.0)
+			var frac := float(flock.landed_count) / float(maxi(flock.n, 1))
+			if frac > 0.985 or phase_t > 100.0:
+				flock.land_everyone()
+				phase = NIGHT
+				phase_t = 0.0
+				_say("all settled. the marsh goes quiet", 0.0)
+		NIGHT:
+			ev = move_toward(ev, 1.0, dt / 20.0)
+			if auto_evening and phase_t > 32.0:
+				new_evening()
+		DAWN:
+			ev = move_toward(ev, 0.0, dt / 5.0)
+			if ev <= 0.0:
+				phase = FLY
+				phase_t = 0.0
+
+
+# ---------------------------------------------------------------- frame
+
+func _process(dt: float) -> void:
+	if not test_mode and DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MINIMIZED:
+		Engine.max_fps = 8
+		return
+	Engine.max_fps = 60 if get_window().has_focus() or test_mode else 30
+	dt = minf(dt, 0.05)
+	clock += dt
+	idle += dt
+	mouse_idle += dt
+	_update_phase(dt)
+
+	# storm flashes
+	flash = maxf(flash - dt * 3.0, 0.0)
+	if pal_b.storm and phase != NIGHT:
+		flash_next -= dt
+		if flash_next <= 0.0:
+			flash = randf_range(0.5, 1.0)
+			flash_next = randf_range(6.0, 16.0)
+
+	# cursor and wind
+	var ro := cam.project_ray_origin(mouse)
+	var rd := cam.project_ray_normal(mouse)
+	flock.ray_o = ro
+	flock.ray_d = rd
+	flock.cursor_on = cursor_scares and mouse_idle < 2.0 and not menu.visible and not rdrag
+	flock.wind_on = lhold and not menu.visible
+	if flock.wind_on:
+		flock.gust = minf(flock.gust + dt * 60.0, 45.0)
+		var push := rd * 0.8 + cam.global_basis.x * drag_vel.x * 0.02 - cam.global_basis.y * drag_vel.y * 0.02
+		flock.wind_dir = push.normalized()
+	else:
+		flock.gust = maxf(flock.gust - dt * 40.0, 0.0)
+	drag_vel = drag_vel.lerp(Vector2.ZERO, minf(dt * 4.0, 1.0))
+
+	# the falcon
+	falcon.step(dt, flock)
+	if falcon.started:
+		_say("a peregrine falcon is hunting", 0.0)
+	flock.falcon_pos = falcon.pos
+	flock.falcon_vel = falcon.vel
+	wave_cool -= dt
+	if falcon.just_struck:
+		flock.add_wave(falcon.pos)
+		wave_cool = 0.45
+	elif falcon.state == Falcon.STOOP or falcon.state == Falcon.PASS:
+		if wave_cool <= 0.0 and falcon.pos.distance_to(flock.center) < 50.0:
+			flock.add_wave(falcon.pos)
+			wave_cool = 0.6
+	var stoop := falcon.state == Falcon.STOOP or falcon.state == Falcon.PASS
+	for fm in [falcon_mat, falcon_mat_m]:
+		fm.set_shader_parameter("flap_amp", 0.08 if stoop else 0.55)
+
+	# the flock thinks at a steady half pace; the drawing glides them forward in between
+	sim_acc += dt
+	if sim_acc >= 1.0 / 30.0:
+		flock.step(minf(sim_acc, 1.0 / 20.0))
+		sim_acc = 0.0
+	bird_mat.set_shader_parameter("ahead", sim_acc)
+	bird_mat_m.set_shader_parameter("ahead", sim_acc)
+	_apply_sky(dt)
+	_place_camera(dt)
+
+	# sound follows the flock
+	if sound.on:
+		var to := flock.center - cam.global_position
+		var d := to.length()
+		var near := clampf(1.0 - (d - 30.0) / 200.0, 0.05, 1.0)
+		var live := 1.0 - float(flock.landed_count) / float(maxi(flock.n, 1))
+		sound.whoosh = (0.15 + flock.activity * 1.4) * near * live * (0.5 + count_k)
+		sound.pan = clampf(cam.global_basis.x.dot(to / maxf(d, 1.0)), -1.0, 1.0)
+		sound.gust = flock.gust / 45.0
+		sound.chatter = 0.25 + (0.8 if phase == ROOST else 0.0) - (0.25 if phase == NIGHT else 0.0)
+
+	if mouse_idle > 3.0 and not menu.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not test_mode:
+		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+
+
+func _place_camera(dt: float) -> void:
+	var goal := flock.center
+	if flock.landed_count >= flock.n:
+		goal = flock.roost_c + Vector3(0, 22, 0)
+	focus = focus.lerp(goal, minf(dt * 0.7, 1.0))
+	if idle > 6.0:
+		yaw += dt * 0.03
+	var flat := Vector3(focus.x, 0, focus.z) + Vector3(sin(yaw), 0, cos(yaw)) * dist
+	var lim := 185.0
+	if flat.length() > lim:
+		flat = flat.normalized() * lim
+	var p := flat + Vector3(0, cam_h, 0)
+	cam.global_position = cam.global_position.lerp(p, minf(dt * 1.5, 1.0)) if dt < 1.0 else p
+	var look := focus - Vector3(0, 10.0, 0)
+	if look.distance_to(cam.global_position) > 1.0:
+		cam.look_at(look, Vector3.UP)
+	snow.global_position = cam.global_position + Vector3(0, 30, 0) - cam.global_basis.z * 30.0
+
+
+# ---------------------------------------------------------------- input
+
+func _unhandled_input(e: InputEvent) -> void:
+	if e.is_action_pressed("ui_cancel"):
+		toggle_menu()
+		return
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F:
+		toggle_fullscreen()
+	if e is InputEventMouseMotion:
+		mouse = e.position
+		mouse_idle = 0.0
+		if Input.mouse_mode == Input.MOUSE_MODE_HIDDEN:
+			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		if rdrag:
+			yaw -= e.relative.x * 0.005
+			cam_h = clampf(cam_h + e.relative.y * 0.12, 4.0, 80.0)
+			idle = 0.0
+		if lhold:
+			drag_vel += e.relative
+	if e is InputEventMouseButton:
+		mouse = e.position
+		if e.button_index == MOUSE_BUTTON_LEFT:
+			if e.double_click:
+				toggle_fullscreen()
+				lhold = false
+				return
+			lhold = e.pressed
+			if not e.pressed and flock.gust > 25.0:
+				var rd := cam.project_ray_normal(mouse)
+				var p := cam.global_position + rd * cam.global_position.distance_to(flock.center)
+				flock.add_wave(p)
+		elif e.button_index == MOUSE_BUTTON_RIGHT:
+			rdrag = e.pressed
+		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
+			dist = clampf(dist * 0.92, 45.0, 220.0)
+			idle = 0.0
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
+			dist = clampf(dist * 1.08, 45.0, 220.0)
+			idle = 0.0
+
+
+func toggle_fullscreen() -> void:
+	var w := get_window()
+	if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN:
+		w.mode = Window.MODE_WINDOWED
+	else:
+		w.mode = Window.MODE_FULLSCREEN
+	if full_btn:
+		full_btn.text = "back to a window" if w.mode == Window.MODE_FULLSCREEN else "full screen"
+
+
+func toggle_menu() -> void:
+	menu.visible = not menu.visible
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	mouse_idle = 0.0
+	if menu.visible:
+		hint.modulate.a = 0.0
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		get_tree().quit()
+
+
+func _say(text: String, delay: float) -> void:
+	if msg_tw:
+		msg_tw.kill()
+	msg.text = text
+	msg.modulate.a = 0.0
+	msg_tw = create_tween()
+	msg_tw.tween_interval(delay)
+	msg_tw.tween_property(msg, "modulate:a", 0.9, 1.6)
+	msg_tw.tween_interval(3.5)
+	msg_tw.tween_property(msg, "modulate:a", 0.0, 2.5)
+
+
+# ---------------------------------------------------------------- the menu
+
+func _build_ui() -> void:
+	ui = CanvasLayer.new()
+	add_child(ui)
+	var serif := SystemFont.new()
+	serif.font_names = PackedStringArray(["Palatino Linotype", "Book Antiqua", "Georgia", "Cambria", "Times New Roman", "serif"])
+	var italic := SystemFont.new()
+	italic.font_names = serif.font_names
+	italic.font_italic = true
+	var th := Theme.new()
+	th.default_font = serif
+	th.default_font_size = 22
+	var cream := Color(0.97, 0.93, 0.86)
+	for cls in ["Label", "Button", "CheckButton"]:
+		th.set_color("font_color", cls, cream)
+	th.set_color("font_hover_color", "Button", Color(1, 1, 1))
+	th.set_color("font_pressed_color", "Button", Color(1, 0.86, 0.62))
+	th.set_color("font_hover_pressed_color", "Button", Color(1, 0.9, 0.7))
+	th.set_color("font_hover_color", "CheckButton", Color(1, 1, 1))
+	th.set_color("font_pressed_color", "CheckButton", Color(1, 0.86, 0.62))
+	th.set_color("font_hover_pressed_color", "CheckButton", Color(1, 0.9, 0.7))
+	var panel := StyleBoxFlat.new()
+	panel.bg_color = Color(0.04, 0.045, 0.08, 0.78)
+	panel.set_corner_radius_all(26)
+	panel.set_content_margin_all(34)
+	panel.border_color = Color(1, 1, 1, 0.09)
+	panel.set_border_width_all(1)
+	panel.shadow_color = Color(0, 0, 0, 0.35)
+	panel.shadow_size = 24
+	th.set_stylebox("panel", "PanelContainer", panel)
+	var bn := StyleBoxFlat.new()
+	bn.bg_color = Color(1, 1, 1, 0.07)
+	bn.set_corner_radius_all(20)
+	bn.content_margin_left = 18; bn.content_margin_right = 18
+	bn.content_margin_top = 7; bn.content_margin_bottom = 7
+	bn.border_color = Color(1, 1, 1, 0.14)
+	bn.set_border_width_all(1)
+	var bh := bn.duplicate()
+	bh.bg_color = Color(1, 1, 1, 0.16)
+	var bp := bn.duplicate()
+	bp.bg_color = Color(0.95, 0.72, 0.42, 0.28)
+	bp.border_color = Color(1, 0.8, 0.55, 0.5)
+	th.set_stylebox("normal", "Button", bn)
+	th.set_stylebox("hover", "Button", bh)
+	th.set_stylebox("pressed", "Button", bp)
+	th.set_stylebox("hover_pressed", "Button", bp)
+	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	var empty := StyleBoxEmpty.new()
+	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+		th.set_stylebox(st, "CheckButton", empty)
+	var track := StyleBoxFlat.new()
+	track.bg_color = Color(1, 1, 1, 0.16)
+	track.set_corner_radius_all(4)
+	track.content_margin_top = 3; track.content_margin_bottom = 3
+	var fill := track.duplicate()
+	fill.bg_color = Color(0.96, 0.76, 0.5, 0.8)
+	th.set_stylebox("slider", "HSlider", track)
+	th.set_stylebox("grabber_area", "HSlider", fill)
+	th.set_stylebox("grabber_area_highlight", "HSlider", fill)
+	var knob := Image.create(26, 26, false, Image.FORMAT_RGBA8)
+	for y in 26:
+		for x in 26:
+			var d := Vector2(x - 12.5, y - 12.5).length()
+			knob.set_pixel(x, y, Color(0.99, 0.96, 0.92, clampf(11.5 - d, 0.0, 1.0)))
+	var kt := ImageTexture.create_from_image(knob)
+	th.set_icon("grabber", "HSlider", kt)
+	th.set_icon("grabber_highlight", "HSlider", kt)
+
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = th
+	ui.add_child(root)
+
+	msg = Label.new()
+	msg.add_theme_font_override("font", italic)
+	msg.add_theme_font_size_override("font_size", 30)
+	msg.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+	msg.add_theme_constant_override("shadow_offset_y", 2)
+	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	msg.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	msg.offset_top = 46
+	msg.modulate.a = 0.0
+	msg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(msg)
+
+	hint = Label.new()
+	hint.add_theme_font_override("font", italic)
+	hint.add_theme_font_size_override("font_size", 20)
+	hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+	hint.add_theme_constant_override("shadow_offset_y", 2)
+	hint.text = "Hold the mouse button to send a gust of wind.   Drag with the right button to walk around.   Press Esc for more."
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	hint.offset_top = -64
+	hint.offset_bottom = -30
+	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hint.modulate.a = 0.0
+	root.add_child(hint)
+	var ht := create_tween()
+	ht.tween_interval(4.0)
+	ht.tween_property(hint, "modulate:a", 0.8, 2.0)
+	ht.tween_interval(12.0)
+	ht.tween_property(hint, "modulate:a", 0.0, 3.0)
+
+	menu = PanelContainer.new()
+	menu.set_anchors_preset(Control.PRESET_CENTER)
+	menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	menu.grow_vertical = Control.GROW_DIRECTION_BOTH
+	menu.custom_minimum_size = Vector2(900, 0)
+	menu.visible = false
+	root.add_child(menu)
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 16)
+	menu.add_child(vb)
+
+	var title := Label.new()
+	title.text = "Murmuration"
+	title.add_theme_font_override("font", italic)
+	title.add_theme_font_size_override("font_size", 46)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(title)
+	var line := Label.new()
+	line.text = LINE
+	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	line.add_theme_font_override("font", italic)
+	line.modulate.a = 0.8
+	vb.add_child(line)
+	vb.add_child(_gap(4))
+
+	var skyrow := HBoxContainer.new()
+	skyrow.alignment = BoxContainer.ALIGNMENT_CENTER
+	skyrow.add_theme_constant_override("separation", 10)
+	var grp := ButtonGroup.new()
+	for name in ORDER:
+		var b := Button.new()
+		b.text = name
+		b.toggle_mode = true
+		b.button_group = grp
+		b.button_pressed = name == preset
+		b.pressed.connect(set_sky.bind(name))
+		skyrow.add_child(b)
+		sky_buttons[name] = b
+	vb.add_child(skyrow)
+
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 18)
+	grid.add_theme_constant_override("v_separation", 10)
+	var gc := CenterContainer.new()
+	gc.add_child(grid)
+	vb.add_child(gc)
+	_knob(grid, "calm", "restless", restless, func(v): restless = v)
+	_knob(grid, "small flock", "huge flock", count_k, func(v):
+		count_k = v
+		flock.set_count(int(lerpf(1200.0, Flock.MAXN, v))))
+	_knob(grid, "soft", "loud", 0.6, func(v): sound.volume = v)
+	flock.set_count(int(lerpf(1200.0, Flock.MAXN, count_k)))
+
+	var toggles := HFlowContainer.new()
+	toggles.alignment = FlowContainer.ALIGNMENT_CENTER
+	toggles.add_theme_constant_override("h_separation", 22)
+	sound_btn = _check(toggles, "sound", false, func(v): sound.set_on(v))
+	falcon_btn = _check(toggles, "a falcon hunts on its own", true, func(v): falcon.auto = v)
+	_check(toggles, "my cursor frightens them", true, func(v): cursor_scares = v)
+	_check(toggles, "evening falls by itself", true, func(v): auto_evening = v)
+	vb.add_child(toggles)
+
+	var acts := HBoxContainer.new()
+	acts.alignment = BoxContainer.ALIGNMENT_CENTER
+	acts.add_theme_constant_override("separation", 12)
+	_button(acts, "call the falcon", func(): falcon.call_now(flock))
+	_button(acts, "scatter them", func(): flock.scatter())
+	_button(acts, "send them to roost", func(): start_roost())
+	_button(acts, "a new evening", func(): new_evening())
+	vb.add_child(acts)
+	vb.add_child(_gap(2))
+
+	var bottom := HBoxContainer.new()
+	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
+	bottom.add_theme_constant_override("separation", 12)
+	full_btn = _button(bottom, "full screen", func(): toggle_fullscreen())
+	_button(bottom, "carry on", func(): toggle_menu())
+	_button(bottom, "leave", func(): get_tree().quit())
+	vb.add_child(bottom)
+	var small := Label.new()
+	small.text = "Scroll to come closer or step back.  Double-click for full screen."
+	small.add_theme_font_override("font", italic)
+	small.add_theme_font_size_override("font_size", 18)
+	small.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	small.modulate.a = 0.55
+	vb.add_child(small)
+
+
+func _gap(h: int) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(0, h)
+	return c
+
+
+func _knob(grid: GridContainer, l: String, r: String, v: float, cb: Callable) -> void:
+	var a := Label.new()
+	a.text = l
+	a.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	a.custom_minimum_size = Vector2(150, 0)
+	a.modulate.a = 0.8
+	grid.add_child(a)
+	var s := HSlider.new()
+	s.min_value = 0.0
+	s.max_value = 1.0
+	s.step = 0.01
+	s.value = v
+	s.custom_minimum_size = Vector2(300, 30)
+	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	s.focus_mode = Control.FOCUS_NONE
+	s.value_changed.connect(cb)
+	grid.add_child(s)
+	var b := Label.new()
+	b.text = r
+	b.custom_minimum_size = Vector2(150, 0)
+	b.modulate.a = 0.8
+	grid.add_child(b)
+
+
+func _check(parent: Control, text: String, on: bool, cb: Callable) -> CheckButton:
+	var c := CheckButton.new()
+	c.text = text
+	c.button_pressed = on
+	c.focus_mode = Control.FOCUS_NONE
+	c.toggled.connect(cb)
+	parent.add_child(c)
+	return c
+
+
+func _button(parent: Control, text: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b

@@ -1,0 +1,7 @@
+home/
+data/
+config/
+cache/
+build/
+game/.godot/
+*.log

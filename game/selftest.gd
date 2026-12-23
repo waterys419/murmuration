@@ -1,0 +1,174 @@
+extends Node
+## Headless check: steps through every sky, the falcon, wind, roost and a new evening.
+
+var m: Node
+var t := 0.0
+var step_us: Array = []
+var frames := 0
+var log_lines: Array = []
+var failures := 0
+
+
+func _ready() -> void:
+	m = get_parent()
+	_run()
+
+
+func _p(s: String) -> void:
+	print("[selftest] ", s)
+
+
+func _wait(sec: float) -> void:
+	var end := Time.get_ticks_msec() + int(sec * 1000.0)
+	while Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+
+
+func _stats(tag: String) -> void:
+	var f: Flock = m.flock
+	var us := Time.get_ticks_usec()
+	f.step(1.0 / 60.0)
+	var el := Time.get_ticks_usec() - us
+	var minp := Vector3(1e9, 1e9, 1e9)
+	var maxp := -minp
+	var bad := 0
+	var rad := 0.0
+	var live := 0
+	for i in f.n:
+		if f.landed[i] == 1:
+			continue
+		var p := Vector3(f.px[i], f.py[i], f.pz[i])
+		if not p.is_finite():
+			bad += 1
+			continue
+		minp = minp.min(p); maxp = maxp.max(p)
+		rad += p.distance_to(f.center)
+		live += 1
+	var spd := Vector3(f.vx[0], f.vy[0], f.vz[0]).length()
+	_p("%s: n=%d landed=%d center=%s size=%s avgdist=%.1f speed0=%.1f act=%.2f step_ms=%.2f falcon=%d ev=%.2f phase=%d nonfinite=%d" % [
+		tag, f.n, f.landed_count, str(f.center.round()), str((maxp - minp).round()), rad / maxf(live, 1), spd, f.activity, el / 1000.0, m.falcon.state, m.ev, m.phase, bad])
+	if bad > 0:
+		failures += 1
+
+
+func _run() -> void:
+	await _wait(1.0)
+	_stats("start")
+	for name in m.ORDER:
+		m.set_sky(name)
+		await _wait(2.5)
+		_stats("sky " + name)
+		_dump("sky_" + name.replace(" ", "_"))
+	m.set_sky("golden hour")
+	# timing at the largest flock
+	m.flock.set_count(Flock.MAXN)
+	var tot := 0
+	for k in 60:
+		var us := Time.get_ticks_usec()
+		m.flock.step(1.0 / 60.0)
+		tot += Time.get_ticks_usec() - us
+	_p("huge flock step avg ms=%.2f" % (tot / 60.0 / 1000.0))
+	m.flock.set_count(int(lerpf(1200.0, Flock.MAXN, 0.5)))
+	tot = 0
+	for k in 60:
+		var us := Time.get_ticks_usec()
+		m.flock.step(1.0 / 60.0)
+		tot += Time.get_ticks_usec() - us
+	_p("default flock step avg ms=%.2f" % (tot / 60.0 / 1000.0))
+	# falcon
+	m.falcon.call_now(m.flock)
+	var struck := false
+	var end := Time.get_ticks_msec() + 20000
+	while Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+		if m.falcon.just_struck:
+			struck = true
+			_p("falcon struck at %s, waves=%d" % [str(m.falcon.pos.round()), m.flock.waves.size()])
+			await _wait(0.4)
+			_dump("falcon_a")
+			await _wait(0.8)
+			_dump("falcon_b")
+			break
+	if not struck:
+		_p("FAIL falcon never reached the flock"); failures += 1
+	await _wait(2.0)
+	_stats("after falcon")
+	# wind
+	m.mouse = get_viewport().get_visible_rect().size * 0.5
+	m.lhold = true
+	await _wait(2.0)
+	_stats("wind held")
+	_dump("wind")
+	m.lhold = false
+	await _wait(1.0)
+	# the menu buttons
+	m.toggle_menu()
+	await _wait(0.3)
+	_check_text(m.ui)
+	m.toggle_menu()
+	m.sound.set_on(true)
+	await _wait(1.0)
+	m.sound.set_on(false)
+	# roost
+	m.start_roost()
+	var r_end := Time.get_ticks_msec() + 120000
+	var last := -1
+	while Time.get_ticks_msec() < r_end and m.phase == m.ROOST:
+		await _wait(5.0)
+		if m.flock.landed_count != last:
+			last = m.flock.landed_count
+			_stats("roosting")
+			_dump("roost_%s" % char(97 + mini(m.flock.landed_count * 8 / maxi(m.flock.n, 1), 9)))
+	_stats("after roost")
+	if m.phase != m.NIGHT:
+		_p("FAIL roost did not finish"); failures += 1
+	m.new_evening()
+	await _wait(6.0)
+	_stats("new evening")
+	_dump("new_evening")
+	if m.flock.landed_count > 0:
+		_p("FAIL birds still in reeds"); failures += 1
+	_p("frames rendered loop ok; failures=%d" % failures)
+	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _dump(tag: String) -> void:
+	var dir := OS.get_environment("MURMUR_DUMP")
+	if dir == "":
+		return
+	var f: Flock = m.flock
+	var fa := FileAccess.open(dir + "/" + tag + ".txt", FileAccess.WRITE)
+	var c: Camera3D = m.cam
+	var b := c.global_basis
+	fa.store_line("%f %f %f %f %f %f %f %f %f %f %f %f %f" % [c.global_position.x, c.global_position.y, c.global_position.z, b.x.x, b.x.y, b.x.z, b.y.x, b.y.y, b.y.z, b.z.x, b.z.y, b.z.z, c.fov])
+	fa.store_line("%f %f %f" % [m.falcon.pos.x, m.falcon.pos.y, m.falcon.pos.z])
+	for i in f.n:
+		if f.landed[i] == 0:
+			fa.store_line("%.2f %.2f %.2f %.2f %.2f %.2f %.2f" % [f.px[i], f.py[i], f.pz[i], f.vx[i], f.vy[i], f.vz[i], f.bank[i]])
+	fa.close()
+
+
+func _check_text(n: Node) -> void:
+	var bad := RegEx.create_from_string("[0-9]")
+	var words := ["fps", "boid", "algorithm", "vector", "parameter", "neighbor radius", "cohesion", "alignment", "separation", "velocity", "simulation", "frame"]
+	var texts: Array = []
+	_collect(n, texts)
+	for s: String in texts:
+		if bad.search(s):
+			_p("FAIL digit in text: " + s); failures += 1
+		for w in words:
+			if s.to_lower().contains(w):
+				_p("FAIL jargon in text: " + s); failures += 1
+	_p("checked %d visible texts" % texts.size())
+	for s in texts:
+		print("   text| ", s)
+
+
+func _collect(n: Node, out: Array) -> void:
+	if n is Label or n is Button:
+		if n.text != "":
+			out.append(n.text)
+	if n is Control and n.tooltip_text != "":
+		out.append(n.tooltip_text)
+	for c in n.get_children():
+		_collect(c, out)
