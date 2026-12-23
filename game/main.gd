@@ -93,6 +93,7 @@ var msg_tw: Tween
 var sky_buttons := {}
 var full_btn: Button
 var sound_btn: CheckButton
+var music: AudioStreamPlayer
 var falcon_btn: CheckButton
 var test_mode := false
 var clips: Node
@@ -287,6 +288,16 @@ func _build_world() -> void:
 
 	sound = load("res://sound.gd").new()
 	add_child(sound)
+
+	music = AudioStreamPlayer.new()
+	if ResourceLoader.exists("res://music/turning-flocks.mp3"):
+		var song: AudioStreamMP3 = load("res://music/turning-flocks.mp3")
+		song.loop = true
+		music.stream = song
+		music.volume_db = -8.0
+		add_child(music)
+		if not test_mode:
+			music.play()
 
 	clips = load("res://clips.gd").new()
 	add_child(clips)
@@ -809,6 +820,7 @@ func _build_ui() -> void:
 	toggles.alignment = FlowContainer.ALIGNMENT_CENTER
 	toggles.add_theme_constant_override("h_separation", 22)
 	sound_btn = _check(toggles, "sound", false, func(v): sound.set_on(v))
+	_check(toggles, "music", true, func(v): music.stream_paused = not v)
 	falcon_btn = _check(toggles, "a falcon hunts on its own", true, func(v): falcon.auto = v)
 	_check(toggles, "my cursor frightens them", true, func(v): cursor_scares = v)
 	_check(toggles, "evening falls by itself", true, func(v): auto_evening = v)
