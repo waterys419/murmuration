@@ -51,11 +51,44 @@ func _stats(tag: String) -> void:
 		failures += 1
 
 
+func _check_presence(state: String) -> void:
+	var expected := {"details": m.preset, "state": state, "timestamps": {"start": Presence.started_at}}
+	var valid := Presence.last_activity == expected
+	if Presence.DISCORD_APP_ID.is_empty():
+		valid = valid and Presence.client == null and not Presence.is_processing()
+	else:
+		valid = valid and Presence.client != null and Presence.client._wanted_activity == expected
+	if not valid:
+		_p("FAIL presence: " + str(expected))
+		failures += 1
+
+
+func _check_delayed_presence() -> void:
+	if DisplayServer.get_name() != "headless":
+		return
+	var delayed := preload("res://discord_presence.gd").new()
+	delayed._app_id = "headless-test"
+	delayed._addon_path = "res://missing_presence_test.gd"
+	add_child(delayed)
+	delayed.update_activity("first snow", "night")
+	delayed._addon_path = delayed.ADDON
+	delayed._process(19.0)
+	if delayed.client != null:
+		_p("FAIL presence retried early"); failures += 1
+	delayed._process(1.0)
+	if delayed.client == null or delayed.client._wanted_activity != delayed.last_activity:
+		_p("FAIL deferred presence"); failures += 1
+	delayed.queue_free()
+
+
 func _run() -> void:
+	_check_delayed_presence()
 	await _wait(1.0)
 	_stats("start")
+	_check_presence("flying")
 	for name in m.ORDER:
 		m.set_sky(name)
+		_check_presence("flying")
 		await _wait(2.5)
 		_stats("sky " + name)
 		_dump("sky_" + name.replace(" ", "_"))
@@ -111,6 +144,7 @@ func _run() -> void:
 	m.sound.set_on(false)
 	# roost
 	m.start_roost()
+	_check_presence("roosting")
 	var r_end := Time.get_ticks_msec() + 120000
 	var last := -1
 	while Time.get_ticks_msec() < r_end and m.phase == m.ROOST:
@@ -122,7 +156,9 @@ func _run() -> void:
 	_stats("after roost")
 	if m.phase != m.NIGHT:
 		_p("FAIL roost did not finish"); failures += 1
+	_check_presence("night")
 	m.new_evening()
+	_check_presence("dawn")
 	await _wait(6.0)
 	_stats("new evening")
 	_dump("new_evening")

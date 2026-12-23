@@ -11,6 +11,10 @@ boot_splash/show_image=false
 boot_splash/bg_color=Color(0.02, 0.025, 0.05, 1)
 config/icon="res://icon.png"
 
+[autoload]
+
+Presence="*res://discord_presence.gd"
+
 [display]
 
 window/size/viewport_width=1600

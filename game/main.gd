@@ -2,6 +2,7 @@ extends Node3D
 ## Murmuration: an evening over a marsh, and a sky full of starlings.
 
 enum { FLY, ROOST, NIGHT, DAWN }
+const PHASE_NAMES := {FLY: "flying", ROOST: "roosting", NIGHT: "night", DAWN: "dawn"}
 
 const SKIES := {
 	"golden hour": {
@@ -65,7 +66,10 @@ var mouse := Vector2.ZERO
 var drag_vel := Vector2.ZERO
 
 var ev := 0.0
-var phase := FLY
+var phase := FLY:
+	set(value):
+		phase = value
+		Presence.update_activity(preset, PHASE_NAMES[phase])
 var phase_t := 0.0
 var auto_evening := true
 var cursor_scares := true
@@ -95,6 +99,7 @@ var clips: Node
 
 
 func _ready() -> void:
+	Presence.update_activity(preset, PHASE_NAMES[phase])
 	Engine.max_fps = 60
 	test_mode = "--selftest" in OS.get_cmdline_user_args()
 	pal_a = SKIES[preset]
@@ -387,6 +392,7 @@ func set_sky(name: String) -> void:
 	pal_b = SKIES[name]
 	pal_mix = 0.0
 	preset = name
+	Presence.update_activity(preset, PHASE_NAMES[phase])
 	for k in sky_buttons.keys():
 		sky_buttons[k].set_pressed_no_signal(k == name)
 
