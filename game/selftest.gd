@@ -52,12 +52,16 @@ func _stats(tag: String) -> void:
 
 
 func _check_presence(state: String) -> void:
-	var expected := {"details": m.preset, "state": state, "timestamps": {"start": Presence.started_at}}
+	var expected := {
+		"details": m.preset, "state": state, "timestamps": {"start": Presence.started_at},
+		"assets": {"large_image": "logo", "large_text": "Murmuration"},
+	}
 	var valid := Presence.last_activity == expected
 	if Presence.DISCORD_APP_ID.is_empty():
 		valid = valid and Presence.client == null and not Presence.is_processing()
 	else:
-		valid = valid and Presence.client != null and Presence.client._wanted_activity == expected
+		valid = valid and Presence.client != null and Presence.client.app_id == Presence.DISCORD_APP_ID
+		valid = valid and Presence.client._wanted_activity == expected
 	if not valid:
 		_p("FAIL presence: " + str(expected))
 		failures += 1

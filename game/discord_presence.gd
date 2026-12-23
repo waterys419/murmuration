@@ -1,7 +1,7 @@
 extends Node
 
 # Use the Murmuration application. Its registered name is the displayed title.
-const DISCORD_APP_ID := ""
+const DISCORD_APP_ID := "1585194690913898608"
 const ADDON := "res://addons/discord_rich_presence/discord_rich_presence.gd"
 const RETRY_SECONDS := 20.0
 
@@ -48,7 +48,10 @@ func _process(delta: float) -> void:
 
 
 func update_activity(sky: String, state: String) -> void:
-	var activity := {"details": sky, "state": state, "timestamps": {"start": started_at}}
+	var activity := {
+		"details": sky, "state": state, "timestamps": {"start": started_at},
+		"assets": {"large_image": "logo", "large_text": "Murmuration"},
+	}
 	if last_activity == activity:
 		return
 	last_activity = activity
