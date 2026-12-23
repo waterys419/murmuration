@@ -91,6 +91,7 @@ var full_btn: Button
 var sound_btn: CheckButton
 var falcon_btn: CheckButton
 var test_mode := false
+var clips: Node
 
 
 func _ready() -> void:
@@ -100,6 +101,7 @@ func _ready() -> void:
 	pal_b = SKIES[preset]
 	_build_world()
 	_build_ui()
+	_full_text()
 	var s: Dictionary = SKIES[preset]
 	yaw = deg_to_rad(s.az) + PI
 	_apply_sky(0.0)
@@ -280,6 +282,10 @@ func _build_world() -> void:
 
 	sound = load("res://sound.gd").new()
 	add_child(sound)
+
+	clips = load("res://clips.gd").new()
+	add_child(clips)
+	clips.saved.connect(_on_clip_saved)
 
 
 func _reed_patch(spots: Array, rng: RandomNumberGenerator, c: Vector3, r: float, k: int) -> void:
@@ -538,6 +544,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		return
 	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F:
 		toggle_fullscreen()
+	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F9:
+		save_clip()
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		mouse_idle = 0.0
@@ -571,18 +579,42 @@ func _unhandled_input(e: InputEvent) -> void:
 			idle = 0.0
 
 
+func save_clip() -> void:
+	if menu.visible:
+		toggle_menu()
+	if clips.save_clip():
+		_say("saving your clip", 0.0)
+	elif clips.saving:
+		_say("still saving the last clip", 0.0)
+	else:
+		_say("give it a moment, then try again", 0.0)
+
+
+func _on_clip_saved(ok: bool, _path: String) -> void:
+	if ok:
+		_say("clip saved in the Murmuration Clips folder", 0.0)
+	else:
+		_say("the clip could not be saved", 0.0)
+
+
 func toggle_fullscreen() -> void:
 	var w := get_window()
 	if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN:
 		w.mode = Window.MODE_WINDOWED
 	else:
 		w.mode = Window.MODE_FULLSCREEN
+	_full_text()
+
+
+func _full_text() -> void:
+	var w := get_window()
 	if full_btn:
-		full_btn.text = "back to a window" if w.mode == Window.MODE_FULLSCREEN else "full screen"
+		full_btn.text = "back to a window" if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN else "full screen"
 
 
 func toggle_menu() -> void:
 	menu.visible = not menu.visible
+	clips.paused = menu.visible
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	mouse_idle = 0.0
 	if menu.visible:
@@ -789,7 +821,8 @@ func _build_ui() -> void:
 	var bottom := HBoxContainer.new()
 	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
 	bottom.add_theme_constant_override("separation", 12)
-	full_btn = _button(bottom, "full screen", func(): toggle_fullscreen())
+	_button(bottom, "save a clip", func(): save_clip())
+	full_btn = _button(bottom, "back to a window", func(): toggle_fullscreen())
 	_button(bottom, "carry on", func(): toggle_menu())
 	_button(bottom, "leave", func(): get_tree().quit())
 	vb.add_child(bottom)

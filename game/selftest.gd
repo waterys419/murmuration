@@ -128,8 +128,36 @@ func _run() -> void:
 	_dump("new_evening")
 	if m.flock.landed_count > 0:
 		_p("FAIL birds still in reeds"); failures += 1
+	await _clip_test()
 	_p("frames rendered loop ok; failures=%d" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _clip_test() -> void:
+	var c: Node = m.clips
+	c.enabled = false
+	c.frames.clear()
+	var us := Time.get_ticks_usec()
+	for k in 72:
+		var img := Image.create(1920, 1080, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0.9, 0.6, 0.4))
+		img.fill_rect(Rect2i(100 + k * 20, 400, 200, 200), Color(0.05, 0.05, 0.08))
+		c.in_flight += 1
+		c._encode(img, k, k / 24.0)
+	_p("clip encode per frame ms=%.1f" % ((Time.get_ticks_usec() - us) / 72000.0))
+	var res := []
+	c.saved.connect(func(ok, path): res.append([ok, path]), CONNECT_ONE_SHOT)
+	var us2 := Time.get_ticks_usec()
+	m.save_clip()
+	_p("save call blocked ms=%.1f" % ((Time.get_ticks_usec() - us2) / 1000.0))
+	var end := Time.get_ticks_msec() + 20000
+	while res.is_empty() and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	if res.is_empty() or not res[0][0]:
+		_p("FAIL clip not saved"); failures += 1
+	else:
+		_p("clip saved: %s bytes=%d" % [res[0][1], FileAccess.get_file_as_bytes(res[0][1]).size()])
+	c.enabled = false
 
 
 func _dump(tag: String) -> void:
