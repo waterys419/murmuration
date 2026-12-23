@@ -50,7 +50,7 @@ func _process(delta: float) -> void:
 func update_activity(sky: String, state: String) -> void:
 	var activity := {
 		"details": sky, "state": state, "timestamps": {"start": started_at},
-		"assets": {"large_image": "logo", "large_text": "Murmuration"},
+		"assets": {"large_image": "icon-1024", "large_text": "Murmuration"},
 	}
 	if last_activity == activity:
 		return
