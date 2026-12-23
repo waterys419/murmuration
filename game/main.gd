@@ -65,6 +65,20 @@ var lhold := false
 var mouse := Vector2.ZERO
 var drag_vel := Vector2.ZERO
 
+const STICK_DEADZONE := 0.2
+const MOUSE_HINT := "Hold the mouse button to send a gust of wind.   Drag with the right button to walk around.   Press Esc for more."
+const PAD_HINT := "Left stick to walk.   Right stick to look.   Hold A or RT for wind.   LB / RB to change sky.   Y to save a clip.   Start for more."
+var pad_id := -1
+var pad_active := false
+var pad_walk := Vector2.ZERO
+var pad_look := Vector2.ZERO
+var pad_a := false
+var pad_rt := false
+var pitch := 0.0
+var hint_tween: Tween
+var menu_hint: Label
+var menu_controls: Array[Control] = []
+
 var ev := 0.0
 var phase := FLY:
 	set(value):
@@ -107,6 +121,12 @@ func _ready() -> void:
 	pal_b = SKIES[preset]
 	_build_world()
 	_build_ui()
+	Input.joy_connection_changed.connect(_pad_connection_changed)
+	var accept := InputEventJoypadButton.new()
+	accept.device = -1
+	accept.button_index = JOY_BUTTON_A
+	if not InputMap.action_has_event("ui_accept", accept):
+		InputMap.action_add_event("ui_accept", accept)
 	_full_text()
 	var s: Dictionary = SKIES[preset]
 	yaw = deg_to_rad(s.az) + PI
@@ -466,6 +486,7 @@ func _process(dt: float) -> void:
 	clock += dt
 	idle += dt
 	mouse_idle += dt
+	_move_pad(dt)
 	_update_phase(dt)
 
 	# storm flashes
@@ -477,16 +498,18 @@ func _process(dt: float) -> void:
 			flash_next = randf_range(6.0, 16.0)
 
 	# cursor and wind
-	var ro := cam.project_ray_origin(mouse)
-	var rd := cam.project_ray_normal(mouse)
+	var pad_wind := pad_a or pad_rt
+	var aim := get_viewport().get_visible_rect().get_center() if pad_wind else mouse
+	var ro := cam.project_ray_origin(aim)
+	var rd := cam.project_ray_normal(aim)
 	flock.ray_o = ro
 	flock.ray_d = rd
-	flock.cursor_on = cursor_scares and mouse_idle < 2.0 and not menu.visible and not rdrag
-	flock.wind_on = lhold and not menu.visible
+	flock.cursor_on = cursor_scares and not pad_active and mouse_idle < 2.0 and not menu.visible and not rdrag
+	flock.wind_on = (lhold or pad_wind) and not menu.visible
 	if flock.wind_on:
 		flock.gust = minf(flock.gust + dt * 60.0, 45.0)
 		var push := rd * 0.8 + cam.global_basis.x * drag_vel.x * 0.02 - cam.global_basis.y * drag_vel.y * 0.02
-		flock.wind_dir = push.normalized()
+		flock.wind_dir = rd if pad_wind else push.normalized()
 	else:
 		flock.gust = maxf(flock.gust - dt * 40.0, 0.0)
 	drag_vel = drag_vel.lerp(Vector2.ZERO, minf(dt * 4.0, 1.0))
@@ -550,10 +573,124 @@ func _place_camera(dt: float) -> void:
 	var look := focus - Vector3(0, 10.0, 0)
 	if look.distance_to(cam.global_position) > 1.0:
 		cam.look_at(look, Vector3.UP)
+		cam.rotate_object_local(Vector3.RIGHT, pitch)
 	snow.global_position = cam.global_position + Vector3(0, 30, 0) - cam.global_basis.z * 30.0
 
 
 # ---------------------------------------------------------------- input
+
+func _reset_pad() -> void:
+	pad_walk = Vector2.ZERO
+	pad_look = Vector2.ZERO
+	pad_a = false
+	pad_rt = false
+
+
+func _pad_connection_changed(device: int, connected: bool) -> void:
+	if not connected and device == pad_id:
+		_reset_pad()
+		pad_id = -1
+		_use_pad(false)
+
+
+func _use_pad(active: bool) -> void:
+	if active == pad_active:
+		return
+	pad_active = active
+	_set_menu_focus()
+	hint.text = PAD_HINT if active else MOUSE_HINT
+	menu_hint.text = ("D-pad or left stick to move.   A to choose.   B to go back." if active
+		else "Scroll to come closer or step back.  Double-click for full screen.")
+	_show_hint(0.0)
+
+
+func _set_menu_focus() -> void:
+	var enabled := pad_active and menu.visible
+	for control in menu_controls:
+		if not enabled and control.has_focus():
+			control.release_focus()
+		# Sky buttons already supported keyboard focus before controller use.
+		control.focus_mode = Control.FOCUS_ALL if enabled or sky_buttons.values().has(control) else Control.FOCUS_NONE
+	if enabled:
+		menu_controls[0].grab_focus()
+
+
+func _stick(raw: Vector2) -> Vector2:
+	var strength := clampf((raw.length() - STICK_DEADZONE) / (1.0 - STICK_DEADZONE), 0.0, 1.0)
+	return raw.normalized() * strength * strength
+
+
+func _walk(delta: Vector2) -> void:
+	yaw -= delta.x * 0.005
+	cam_h = clampf(cam_h + delta.y * 0.12, 4.0, 80.0)
+	idle = 0.0
+
+
+func _move_pad(dt: float) -> void:
+	if menu.visible:
+		return
+	var walk := _stick(pad_walk)
+	var look := _stick(pad_look)
+	if not walk.is_zero_approx():
+		_walk(walk * 260.0 * dt)
+	if not look.is_zero_approx():
+		yaw -= look.x * 1.5 * dt
+		pitch = clampf(pitch - look.y * dt, -0.6, 0.6)
+		idle = 0.0
+	elif idle > 6.0 or not pad_active:
+		pitch = move_toward(pitch, 0.0, dt * 0.4)
+
+
+func _release_gust(aim: Vector2) -> void:
+	if not menu.visible and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
+		var rd := cam.project_ray_normal(aim)
+		flock.add_wave(cam.global_position + rd * cam.global_position.distance_to(flock.center))
+
+
+func _input(e: InputEvent) -> void:
+	if e is InputEventMouse or e is InputEventKey:
+		_use_pad(false)
+		return
+	if not (e is InputEventJoypadButton or e is InputEventJoypadMotion):
+		return
+	var motion := e is InputEventJoypadMotion
+	var active: bool = absf(e.axis_value) > STICK_DEADZONE if motion else e.pressed
+	if active:
+		if pad_id != e.device:
+			_reset_pad()
+			pad_id = e.device
+		_use_pad(true)
+	elif e.device != pad_id:
+		return
+
+	# Leave menu navigation and accept to Godot, including slider repeats.
+	if menu.visible and (motion or e.button_index in [JOY_BUTTON_A, JOY_BUTTON_DPAD_LEFT,
+			JOY_BUTTON_DPAD_RIGHT, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN]):
+		return
+	get_viewport().set_input_as_handled()
+	var blowing := pad_a or pad_rt
+	if motion:
+		match e.axis:
+			JOY_AXIS_LEFT_X: pad_walk.x = e.axis_value
+			JOY_AXIS_LEFT_Y: pad_walk.y = e.axis_value
+			JOY_AXIS_RIGHT_X: pad_look.x = e.axis_value
+			JOY_AXIS_RIGHT_Y: pad_look.y = e.axis_value
+			JOY_AXIS_TRIGGER_RIGHT: pad_rt = e.axis_value > (0.2 if pad_rt else 0.35)
+	elif e.button_index == JOY_BUTTON_A:
+		pad_a = e.pressed
+	elif e.pressed:
+		match e.button_index:
+			JOY_BUTTON_START: toggle_menu()
+			JOY_BUTTON_B:
+				if menu.visible:
+					toggle_menu()
+			JOY_BUTTON_Y: save_clip()
+			JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
+				var step := 1 if e.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1
+				set_sky(ORDER[posmod(ORDER.find(preset) + step, ORDER.size())])
+	if blowing and not (pad_a or pad_rt):
+		_release_gust(get_viewport().get_visible_rect().get_center())
+
 
 func _unhandled_input(e: InputEvent) -> void:
 	if e.is_action_pressed("ui_cancel"):
@@ -569,9 +706,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		if Input.mouse_mode == Input.MOUSE_MODE_HIDDEN:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if rdrag:
-			yaw -= e.relative.x * 0.005
-			cam_h = clampf(cam_h + e.relative.y * 0.12, 4.0, 80.0)
-			idle = 0.0
+			_walk(e.relative)
 		if lhold:
 			drag_vel += e.relative
 	if e is InputEventMouseButton:
@@ -582,10 +717,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				lhold = false
 				return
 			lhold = e.pressed
-			if not e.pressed and flock.gust > 25.0:
-				var rd := cam.project_ray_normal(mouse)
-				var p := cam.global_position + rd * cam.global_position.distance_to(flock.center)
-				flock.add_wave(p)
+			if not e.pressed:
+				_release_gust(mouse)
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			rdrag = e.pressed
 		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
@@ -632,13 +765,20 @@ func _full_text() -> void:
 func toggle_menu() -> void:
 	menu.visible = not menu.visible
 	clips.paused = menu.visible
+	_reset_pad()
+	_set_menu_focus()
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	mouse_idle = 0.0
 	if menu.visible:
+		hint_tween.kill()
 		hint.modulate.a = 0.0
+	elif pad_active:
+		_show_hint(0.0)
 
 
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_reset_pad()
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		get_tree().quit()
 
@@ -656,6 +796,18 @@ func _say(text: String, delay: float) -> void:
 
 
 # ---------------------------------------------------------------- the menu
+
+func _show_hint(delay: float) -> void:
+	if hint_tween:
+		hint_tween.kill()
+	if menu.visible:
+		return
+	hint_tween = create_tween()
+	hint_tween.tween_interval(delay)
+	hint_tween.tween_property(hint, "modulate:a", 0.8, 2.0 if delay else 0.3)
+	hint_tween.tween_interval(12.0)
+	hint_tween.tween_property(hint, "modulate:a", 0.0, 3.0)
+
 
 func _build_ui() -> void:
 	ui = CanvasLayer.new()
@@ -702,9 +854,16 @@ func _build_ui() -> void:
 	th.set_stylebox("hover", "Button", bh)
 	th.set_stylebox("pressed", "Button", bp)
 	th.set_stylebox("hover_pressed", "Button", bp)
-	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	var ring := StyleBoxFlat.new()
+	ring.draw_center = false
+	ring.border_color = Color(1, 0.83, 0.56)
+	ring.set_border_width_all(2)
+	ring.set_corner_radius_all(16)
+	ring.set_expand_margin_all(3)
+	for cls in ["Button", "CheckButton", "HSlider"]:
+		th.set_stylebox("focus", cls, ring)
 	var empty := StyleBoxEmpty.new()
-	for st in ["normal", "hover", "pressed", "hover_pressed", "focus"]:
+	for st in ["normal", "hover", "pressed", "hover_pressed"]:
 		th.set_stylebox(st, "CheckButton", empty)
 	var track := StyleBoxFlat.new()
 	track.bg_color = Color(1, 1, 1, 0.16)
@@ -747,7 +906,7 @@ func _build_ui() -> void:
 	hint.add_theme_font_size_override("font_size", 20)
 	hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
 	hint.add_theme_constant_override("shadow_offset_y", 2)
-	hint.text = "Hold the mouse button to send a gust of wind.   Drag with the right button to walk around.   Press Esc for more."
+	hint.text = MOUSE_HINT
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
 	hint.offset_top = -64
@@ -755,12 +914,6 @@ func _build_ui() -> void:
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint.modulate.a = 0.0
 	root.add_child(hint)
-	var ht := create_tween()
-	ht.tween_interval(4.0)
-	ht.tween_property(hint, "modulate:a", 0.8, 2.0)
-	ht.tween_interval(12.0)
-	ht.tween_property(hint, "modulate:a", 0.0, 3.0)
-
 	menu = PanelContainer.new()
 	menu.set_anchors_preset(Control.PRESET_CENTER)
 	menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -825,6 +978,12 @@ func _build_ui() -> void:
 	_check(toggles, "my cursor frightens them", true, func(v): cursor_scares = v)
 	_check(toggles, "evening falls by itself", true, func(v): auto_evening = v)
 	vb.add_child(toggles)
+	# Keep every toggle reachable when the flow wraps differently across fonts.
+	for i in range(1, toggles.get_child_count()):
+		var prev := toggles.get_child(i - 1) as Control
+		var next := toggles.get_child(i) as Control
+		prev.focus_neighbor_right = prev.get_path_to(next)
+		next.focus_neighbor_left = next.get_path_to(prev)
 
 	var acts := HBoxContainer.new()
 	acts.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -844,13 +1003,18 @@ func _build_ui() -> void:
 	_button(bottom, "carry on", func(): toggle_menu())
 	_button(bottom, "leave", func(): get_tree().quit())
 	vb.add_child(bottom)
-	var small := Label.new()
-	small.text = "Scroll to come closer or step back.  Double-click for full screen."
-	small.add_theme_font_override("font", italic)
-	small.add_theme_font_size_override("font_size", 18)
-	small.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	small.modulate.a = 0.55
-	vb.add_child(small)
+	menu_hint = Label.new()
+	menu_hint.text = "Scroll to come closer or step back.  Double-click for full screen."
+	menu_hint.add_theme_font_override("font", italic)
+	menu_hint.add_theme_font_size_override("font_size", 18)
+	menu_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	menu_hint.modulate.a = 0.55
+	vb.add_child(menu_hint)
+	for node in menu.find_children("*", "Control", true, false):
+		if node is BaseButton or node is HSlider:
+			menu_controls.append(node)
+	_set_menu_focus()
+	_show_hint(4.0)
 
 
 func _gap(h: int) -> Control:

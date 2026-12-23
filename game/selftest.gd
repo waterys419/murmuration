@@ -85,9 +85,127 @@ func _check_delayed_presence() -> void:
 	delayed.queue_free()
 
 
+func _pad_check(ok: bool, label: String) -> void:
+	if not ok:
+		_p("FAIL controller " + label)
+		failures += 1
+
+
+func _button(index: JoyButton, down: bool) -> void:
+	var event := InputEventJoypadButton.new()
+	event.button_index = index
+	event.pressed = down
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+func _tap(index: JoyButton) -> void:
+	_button(index, true)
+	_button(index, false)
+
+
+func _axis(index: JoyAxis, value: float) -> void:
+	var event := InputEventJoypadMotion.new()
+	event.axis = index
+	event.axis_value = value
+	Input.parse_input_event(event)
+	Input.flush_buffered_events()
+
+
+# Traverse the layout by actual D-pad events, including wrapped toggle rows.
+func _check_menu_routes() -> void:
+	var first: Control = m.menu_controls[0]
+	var reached := [first]
+	var index := 0
+	while index < reached.size():
+		var control: Control = reached[index]
+		index += 1
+		for direction in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+			if control is HSlider and direction in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+				continue
+			control.grab_focus()
+			_tap(direction)
+			var target := get_viewport().gui_get_focus_owner()
+			if target != null and not reached.has(target):
+				reached.append(target)
+	_pad_check(reached.size() == m.menu_controls.size(), "menu routes %d/%d" % [reached.size(), m.menu_controls.size()])
+	first.grab_focus()
+
+
+func _check_controller() -> void:
+	var start_yaw: float = m.yaw
+	var start_h: float = m.cam_h
+	_axis(JOY_AXIS_LEFT_X, 0.1)
+	m._move_pad(0.1)
+	_pad_check(m.yaw == start_yaw and not m.pad_active, "deadzone")
+	_axis(JOY_AXIS_LEFT_X, 0.8)
+	_axis(JOY_AXIS_LEFT_Y, 0.6)
+	m._move_pad(0.1)
+	_pad_check(m.yaw < start_yaw and m.cam_h > start_h and m.hint.text == m.PAD_HINT, "walk and hints")
+	_axis(JOY_AXIS_LEFT_X, 0.0)
+	_axis(JOY_AXIS_LEFT_Y, 0.0)
+	var walked: float = m.yaw
+	_axis(JOY_AXIS_RIGHT_X, -0.9)
+	_axis(JOY_AXIS_RIGHT_Y, -0.6)
+	m._move_pad(0.1)
+	_pad_check(m.yaw > walked and m.pitch > 0.0, "look")
+	_button(JOY_BUTTON_A, true)
+	await get_tree().process_frame
+	_pad_check(m.flock.wind_on, "A wind")
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	_button(JOY_BUTTON_A, false)
+	await get_tree().process_frame
+	_pad_check(m.flock.wind_on, "RT wind")
+	m._pad_connection_changed(0, false)
+	await get_tree().process_frame
+	_pad_check(not m.flock.wind_on and m.pad_look == Vector2.ZERO and not m.pad_active, "disconnect")
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	_axis(JOY_AXIS_RIGHT_X, 0.0)
+	_axis(JOY_AXIS_RIGHT_Y, 0.0)
+	m.yaw = start_yaw
+	m.cam_h = start_h
+	m.pitch = 0.0
+	_tap(JOY_BUTTON_LEFT_SHOULDER)
+	_pad_check(m.preset == m.ORDER.back(), "previous sky")
+	_tap(JOY_BUTTON_RIGHT_SHOULDER)
+	_pad_check(m.preset == m.ORDER.front(), "next sky")
+	_tap(JOY_BUTTON_START)
+	await _wait(0.15)
+	_pad_check(m.menu.visible and m.menu_controls[0].has_focus(), "Start focus")
+	_check_menu_routes()
+	_tap(JOY_BUTTON_DPAD_RIGHT)
+	await get_tree().process_frame
+	_pad_check(m.menu_controls[1].has_focus(), "D-pad")
+	_tap(JOY_BUTTON_A)
+	await get_tree().process_frame
+	_pad_check(m.preset == m.ORDER[1] and not m.pad_a, "menu A")
+	_axis(JOY_AXIS_LEFT_Y, 1.0)
+	await _wait(0.1)
+	_axis(JOY_AXIS_LEFT_Y, 0.0)
+	_pad_check(get_viewport().gui_get_focus_owner() is HSlider, "stick navigation")
+	var old: float = m.restless
+	_tap(JOY_BUTTON_DPAD_RIGHT)
+	_pad_check(m.restless > old, "slider")
+	_tap(JOY_BUTTON_DPAD_LEFT)
+	_tap(JOY_BUTTON_B)
+	_pad_check(not m.menu.visible and not m.menu_controls[0].has_focus(), "B back")
+	_tap(JOY_BUTTON_B)
+	_pad_check(not m.menu.visible, "B in game")
+	_tap(JOY_BUTTON_START)
+	_tap(JOY_BUTTON_START)
+	_pad_check(not m.menu.visible, "Start close")
+	m.set_sky(m.ORDER.front())
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2.ONE
+	get_viewport().push_input(motion)
+	_pad_check(m.hint.text == m.MOUSE_HINT, "mouse hints")
+	_p("controller checks complete")
+
+
 func _run() -> void:
 	_check_delayed_presence()
 	await _wait(1.0)
+	await _check_controller()
 	_stats("start")
 	_check_presence("flying")
 	for name in m.ORDER:
@@ -188,7 +306,7 @@ func _clip_test() -> void:
 	var res := []
 	c.saved.connect(func(ok, path): res.append([ok, path]), CONNECT_ONE_SHOT)
 	var us2 := Time.get_ticks_usec()
-	m.save_clip()
+	_tap(JOY_BUTTON_Y)
 	_p("save call blocked ms=%.1f" % ((Time.get_ticks_usec() - us2) / 1000.0))
 	var end := Time.get_ticks_msec() + 20000
 	while res.is_empty() and Time.get_ticks_msec() < end:
