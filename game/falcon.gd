@@ -5,6 +5,7 @@ class_name Falcon
 enum { AWAY, CIRCLE, STOOP, PASS, CLIMB }
 
 var state := AWAY
+var perch := Vector3.ZERO
 var pos := Vector3(400, 140, 300)
 var vel := Vector3(-10, 0, 0)
 var bank := 0.0
@@ -36,6 +37,8 @@ func call_now(f: Flock) -> void:
 	if state == AWAY or state == CIRCLE or state == CLIMB:
 		if state == AWAY:
 			pos = f.center + Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized() * 160.0 + Vector3(0, 70, 0)
+			if perch != Vector3.ZERO:
+				pos = perch
 			vel = (f.center - pos).normalized() * 18.0
 		state = CIRCLE
 		timer = 1.5
@@ -121,8 +124,8 @@ func step(dt: float, f: Flock) -> void:
 	if vel.length() > top * 1.05:
 		vel = vel.normalized() * lerpf(vel.length(), top, minf(dt * 2.0, 1.0))
 	pos += vel * dt
-	if pos.y < 6.0:
-		pos.y = 6.0
+	if pos.y < f.roost_c.y + 6.0:
+		pos.y = f.roost_c.y + 6.0
 		vel.y = absf(vel.y)
 	var hl := Vector2(vel.x, vel.z).length() + 0.01
 	var lat := ((vel - old) / maxf(dt, 0.001)).dot(Vector3(-vel.z, 0, vel.x) / hl)

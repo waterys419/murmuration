@@ -3,6 +3,9 @@ extends AudioStreamPlayer
 
 const RATE := 22050.0
 
+var city := false
+var rain := 0.0
+var bell_time := -1.0
 var on := false
 var volume := 0.6
 var whoosh := 0.0   # how loud the wings are
@@ -69,6 +72,16 @@ func _process(dt: float) -> void:
 		cur_gust += (gust - cur_gust) * 0.0006
 		g1 += (wn - g1) * 0.06
 		var gs := g1 * cur_gust * 1.4
+		# Two distant strikes. Inharmonic partials fade faster than the hum.
+		if city:
+			bell_time += inv
+			if bell_time > 38.0:
+				bell_time = -1.0
+			air += wn * rain * 0.075
+			if bell_time > 0.0 and bell_time < 11.0:
+				air += _bell(bell_time, 196.0)
+				if bell_time > 2.4:
+					air += _bell(bell_time - 2.4, 246.94) * 0.65
 		var l := air + gs + wing * (0.5 - pan * 0.4)
 		var r := air + gs + wing * (0.5 + pan * 0.4)
 		for c in chirps:
@@ -88,3 +101,11 @@ func _process(dt: float) -> void:
 			chirps.remove_at(k)
 		k -= 1
 	pb.push_buffer(buf)
+
+
+func _bell(t: float, frequency: float) -> float:
+	var phase := TAU * t * frequency
+	var tail := exp(-t * 0.62)
+	var harmonics := sin(phase) + 0.38 * sin(phase * 0.501)
+	harmonics += tail * (0.6 * sin(phase * 1.195) + 0.32 * sin(phase * 2.01) + 0.23 * sin(phase * 2.74))
+	return 0.082 * minf(t * 45.0, 1.0) * tail * harmonics

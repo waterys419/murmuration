@@ -36,6 +36,9 @@ const NIGHT_SKY := {
 	"deep": Color(0.01, 0.012, 0.02), "bird": Color(0.01, 0.01, 0.015),
 }
 const ORDER := ["golden hour", "blue dusk", "storm coming", "first snow"]
+const City := preload("res://city.gd")
+const MARSH := "the marsh"
+const CITY := "old city rooftops"
 const LINE := "No bird leads. Each one only watches a handful of neighbours, and the whole sky moves as one."
 
 var flock: Flock
@@ -48,7 +51,18 @@ var falcon_mat := ShaderMaterial.new()
 var falcon_mat_m: ShaderMaterial
 var water_mat := ShaderMaterial.new()
 var reed_mat := ShaderMaterial.new()
-var land_mat := StandardMaterial3D.new()
+var land_mat := ShaderMaterial.new()
+var city_mat := ShaderMaterial.new()
+var mist_mat := ShaderMaterial.new()
+var marsh := Node3D.new()
+var marsh_mirror := Node3D.new()
+var rooftops := MeshInstance3D.new()
+var city_mirror := MeshInstance3D.new()
+var rain: GPUParticles3D
+var wet := 0.0
+var settled := 0.0
+var place := MARSH
+var place_buttons := {}
 var sun: DirectionalLight3D
 var cam: Camera3D
 var snow: GPUParticles3D
@@ -83,7 +97,7 @@ var ev := 0.0
 var phase := FLY:
 	set(value):
 		phase = value
-		Presence.update_activity(preset, PHASE_NAMES[phase])
+		Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
 var phase_t := 0.0
 var auto_evening := true
 var cursor_scares := true
@@ -114,7 +128,7 @@ var clips: Node
 
 
 func _ready() -> void:
-	Presence.update_activity(preset, PHASE_NAMES[phase])
+	Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
 	Engine.max_fps = 60
 	test_mode = "--selftest" in OS.get_cmdline_user_args()
 	pal_a = SKIES[preset]
@@ -232,10 +246,10 @@ func _build_world() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 	var lm := Meshes.land(rng)
-	land_mat.vertex_color_use_as_albedo = true
-	land_mat.roughness = 1.0
-	land_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	for parent in [self, mirror]:
+	add_child(marsh)
+	mirror.add_child(marsh_mirror)
+	land_mat.shader = preload("res://shaders/marsh.gdshader")
+	for parent in [marsh, marsh_mirror]:
 		var li := MeshInstance3D.new()
 		li.mesh = lm
 		li.material_override = land_mat
@@ -269,16 +283,43 @@ func _build_world() -> void:
 		for idx in mine.size():
 			var tf := Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * rng.randf_range(0.8, 1.3)), mine[idx])
 			mmr.set_instance_transform(idx, tf)
-		for parent in [self, mirror]:
+		for parent in [marsh, marsh_mirror]:
 			var ri := MultiMeshInstance3D.new()
 			ri.multimesh = mmr
 			ri.material_override = reed_mat
 			ri.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			parent.add_child(ri)
 
+	# Low, slowly folding layers above the water, drawn after its reflection.
+	mist_mat.shader = preload("res://shaders/mist.gdshader")
+	mist_mat.render_priority = 2
+	var sheet := PlaneMesh.new()
+	sheet.size = Vector2(1200, 1200)
+	sheet.subdivide_depth = 95
+	sheet.subdivide_width = 95
+	for j in 4:
+		var bank := MeshInstance3D.new()
+		bank.mesh = sheet
+		bank.position.y = 1.2 + j * 1.45
+		bank.material_override = mist_mat
+		bank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		marsh.add_child(bank)
+
+	city_mat.shader = preload("res://shaders/city.gdshader")
+	rooftops.mesh = City.new().build()
+	city_mirror.mesh = rooftops.mesh
+	for instance in [rooftops, city_mirror]:
+		instance.visible = false
+		instance.material_override = city_mat
+	city_mirror.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(rooftops)
+	mirror.add_child(city_mirror)
+	sun.directional_shadow_max_distance = 260.0
+	sun.shadow_bias = 0.045
+
 	# snow
 	snow = GPUParticles3D.new()
-	snow.amount = 5000
+	snow.amount = 8500
 	snow.lifetime = 9.0
 	snow.preprocess = 9.0
 	snow.visibility_aabb = AABB(Vector3(-80, -40, -80), Vector3(160, 80, 160))
@@ -304,7 +345,32 @@ func _build_world() -> void:
 	q.material = sm
 	snow.draw_pass_1 = q
 	snow.emitting = false
+	sm.render_priority = 3
 	add_child(snow)
+
+	rain = GPUParticles3D.new()
+	rain.emitting = false
+	rain.amount = 14000
+	rain.lifetime = 2.0
+	rain.preprocess = 1.8
+	rain.visibility_aabb = AABB(Vector3(-85,-100,-85),Vector3(170,110,170))
+	var shower := ParticleProcessMaterial.new()
+	shower.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	shower.emission_box_extents = Vector3(64,2,64)
+	shower.direction = Vector3(0.16,-1,0.035)
+	shower.spread = 2
+	shower.initial_velocity_min = 34
+	shower.initial_velocity_max = 42
+	shower.gravity = Vector3(0,-3,0)
+	rain.process_material = shower
+	var streak := QuadMesh.new()
+	streak.size = Vector2(0.022,0.87)
+	var drop := sm.duplicate() as StandardMaterial3D
+	drop.albedo_color = Color(0.72,0.83,1,0.29)
+	drop.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	streak.material = drop
+	rain.draw_pass_1 = streak
+	add_child(rain)
 
 	sound = load("res://sound.gd").new()
 	add_child(sound)
@@ -371,11 +437,11 @@ func _apply_sky(dt: float) -> void:
 	sky_mat.set_shader_parameter("flash", flash)
 	var energy := clampf((rad_to_deg(elev) + 4.0) / 10.0, 0.0, 1.0) * float(p.light)
 	sun.light_energy = energy + flash * 1.5
-	sun.light_color = p.sun
+	sun.light_color = (p.sun as Color).lerp(Color(0.75,0.84,1.0),flash)
 	if sd.y > -0.99:
 		sun.look_at_from_position(sd * 50.0, Vector3.ZERO, Vector3.UP if absf(sd.y) < 0.95 else Vector3.FORWARD)
 	env.ambient_light_energy = lerpf(0.75, 0.25, night)
-	env.fog_density = p.fog
+	env.fog_density = p.fog * (1.18 if place == CITY else 1.0)
 	env.fog_light_color = (p.horizon as Color).lerp(p.mid, 0.4)
 	env.fog_light_energy = lerpf(1.0, 0.4, night)
 	var bird: Color = p.bird
@@ -407,9 +473,52 @@ func _apply_sky(dt: float) -> void:
 	reed_mat.set_shader_parameter("clock", clock)
 	reed_mat.set_shader_parameter("base_col", Color(0.03, 0.035, 0.02).lerp(Color(0.01, 0.01, 0.01), night))
 	reed_mat.set_shader_parameter("tip_col", Color(0.32, 0.24, 0.13).lerp(Color(0.04, 0.04, 0.05), night))
-	land_mat.albedo_color = Color(1, 1, 1).lerp(Color(0.4, 0.4, 0.5), night)
+	var city := place == CITY
+	var raining: bool = city and p.storm
+	wet = move_toward(wet, 1.0 if raining else 0.0, dt * (0.35 if raining else 0.055))
+	city_mat.set_shader_parameter("wet", wet)
+	city_mat.set_shader_parameter("lightning", flash)
+	var dusk := 1.0 - smoothstep(-6.0, 7.0, rad_to_deg(elev))
+	city_mat.set_shader_parameter("dusk", lerpf(0.08, 0.91, maxf(night, dusk)))
+	rain.emitting = raining
+	sound.rain = wet if raining else 0.0
+	water_mat.set_shader_parameter("rain", sound.rain)
+	mist_mat.set_shader_parameter("tint", env.fog_light_color.lerp(Color(0.68,0.75,0.86),0.42) * (1.0-night*0.82))
+	mist_mat.set_shader_parameter("clock", clock)
+	mist_mat.set_shader_parameter("density", 0.36 if p.storm or p.snow else 0.17)
+	settled = move_toward(settled, 1.0 if p.snow else 0.0, dt * (0.045 if p.snow else 0.08))
+	land_mat.set_shader_parameter("snow", settled)
+	land_mat.set_shader_parameter("night", night)
+	reed_mat.set_shader_parameter("snow", settled)
 	snow.emitting = p.snow and pal_mix > 0.3
 	flock.restless = clampf(restless + (0.25 if p.storm else 0.0), 0.0, 1.0)
+
+
+func set_place(next: String) -> void:
+	if next == place or not place_buttons.has(next):
+		return
+	place = next
+	var city := place == CITY
+	idle = 0.0
+	rooftops.visible = city
+	city_mirror.visible = city
+	marsh.visible = not city
+	marsh_mirror.visible = not city
+	sun.shadow_enabled = city
+	rain.visible = city
+	sound.city = city
+	sound.bell_time = -1.0
+	flock.set_roost(City.GROVE if city else Flock.REEDS)
+	falcon.perch = City.PERCH if city else Vector3.ZERO
+	falcon.state = Falcon.AWAY
+	falcon.timer = 7.0
+	place_buttons[place].set_pressed_no_signal(true)
+	for key in place_buttons:
+		if key != place:
+			place_buttons[key].set_pressed_no_signal(false)
+	_apply_sky(0.0)
+	_place_camera(1.0)
+	Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
 
 
 func set_sky(name: String) -> void:
@@ -423,7 +532,7 @@ func set_sky(name: String) -> void:
 	pal_b = SKIES[name]
 	pal_mix = 0.0
 	preset = name
-	Presence.update_activity(preset, PHASE_NAMES[phase])
+	Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
 	for k in sky_buttons.keys():
 		sky_buttons[k].set_pressed_no_signal(k == name)
 
@@ -437,7 +546,7 @@ func start_roost() -> void:
 	phase_t = 0.0
 	flock.roosting = true
 	flock.roost_prog = 0.0
-	_say("down they go, into the reeds for the night", 0.0)
+	_say("down they go, into the pines" if place == CITY else "down they go, into the reeds for the night", 0.0)
 
 
 func new_evening() -> void:
@@ -463,7 +572,7 @@ func _update_phase(dt: float) -> void:
 				flock.land_everyone()
 				phase = NIGHT
 				phase_t = 0.0
-				_say("all settled. the marsh goes quiet", 0.0)
+				_say("all settled. the city lights come on" if place == CITY else "all settled. the marsh goes quiet", 0.0)
 		NIGHT:
 			ev = move_toward(ev, 1.0, dt / 20.0)
 			if auto_evening and phase_t > 32.0:
@@ -491,7 +600,7 @@ func _process(dt: float) -> void:
 
 	# storm flashes
 	flash = maxf(flash - dt * 3.0, 0.0)
-	if pal_b.storm and phase != NIGHT:
+	if pal_b.storm and (phase != NIGHT or place == CITY):
 		flash_next -= dt
 		if flash_next <= 0.0:
 			flash = randf_range(0.5, 1.0)
@@ -562,18 +671,19 @@ func _place_camera(dt: float) -> void:
 	if flock.landed_count >= flock.n:
 		goal = flock.roost_c + Vector3(0, 22, 0)
 	focus = focus.lerp(goal, minf(dt * 0.7, 1.0))
-	if idle > 6.0:
+	if idle > 6.0 and dt < 1.0:
 		yaw += dt * 0.03
 	var flat := Vector3(focus.x, 0, focus.z) + Vector3(sin(yaw), 0, cos(yaw)) * dist
 	var lim := 185.0
 	if flat.length() > lim:
 		flat = flat.normalized() * lim
-	var p := flat + Vector3(0, cam_h, 0)
+	var p := flat + Vector3(0, cam_h + (29.0 if place == CITY else 0.0), 0)
 	cam.global_position = cam.global_position.lerp(p, minf(dt * 1.5, 1.0)) if dt < 1.0 else p
 	var look := focus - Vector3(0, 10.0, 0)
 	if look.distance_to(cam.global_position) > 1.0:
 		cam.look_at(look, Vector3.UP)
 		cam.rotate_object_local(Vector3.RIGHT, pitch)
+	rain.global_position = cam.global_position + Vector3(-6, 32, 0) - cam.global_basis.z * 32.0
 	snow.global_position = cam.global_position + Vector3(0, 30, 0) - cam.global_basis.z * 30.0
 
 
@@ -938,7 +1048,21 @@ func _build_ui() -> void:
 	line.add_theme_font_override("font", italic)
 	line.modulate.a = 0.8
 	vb.add_child(line)
-	vb.add_child(_gap(4))
+	var places := HBoxContainer.new()
+	places.alignment = BoxContainer.ALIGNMENT_CENTER
+	places.add_theme_constant_override("separation", 14)
+	var caption := Label.new()
+	caption.text = "place"
+	caption.add_theme_font_override("font", italic)
+	places.add_child(caption)
+	var choices := ButtonGroup.new()
+	for key in [MARSH, CITY]:
+		var choice := _button(places, key, set_place.bind(key))
+		choice.toggle_mode = true
+		choice.button_group = choices
+		choice.button_pressed = key == place
+		place_buttons[key] = choice
+	vb.add_child(places)
 
 	var skyrow := HBoxContainer.new()
 	skyrow.alignment = BoxContainer.ALIGNMENT_CENTER

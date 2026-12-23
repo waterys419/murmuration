@@ -53,7 +53,7 @@ func _stats(tag: String) -> void:
 
 func _check_presence(state: String) -> void:
 	var expected := {
-		"details": m.preset, "state": state, "timestamps": {"start": Presence.started_at},
+		"details": m.place + " · " + m.preset, "state": state, "timestamps": {"start": Presence.started_at},
 		"assets": {"large_image": "https://raw.githubusercontent.com/waterys419/murmuration/master/art/logo-512.png", "large_text": "Murmuration"},
 	}
 	var valid := Presence.last_activity == expected
@@ -132,6 +132,56 @@ func _check_menu_routes() -> void:
 	first.grab_focus()
 
 
+func _check_city() -> void:
+	_pad_check(m.rooftops.visible and not m.marsh.visible and m.city_mirror.visible and not m.marsh_mirror.visible, "city scenery")
+	_pad_check(m.city_mirror.mesh == m.rooftops.mesh and m.rooftops.mesh.get_aabb().end.y > 60, "reflected skyline")
+	_check_presence("flying")
+	var daytime: float = m.city_mat.get_shader_parameter("dusk")
+	m.ev = 1.0
+	m.flash = 0.85
+	m._apply_sky(0.0)
+	_pad_check(m.city_mat.get_shader_parameter("dusk") > daytime and m.city_mat.get_shader_parameter("lightning") > 0.8, "windows and lightning")
+	_pad_check(absf(m.sound._bell(0.05,196.0)) > absf(m.sound._bell(10.0,196.0)), "bell decay")
+	m.ev = 0.0
+	m.flash = 0.0
+	m.set_sky("storm coming")
+	m._apply_sky(4.0)
+	_pad_check(m.rain.emitting and m.wet > 0.9 and m.sound.city, "rain and bells")
+	m.set_sky(m.ORDER.front())
+	m._apply_sky(4.0)
+	m.falcon.call_now(m.flock)
+	_pad_check(m.falcon.pos == m.City.PERCH, "tower launch")
+	m.falcon.state = Falcon.AWAY
+	m.falcon.timer = 20.0
+	m.start_roost()
+	m.phase_t = 46.0
+	var f: Flock = m.flock
+	for i in 180:
+		m._update_phase(0.05)
+		f.step(0.05)
+		if f.landed_count > f.n / 2:
+			break
+	_pad_check(f.landed_count > 0 and f.roost_c == m.City.GROVE, "pine descent")
+	m.phase_t = 101.0
+	m._update_phase(0.05)
+	_check_presence("night")
+	_pad_check(f.landed_count == f.n and f.py[0] > 20.0, "pine roost")
+	m.set_place(m.MARSH)
+	_pad_check(f.py[0] < 5.0 and not m.rain.visible and m.marsh_mirror.visible, "switch at night")
+	m.set_place(m.CITY)
+	m.new_evening()
+	_pad_check(f.py[0] > 20.0 and f.landed_count == 0, "pine takeoff")
+	m._update_phase(6.0)
+	m.set_place(m.MARSH)
+	m.set_sky("first snow")
+	m._apply_sky(5.0)
+	_pad_check(m.snow.emitting and m.settled > 0.0 and not m.sound.city, "marsh snowfall")
+	m.set_sky(m.ORDER.front())
+	m._apply_sky(5.0)
+	_pad_check(not m.snow.emitting and is_zero_approx(m.settled), "snow thaw")
+	_p("place checks complete")
+
+
 func _check_controller() -> void:
 	var start_yaw: float = m.yaw
 	var start_h: float = m.cam_h
@@ -178,7 +228,14 @@ func _check_controller() -> void:
 	_pad_check(m.menu_controls[1].has_focus(), "D-pad")
 	_tap(JOY_BUTTON_A)
 	await get_tree().process_frame
-	_pad_check(m.preset == m.ORDER[1] and not m.pad_a, "menu A")
+	_pad_check(m.place == m.CITY and not m.pad_a, "menu A place")
+	_check_city()
+	_tap(JOY_BUTTON_DPAD_DOWN)
+	await get_tree().process_frame
+	_pad_check(m.sky_buttons.values().has(get_viewport().gui_get_focus_owner()), "sky row")
+	m.sky_buttons[m.ORDER[1]].grab_focus()
+	_tap(JOY_BUTTON_A)
+	_pad_check(m.preset == m.ORDER[1], "menu A sky")
 	_axis(JOY_AXIS_LEFT_Y, 1.0)
 	await _wait(0.1)
 	_axis(JOY_AXIS_LEFT_Y, 0.0)

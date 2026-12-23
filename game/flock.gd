@@ -72,7 +72,8 @@ var waves: Array = []  # each: Vector4(x, y, z, start)
 # roosting
 var roosting := false
 var roost_prog := 0.0
-var roost_c := Vector3(60.0, 0.0, -40.0)
+const REEDS := Vector3(60.0, 0.0, -40.0)
+var roost_c := REEDS
 var roost_r := 42.0
 var landed_count := 0
 
@@ -161,6 +162,26 @@ func scatter() -> void:
 		vy[i] = rng.randf_range(-3.0, 6.0)
 
 
+func set_roost(site: Vector3) -> void:
+	var rise := site.y - roost_c.y
+	roost_c = site
+	roost_r = 23.0 if site.y > 0.0 else 42.0
+	for i in n:
+		if landed[i] == 1:
+			px[i] = site.x
+			py[i] = site.y + 2.0
+			pz[i] = site.z
+			vx[i] = 0.0
+			vy[i] = 0.0
+			vz[i] = 0.0
+		else:
+			py[i] = maxf(site.y + 4.0, py[i] + rise)
+	center.y += rise
+	for k in NB:
+		bty[k] += rise
+	_write_all()
+
+
 func lift_off() -> void:
 	roosting = false
 	roost_prog = 0.0
@@ -169,7 +190,7 @@ func lift_off() -> void:
 			landed[i] = 0
 			px[i] = roost_c.x + rng.randfn() * roost_r * 0.4
 			pz[i] = roost_c.z + rng.randfn() * roost_r * 0.4
-			py[i] = rng.randf_range(2.5, 4.0)
+			py[i] = roost_c.y + rng.randf_range(2.5, 4.0)
 		var a := rng.randf() * TAU
 		vx[i] = cos(a) * 6.0
 		vz[i] = sin(a) * 6.0
@@ -184,7 +205,12 @@ func land_everyone() -> void:
 	for i in n:
 		if landed[i] == 0:
 			landed[i] = 1
-			py[i] = 2.0
+			py[i] = roost_c.y + 2.0
+			px[i] = roost_c.x
+			pz[i] = roost_c.z
+			vx[i] = 0.0
+			vy[i] = 0.0
+			vz[i] = 0.0
 			var b := i * 16
 			buf[b + 12] = 0.0; buf[b + 13] = 0.0; buf[b + 14] = 0.0
 	landed_count = n
@@ -290,6 +316,7 @@ func step(dt: float) -> void:
 			wv.append(Vector4(w.x, w.y, w.z, age * 32.0))
 	var roost := roosting
 	var rp := roost_prog
+	var ground := roost_c.y
 	var rcx := roost_c.x
 	var rcz := roost_c.z
 	var rr := roost_r
@@ -358,12 +385,12 @@ func step(dt: float) -> void:
 		var dd := ldive[i]
 		var hx0 := x - rcx
 		var hz0 := z - rcz
-		if roost and (dd < rp or (y < 12.0 and dd < rp * 2.5 and hx0 * hx0 + hz0 * hz0 < rr * rr * 1.4)):
-			# spiral down into the reeds
+		if roost and (dd < rp or (y < ground + 12.0 and dd < rp * 2.5 and hx0 * hx0 + hz0 * hz0 < rr * rr * 1.4)):
+			# spiral down to the local canopy
 			var hx := x - rcx
 			var hz := z - rcz
 			var hr := sqrt(hx * hx + hz * hz) + 0.01
-			var fr_ := 3.0 + y * 0.42
+			var fr_ := 3.0 + (y - ground) * 0.42
 			var tgx := -hz / hr
 			var tgz := hx / hr
 			var pull := (hr - fr_) * 0.9
@@ -373,13 +400,13 @@ func step(dt: float) -> void:
 			ax = ax * 0.25 + (dvx - ux) * 3.0
 			ay = ay * 0.25 + (dvy - uy) * 3.0
 			az = az * 0.25 + (dvz - uz) * 3.0
-			if y < 4.0 and hr < rr:
+			if y < ground + 4.0 and hr < rr:
 				lland[i] = 1
 				lc += 1
-				lpy[i] = 2.0
+				lpy[i] = ground + 2.0
 				lvx[i] = 0.0; lvy[i] = 0.0; lvz[i] = 0.0
 				var b0 := i * 16
-				lbuf[b0 + 7] = 2.0
+				lbuf[b0 + 7] = ground + 2.0
 				lbuf[b0 + 12] = 0.0; lbuf[b0 + 13] = 0.0; lbuf[b0 + 14] = 0.0
 				i += 1
 				continue
@@ -403,10 +430,10 @@ func step(dt: float) -> void:
 			az += gx / gh * sw
 
 		# soft floor and ceiling
-		if roost and (dd < rp or (y < 12.0 and dd < rp * 2.5 and hx0 * hx0 + hz0 * hz0 < rr * rr * 1.4)):
+		if roost and (dd < rp or (y < ground + 12.0 and dd < rp * 2.5 and hx0 * hx0 + hz0 * hz0 < rr * rr * 1.4)):
 			pass
-		elif y < 14.0:
-			ay += (14.0 - y) * 2.5
+		elif y < ground + 14.0:
+			ay += (ground + 14.0 - y) * 2.5
 		elif y > 120.0:
 			ay -= (y - 120.0) * 1.5
 
@@ -490,7 +517,7 @@ func step(dt: float) -> void:
 		bk += (clampf(lat * 0.045, -1.25, 1.25) - bk) * minf(dt * 6.0, 1.0)
 		lbank[i] = bk
 		x += ux * dt
-		y = maxf(y + uy * dt, 2.0)
+		y = maxf(y + uy * dt, ground + 2.0)
 		z += uz * dt
 		lpx[i] = x; lpy[i] = y; lpz[i] = z
 		lvx[i] = ux; lvy[i] = uy; lvz[i] = uz
@@ -546,7 +573,7 @@ func _update_target(dt: float) -> void:
 	lag = lerpf(lag, lag_goal if not roosting else 0.2, minf(dt * 0.25, 1.0))
 	var sp := lerpf(0.10, 0.2, restless)
 	path_phase += Vector3(0.83, 0.61, 1.0) * dt * sp
-	var home := HOME
+	var home := HOME + Vector3.UP * roost_c.y
 	if roosting:
 		home = roost_c + Vector3(0, 34.0 - roost_prog * 14.0, 0)
 	var reach := 70.0 if not roosting else 28.0

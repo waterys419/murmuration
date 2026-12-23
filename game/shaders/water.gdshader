@@ -7,6 +7,7 @@ uniform vec3 haze_col : source_color = vec3(0.8, 0.6, 0.5);
 uniform vec3 sun_col : source_color = vec3(1.0, 0.8, 0.5);
 uniform vec3 sun_dir = vec3(0.0, 0.1, -1.0);
 uniform float clock = 0.0;
+uniform float rain;
 uniform float wind = 0.3;
 uniform float haze = 0.002;
 
@@ -52,6 +53,13 @@ void fragment() {
 	float g = pow(max(dot(rd, sd), 0.0), 220.0) * 3.5 + pow(max(dot(rd, sd), 0.0), 30.0) * 0.25;
 	col += sun_col * g * smoothstep(-0.02, 0.03, sd.y);
 	col = mix(col, haze_col, 1.0 - exp(-dist * haze));
+	if (rain > 0.0 && dist < 145.0) {
+		vec2 cell = p * 0.78;
+		float phase = fract(clock*1.8 + hash2(floor(cell)));
+		float ring = abs(length(fract(cell)-0.5) - phase*0.47);
+		float edge = 1.0-smoothstep(0.0,0.028+dist*0.0006,ring);
+		col += vec3(0.15,0.19,0.24)*edge*rain*(1.0-phase)*(1.0-smoothstep(55.,145.,dist));
+	}
 	ALBEDO = col;
 	ALPHA = 1.0;
 }
