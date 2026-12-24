@@ -699,11 +699,12 @@ func _check_fly_bird() -> void:
 	var f: Flock = m.flock
 	m.set_place(m.MARSH)
 	var n0 := f.n
-	m.lhold = true
 	_key(KEY_1)
 	var p: RefCounted = m.pilot
 	_fly_check(p.mode == m.Pilot.BIRD and f.ctrl >= 0 and f.ctrl < f.n and m.pilot_inst.visible, "key one takes a bird")
+	_check_presence("flying as a bird")
 	var took: int = f.ctrl
+	m.lhold = true
 	await _frames(2)
 	_fly_check(not f.wind_on, "no wind while flying")
 	m.lhold = false
@@ -804,6 +805,7 @@ func _check_fly_hawk() -> void:
 	var landed0 := f.landed_count
 	_key(KEY_2)
 	_fly_check(p.mode == m.Pilot.HAWK and fa.controlled and not m.pilot_inst.visible, "key two takes the hawk")
+	_check_presence("flying as the hawk")
 	# fly at the flock and dive through it
 	var waves_seen := 0
 	var struck := false
@@ -841,6 +843,7 @@ func _check_fly_hawk() -> void:
 	# give it back: it climbs away, then hunts on its own again
 	_tap(JOY_BUTTON_B)
 	_fly_check(p.mode == m.Pilot.NONE and not fa.controlled and fa.state == Falcon.CLIMB, "hawk given back")
+	_check_presence(m.PHASE_NAMES[m.phase])
 	for k in 600:
 		fa.step(1.0 / 30.0, f)
 	_fly_check(fa.state == Falcon.AWAY and fa.auto, "goes away, hunting on")

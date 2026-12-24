@@ -122,10 +122,13 @@ var pilot_inst_m: MultiMeshInstance3D
 var pilot_mat: ShaderMaterial
 var pilot_mat_m: ShaderMaterial
 var pilot_buf := PackedFloat32Array()
-var fly_dist := {Pilot.BIRD: 7.0, Pilot.HAWK: 17.0}
+var fly_dist := {Pilot.BIRD: 6.0, Pilot.HAWK: 14.0}
 var chase_fwd := Vector3.FORWARD
 var fly_wave_cool := 0.0
 var settings_path := SETTINGS
+var edge_haze := 1.0
+# how much thicker the air gets at the edge (x) and up high (y), in each place
+const EDGE_HAZE := {MARSH: Vector2(1.0, 1.2), CITY: Vector2(3.5, 2.5), LAKE: Vector2(0.4, 0.4)}
 var pitch := 0.0
 var hint_tween: Tween
 var menu_hint: Label
@@ -135,7 +138,7 @@ var ev := 0.0
 var phase := FLY:
 	set(value):
 		phase = value
-		Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
+		Presence.update_activity(place + " · " + preset, _presence_state())
 var phase_t := 0.0
 var auto_evening := true
 var cursor_scares := false
@@ -168,7 +171,7 @@ var clips: Node
 
 
 func _ready() -> void:
-	Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
+	Presence.update_activity(place + " · " + preset, _presence_state())
 	Engine.max_fps = 60
 	test_mode = "--selftest" in OS.get_cmdline_user_args()
 	if test_mode:
@@ -477,13 +480,13 @@ func _build_lake(mirror: Node3D, sheet: PlaneMesh) -> RefCounted:
 
 # What you cannot fly through in each place, and how far out you may go before you are turned back.
 func _build_grounds(marsh_surface: Array, marsh_solids: Array, skyline: RefCounted, built: RefCounted) -> void:
-	var g := Ground.new(700.0, 640.0, 210.0)
+	var g := Ground.new(700.0, 620.0, 160.0)
 	g.add_surface(marsh_surface, Vector2.ZERO, 0.35)
 	g.water = 0.0
 	for t in marsh_solids:
 		g.add_round(t[0], t[1], t[2], t[3])
 	grounds[MARSH] = g
-	g = Ground.new(520.0, 470.0, 220.0)
+	g = Ground.new(520.0, 340.0, 140.0)
 	for b in skyline.boxes:
 		g.add_box(b[0], b[1], b[2], b[3], b[4], b[5], b[6])
 	for r in skyline.rounds:
@@ -515,7 +518,7 @@ func _build_pilot(mirror: Node3D) -> void:
 	pilot_mat = bird_mat.duplicate()
 	pilot_mat_m = bird_mat_m.duplicate()
 	for mat in [pilot_mat, pilot_mat_m]:
-		mat.set_shader_parameter("scale", 1.25)  # a touch bigger than the rest, so your eye finds it
+		mat.set_shader_parameter("scale", 1.35)  # a touch bigger than the rest, so your eye finds it
 	pilot_inst = MultiMeshInstance3D.new()
 	pilot_inst.multimesh = pilot_mm
 	pilot_inst.material_override = pilot_mat
@@ -581,7 +584,16 @@ func _apply_sky(dt: float) -> void:
 	if sd.y > -0.99:
 		sun.look_at_from_position(sd * 50.0, Vector3.ZERO, Vector3.UP if absf(sd.y) < 0.95 else Vector3.FORWARD)
 	env.ambient_light_energy = lerpf(0.75, 0.25, night)
-	env.fog_density = p.fog * (1.18 if place == CITY else 1.0)
+	# while you fly, the air thickens toward the edge of the place and up high, so its end never shows
+	var haze_goal := 1.0
+	if pilot.mode != Pilot.NONE:
+		var g: RefCounted = grounds[place]
+		var cp := cam.global_position
+		var k: Vector2 = EDGE_HAZE[place]
+		haze_goal += k.x * smoothstep(g.limit * 0.5, g.limit, Vector2(cp.x, cp.z).length())
+		haze_goal += k.y * smoothstep(g.ceiling * 0.4, g.ceiling, cp.y)
+	edge_haze = move_toward(edge_haze, haze_goal, dt * 1.5) if dt > 0.0 else haze_goal
+	env.fog_density = p.fog * (1.18 if place == CITY else 1.0) * edge_haze
 	var at_lake := place == LAKE
 	env.fog_light_color = (p.horizon as Color).lerp(p.mid, 0.4)
 	env.fog_light_energy = lerpf(1.0, 0.4, night)
@@ -609,7 +621,7 @@ func _apply_sky(dt: float) -> void:
 		wind += 0.35 * (0.5 + 0.5 * sin(clock * 0.7)) * (0.5 + 0.5 * sin(clock * 1.9))
 	wind += flock.gust * 0.012
 	water_mat.set_shader_parameter("wind", wind * (0.6 if at_lake else 1.0))
-	water_mat.set_shader_parameter("haze", float(p.fog) * 0.8)
+	water_mat.set_shader_parameter("haze", float(p.fog) * 0.8 * edge_haze)
 	reed_mat.set_shader_parameter("wind", wind)
 	reed_mat.set_shader_parameter("clock", clock)
 	reed_mat.set_shader_parameter("base_col", Color(0.03, 0.035, 0.02).lerp(Color(0.01, 0.01, 0.01), night))
@@ -643,7 +655,7 @@ func _apply_lake(p: Dictionary, sd: Vector3, glow: float, night: float, dark: fl
 	range_mat.set_shader_parameter("sun_col", (p.sun as Color) * maxf(glow, 0.25))
 	range_mat.set_shader_parameter("sky_col", (p.mid as Color).lerp(p.zenith, 0.3))
 	range_mat.set_shader_parameter("haze_col", haze)
-	range_mat.set_shader_parameter("haze", p.fog)
+	range_mat.set_shader_parameter("haze", float(p.fog) * edge_haze)
 	range_mat.set_shader_parameter("light", clampf((rad_to_deg(asin(clampf(sd.y, -1.0, 1.0))) + 4.0) / 10.0, 0.0, 1.0) * float(p.light) * 0.55)
 	range_mat.set_shader_parameter("night", night)
 	range_mat.set_shader_parameter("snow", settled)
@@ -653,9 +665,9 @@ func _apply_lake(p: Dictionary, sd: Vector3, glow: float, night: float, dark: fl
 	pine_mat.set_shader_parameter("snow", settled)
 	pine_mat.set_shader_parameter("night", night)
 	pine_mat.set_shader_parameter("haze_col", haze)
-	pine_mat.set_shader_parameter("haze", p.fog)
+	pine_mat.set_shader_parameter("haze", float(p.fog) * edge_haze)
 	shore_mat.set_shader_parameter("haze_col", haze)
-	shore_mat.set_shader_parameter("haze", p.fog)
+	shore_mat.set_shader_parameter("haze", float(p.fog) * edge_haze)
 	shore_mat.set_shader_parameter("snow", settled)
 	shore_mat.set_shader_parameter("night", night)
 	shore_mat.set_shader_parameter("dusk", dark)
@@ -704,7 +716,7 @@ func set_place(next: String) -> void:
 			place_buttons[key].set_pressed_no_signal(false)
 	_apply_sky(0.0)
 	_place_camera(1.0)
-	Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
+	Presence.update_activity(place + " · " + preset, _presence_state())
 
 
 func set_sky(name: String) -> void:
@@ -718,7 +730,7 @@ func set_sky(name: String) -> void:
 	pal_b = SKIES[name]
 	pal_mix = 0.0
 	preset = name
-	Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
+	Presence.update_activity(place + " · " + preset, _presence_state())
 	for k in sky_buttons.keys():
 		sky_buttons[k].set_pressed_no_signal(k == name)
 
@@ -923,7 +935,7 @@ func start_flying(kind: int) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CONFINED
 	mouse = get_viewport().get_visible_rect().get_center()
 	_show_fly_hint()
-	Presence.update_activity(place + " · " + preset, "flying as a bird" if kind == Pilot.BIRD else "flying as the hawk")
+	Presence.update_activity(place + " · " + preset, _presence_state())
 
 
 func stop_flying() -> void:
@@ -952,7 +964,14 @@ func stop_flying() -> void:
 		hint_tween.kill()
 	hint.modulate.a = 0.0
 	hint.text = PAD_HINT if pad_active else MOUSE_HINT
-	Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
+	Presence.update_activity(place + " · " + preset, _presence_state())
+
+
+func _presence_state() -> String:
+	match pilot.mode:
+		Pilot.BIRD: return "flying as a bird"
+		Pilot.HAWK: return "flying as the hawk"
+	return PHASE_NAMES[phase]
 
 
 func _set_pilot_draw() -> void:
@@ -960,7 +979,7 @@ func _set_pilot_draw() -> void:
 	pilot_inst.visible = bird
 	pilot_inst_m.visible = bird
 	for mat in [bird_mat, bird_mat_m]:
-		mat.set_shader_parameter("near_fade", 4.0 if pilot.mode != Pilot.NONE else 0.0)
+		mat.set_shader_parameter("near_fade", 8.0 if pilot.mode != Pilot.NONE else 0.0)
 
 
 func _write_pilot() -> void:
@@ -1039,7 +1058,11 @@ func _chase_camera(dt: float) -> void:
 	var snap := dt >= 1.0
 	var f := pilot.forward()
 	chase_fwd = f if snap else chase_fwd.slerp(f, minf(dt * 2.4, 1.0)).normalized()
-	var back := Vector3(chase_fwd.x, chase_fwd.y * 0.45, chase_fwd.z).normalized()
+	# follow climbs and dives only partly, so the horizon stays in view
+	var flat := Vector2(chase_fwd.x, chase_fwd.z)
+	flat = flat.normalized() if flat.length() > 0.05 else Vector2(-sin(pilot.yaw), -cos(pilot.yaw))
+	var e := clampf(asin(clampf(chase_fwd.y, -1.0, 1.0)) * 0.45, -0.3, 0.3)
+	var back := Vector3(flat.x * cos(e), sin(e), flat.y * cos(e))
 	var goal := pilot.pos - back * d + Vector3.UP * (d * 0.3 + 0.6)
 	var g: RefCounted = grounds[place]
 	goal.y = maxf(goal.y, g.height(goal.x, goal.z) + 1.6)
@@ -1047,6 +1070,10 @@ func _chase_camera(dt: float) -> void:
 	p.y = maxf(p.y, g.height(p.x, p.z) + 1.6)
 	cam.global_position = p
 	var look := pilot.pos + chase_fwd * d * 0.35 + Vector3.UP * 0.3
+	var to := look - p
+	var level := Vector2(to.x, to.z).length()
+	if to.y < -level * 0.75:  # never look down steeper than about 37 degrees
+		look.y = p.y - level * 0.75
 	if look.distance_to(p) > 0.5:
 		cam.look_at(look, Vector3.UP)
 	rain.global_position = p + Vector3(-6, 32, 0) - cam.global_basis.z * 32.0

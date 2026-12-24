@@ -78,7 +78,8 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 	if up:
 		pitch_goal = maxf(pitch_goal + CLIMB_PITCH * 0.6, CLIMB_PITCH)
 	if diving:
-		pitch_goal = DIVE_PITCH
+		# a stoop: steeper and much faster, but still aimed where you point
+		pitch_goal = clampf(clampf(steer.y, -1.0, 1.0) * MAX_PITCH - 0.35, DIVE_PITCH, -0.2)
 
 	# look a little ahead and lift over what is coming, so you skim slopes and roofs
 	var ahead := pos + Vector3(-sin(yaw), 0, -cos(yaw)) * maxf(speed * 0.9, 6.0)

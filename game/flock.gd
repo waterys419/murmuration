@@ -88,6 +88,8 @@ var imp_sign := 1.0
 var imp_next := 3.0
 
 var rng := RandomNumberGenerator.new()
+const JMASK := 16383
+var jitter := PackedFloat32Array()
 
 
 func _init() -> void:
@@ -105,6 +107,11 @@ func _init() -> void:
 	cnt.resize(cells); sx.resize(cells); sy.resize(cells); sz.resize(cells)
 	qx.resize(cells); qy.resize(cells); qz.resize(cells)
 	touched.resize(MAXN)
+	jitter.resize(JMASK + 3)
+	var jr := RandomNumberGenerator.new()
+	jr.seed = 99
+	for k in jitter.size():
+		jitter[k] = jr.randf() - 0.5
 	buf.resize(MAXN * 16)
 	for i in MAXN:
 		var b := i * 16
@@ -372,6 +379,13 @@ func step(dt: float) -> void:
 		var age: float = t - w.w
 		if age > 0.0 and age < 3.0:
 			wv.append(Vector4(w.x, w.y, w.z, age * 32.0))
+	var has_wv := not wv.is_empty()
+	var ease_s := minf(dt * 2.0, 1.0)
+	var ground2 := roost_c.y + 2.0
+	var ease_b := minf(dt * 6.0, 1.0)
+	# a long table of small random nudges, read from a new place each step (cheaper than calling randf for every bird)
+	var ljt := jitter
+	var jo := rng.randi() & JMASK
 	var roost := roosting
 	var rp := roost_prog
 	var ground := roost_c.y
@@ -446,9 +460,9 @@ func step(dt: float) -> void:
 		var pr := (ct * 0.25 - dl) / dl
 		if pr > 0.0:
 			var ps := minf(pr, 3.0) * 1.6
-			ax += (x - mpx) * ps + float(ox) * (c0 - c1) * 0.25
-			ay += (y - mpy) * ps * 0.7 + float(signi(oy)) * (c0 - c2) * 0.18
-			az += (z - mpz) * ps + float(signi(oz)) * (c0 - c3) * 0.25
+			ax += (x - mpx) * ps + (0.25 if ox > 0 else -0.25) * (c0 - c1)
+			ay += (y - mpy) * ps * 0.7 + (0.18 if oy > 0 else -0.18) * (c0 - c2)
+			az += (z - mpz) * ps + (0.25 if oz > 0 else -0.25) * (c0 - c3)
 		else:
 			var cs := -pr * 1.2
 			ax += (mpx - x) * cs
@@ -459,17 +473,17 @@ func step(dt: float) -> void:
 		var near_c := 0.0
 		if has_c:
 			var kx_ := cpx - x
-			var ky_ := cpy - y
 			var kz_ := cpz - z
-			var k2 := kx_ * kx_ + ky_ * ky_ + kz_ * kz_
-			if k2 < 900.0:
+			var ky_ := cpy - y
+			var k2 := kx_ * kx_ + ky_ * ky_ + kz_ * kz_ if kx_ < 18.0 and kx_ > -18.0 else 999.0
+			if k2 < 324.0:
 				var kd_ := sqrt(k2) + 0.01
-				near_c = 1.0 - kd_ * 0.0333
-				var al := 3.2 * near_c
+				near_c = 1.0 - kd_ * 0.0556
+				var al := 5.5 * near_c
 				ax += (cvx - ux) * al
 				ay += (cvy - uy) * al * 0.75
 				az += (cvz - uz) * al
-				var pull := ((kd_ - 8.0) * 0.6 * near_c if kd_ > 8.0 else (kd_ - 8.0) * 3.0) / kd_
+				var pull := ((kd_ - 6.0) * 0.9 * near_c if kd_ > 6.0 else (kd_ - 6.0) * 3.0) / kd_
 				ax += kx_ * pull
 				ay += ky_ * pull * 0.6
 				az += kz_ * pull
@@ -477,7 +491,8 @@ func step(dt: float) -> void:
 		var dd := ldive[i]
 		var hx0 := x - rcx
 		var hz0 := z - rcz
-		if roost and (dd < rp or (y < ground + 12.0 and dd < rp * 2.5 and hx0 * hx0 + hz0 * hz0 < rr * rr * 1.4)):
+		var spiral := roost and (dd < rp or (y < ground + 12.0 and dd < rp * 2.5 and hx0 * hx0 + hz0 * hz0 < rr * rr * 1.4))
+		if spiral:
 			# spiral down to the local canopy
 			var hx := x - rcx
 			var hz := z - rcz
@@ -513,17 +528,24 @@ func step(dt: float) -> void:
 			var gd := sqrt(gh * gh + gy * gy)
 			var over := gd * inv_r0 - 1.0
 			if over > 0.0:
-				var gs := minf(over * over * 9.0 + over * 4.0, amax) / gd * (1.0 - near_c * 0.9)
+				var gs := minf(over * over * 9.0 + over * 4.0, amax) / gd
+				if near_c > 0.0:
+					gs *= 1.0 - near_c * 0.95
 				ax += gx * gs
 				ay += gy * gs * 0.6
 				az += gz * gs
-			var keep := 1.0 - near_c
-			ay += gy * 0.08 * keep
-			ax += -gz / gh * sw * keep
-			az += gx / gh * sw * keep
+			if near_c > 0.0:
+				var keep := 1.0 - near_c
+				ay += gy * 0.08 * keep
+				ax += -gz / gh * sw * keep
+				az += gx / gh * sw * keep
+			else:
+				ay += gy * 0.08
+				ax += -gz / gh * sw
+				az += gx / gh * sw
 
 		# soft floor and ceiling
-		if roost and (dd < rp or (y < ground + 12.0 and dd < rp * 2.5 and hx0 * hx0 + hz0 * hz0 < rr * rr * 1.4)):
+		if spiral:
 			pass
 		elif y < ground + 14.0:
 			ay += (ground + 14.0 - y) * 2.5
@@ -575,19 +597,21 @@ func step(dt: float) -> void:
 				ax += -uz * isg * 0.08
 				az += ux * isg * 0.08
 
-		for w: Vector4 in wv:
-			var kx := x - w.x
-			var ky := y - w.y
-			var kz := z - w.z
-			var kd := sqrt(kx * kx + ky * ky + kz * kz) + 0.01
-			var band := kd - w.w
-			if band > -6.0 and band < 6.0:
-				var push := (1.0 - absf(band) / 6.0) * 9.0 / kd
-				ax += kx * push; ay += ky * push * 0.5; az += kz * push
+		if has_wv:
+			for w: Vector4 in wv:
+				var kx := x - w.x
+				var ky := y - w.y
+				var kz := z - w.z
+				var kd := sqrt(kx * kx + ky * ky + kz * kz) + 0.01
+				var band := kd - w.w
+				if band > -6.0 and band < 6.0:
+					var push := (1.0 - absf(band) / 6.0) * 9.0 / kd
+					ax += kx * push; ay += ky * push * 0.5; az += kz * push
 
-		ax += (randf() - 0.5) * jit
-		ay += (randf() - 0.5) * jit * 0.5
-		az += (randf() - 0.5) * jit
+		var jr := (jo + i * 3) & JMASK
+		ax += ljt[jr] * jit
+		ay += ljt[jr + 1] * jit * 0.5
+		az += ljt[jr + 2] * jit
 
 		var a2 := ax * ax + ay * ay + az * az
 		var lim := amax * (2.5 if e2 < fr2 else 1.0)
@@ -603,16 +627,17 @@ func step(dt: float) -> void:
 			want *= 1.35
 		if near_c > 0.0:
 			want = lerpf(want, csp * 0.98, near_c)
-		var ns := s + (want - s) * minf(dt * 2.0, 1.0)
-		ux *= ns / s; uy *= ns / s; uz *= ns / s
+		var ns := s + (want - s) * ease_s
+		var sr := ns / s
+		ux *= sr; uy *= sr; uz *= sr
 		# lean into turns
 		var hl := sqrt(ux * ux + uz * uz) + 0.001
 		var lat := (ax * -uz + az * ux) / hl
 		var bk := lbank[i]
-		bk += (clampf(lat * 0.045, -1.25, 1.25) - bk) * minf(dt * 6.0, 1.0)
+		bk += (clampf(lat * 0.045, -1.25, 1.25) - bk) * ease_b
 		lbank[i] = bk
 		x += ux * dt
-		y = maxf(y + uy * dt, ground + 2.0)
+		y = maxf(y + uy * dt, ground2)
 		z += uz * dt
 		lpx[i] = x; lpy[i] = y; lpz[i] = z
 		lvx[i] = ux; lvy[i] = uy; lvz[i] = uz

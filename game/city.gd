@@ -184,8 +184,9 @@ func build() -> ArrayMesh:
 	rng.seed = 7318
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for side: int in [-1,1]:
-		_block(Vector3(side*442,0,0),Vector3(800,4,1600),STONE,MASONRY)
-		_block(Vector3(side*43,4,0),Vector3(2.4,0.6,1600),TRIM)
+		# the banks reach the edge of the water, so flying high never shows where the town stops
+		_block(Vector3(side*1071,0,0),Vector3(2058,4,4200),STONE,MASONRY)
+		_block(Vector3(side*43,4,0),Vector3(2.4,0.6,4200),TRIM)
 		for row in 19:
 			for j in range(-21,22):
 				var p := Vector3(side*(64+row*21),4,j*21+rng.randf_range(-1,1))
