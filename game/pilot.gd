@@ -6,11 +6,11 @@ enum { NONE, BIRD, HAWK }
 
 # cruise, fast, slow, dive speed, turn rate, how far it reaches out (body radius)
 const TUNE := {
-	BIRD: {"cruise": 13.0, "fast": 24.0, "slow": 7.0, "dive": 24.0, "turn": 2.1, "radius": 0.9},
-	HAWK: {"cruise": 17.0, "fast": 30.0, "slow": 10.0, "dive": 46.0, "turn": 1.6, "radius": 1.9},
+	BIRD: {"cruise": 13.0, "fast": 24.0, "slow": 7.0, "dive": 24.0, "turn": 1.05, "radius": 0.9},
+	HAWK: {"cruise": 17.0, "fast": 30.0, "slow": 10.0, "dive": 46.0, "turn": 0.8, "radius": 1.9},
 }
-const MAX_PITCH := 0.85
-const CLIMB_PITCH := 0.55
+const MAX_PITCH := 0.436  # about 25 degrees of climb or descent from the keys
+const CLIMB_PITCH := 0.38
 const DIVE_PITCH := -0.95
 
 var mode := NONE
@@ -24,6 +24,7 @@ var bank := 0.0
 var flap := 0.0
 var dive_t := 0.0
 var lowest := INF  # how close to the ground it ever came, for the self test
+var sense := 1.0  # steering sensitivity: scales how fast it turns
 
 
 func start(kind: int, at: Vector3, v: Vector3) -> void:
@@ -71,15 +72,15 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 	# a dive keeps its speed for a moment after you pull out
 	speed = maxf(speed, 0.0)
 
-	# turning: the further you point, the harder it turns, with a little lag so it feels like a bird
-	var turn_goal := -clampf(steer.x, -1.0, 1.0) * float(tune.turn)
-	turn_vel = lerpf(turn_vel, turn_goal, minf(dt * 3.5, 1.0))
+	# turning: gentle, with a soft lag so it feels like a bird; with no key it eases back to straight
+	var turn_goal := -clampf(steer.x, -1.0, 1.0) * float(tune.turn) * sense
+	turn_vel = lerpf(turn_vel, turn_goal, minf(dt * 2.0, 1.0))
 	var pitch_goal := clampf(steer.y, -1.0, 1.0) * MAX_PITCH
 	if up:
-		pitch_goal = maxf(pitch_goal + CLIMB_PITCH * 0.6, CLIMB_PITCH)
+		pitch_goal = maxf(pitch_goal, CLIMB_PITCH)
 	if diving:
 		# a stoop: steeper and much faster, but still aimed where you point
-		pitch_goal = clampf(clampf(steer.y, -1.0, 1.0) * MAX_PITCH - 0.35, DIVE_PITCH, -0.2)
+		pitch_goal = clampf(clampf(steer.y, -1.0, 1.0) * MAX_PITCH - 0.5, DIVE_PITCH, -0.25)
 
 	# look a little ahead and lift over what is coming, so you skim slopes and roofs
 	var ahead := pos + Vector3(-sin(yaw), 0, -cos(yaw)) * maxf(speed * 0.9, 6.0)
@@ -95,7 +96,7 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 		turn_vel = lerpf(turn_vel, clampf(angle_difference(yaw, home) * 2.0, -1.8, 1.8), minf(dt * 4.0 * k, 1.0))
 	if pos.y > ground.ceiling - 40.0:
 		pitch_goal = minf(pitch_goal, -(pos.y - (ground.ceiling - 40.0)) / 60.0)
-	pitch = lerpf(pitch, clampf(pitch_goal, -MAX_PITCH - 0.2, MAX_PITCH), minf(dt * (3.0 if diving else 2.2), 1.0))
+	pitch = lerpf(pitch, clampf(pitch_goal, DIVE_PITCH, 0.85), minf(dt * (2.5 if diving else 1.2), 1.0))
 	yaw = wrapf(yaw + turn_vel * dt, -PI, PI)
 	bank = lerpf(bank, clampf(-turn_vel * speed * 0.045, -1.1, 1.1), minf(dt * 5.0, 1.0))
 	flap = lerpf(flap, 1.0 if (up or faster > 0.3 or pitch > 0.25) and not diving else 0.0, minf(dt * 4.0, 1.0))

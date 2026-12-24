@@ -94,11 +94,14 @@ var drag_vel := Vector2.ZERO
 const STICK_DEADZONE := 0.2
 const MOUSE_HINT := "Click or hold the left button for wind.   Drag with the right button to walk around.   Press Esc for more."
 const FLY_HINTS := {
-	Pilot.BIRD: ["Steer with the mouse.   W faster, S slower, Space flaps up.   Esc to stop flying.",
+	Pilot.BIRD: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space flaps.   Right drag looks around.   Esc to stop.",
 		"Left stick steers.   RT faster, LT slower, A flaps up.   B to stop flying."],
-	Pilot.HAWK: ["Steer with the mouse.   Click to dive.   W faster, S slower.   Esc to stop flying.",
+	Pilot.HAWK: ["A and D turn, W and S climb or descend.   Click to dive.   Shift faster, Ctrl slower.   Right drag looks around.   Esc to stop.",
 		"Left stick steers.   RT faster, LT slower, A dives.   B to stop flying."],
 }
+const STEER_IN := 1.4  # how fast a held key builds up to a full turn or climb, per second
+const STEER_OUT := 2.2  # how fast it eases back when you let go
+
 const MENU_HINT := "Scroll to come closer or step back.   Press F for full screen."
 const PUFF := 0.35  # a quick click still blows for this long
 const PAD_HINT := "Left stick to walk.   Right stick to look.   Hold A or RT for wind.   LB / RB to change sky.   Y to save a clip.   Start for more."
@@ -124,6 +127,11 @@ var pilot_mat_m: ShaderMaterial
 var pilot_buf := PackedFloat32Array()
 var fly_dist := {Pilot.BIRD: 6.0, Pilot.HAWK: 14.0}
 var chase_fwd := Vector3.FORWARD
+var fly_steer := Vector2.ZERO  # the eased steering that the keys or stick build up
+var look_yaw := 0.0  # right drag looks around the bird; it drifts back when you let go
+var look_pitch := 0.0
+var steer_sense := 0.3  # the steering sensitivity slider, gentle by default
+var steer_slider: HSlider
 var fly_wave_cool := 0.0
 var settings_path := SETTINGS
 var edge_haze := 1.0
@@ -870,7 +878,7 @@ func _process(dt: float) -> void:
 		sound.gust = flock.gust / 45.0
 		sound.chatter = 0.25 + (0.8 if phase == ROOST else 0.0) - (0.25 if phase == NIGHT else 0.0)
 
-	if mouse_idle > 3.0 and not menu.visible and not flying and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not test_mode:
+	if mouse_idle > 3.0 and not menu.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not test_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 
@@ -930,10 +938,10 @@ func start_flying(kind: int) -> void:
 	flock.cursor_on = false
 	_write_pilot()
 	_set_pilot_draw()
-	if not test_mode:
-		Input.warp_mouse(get_viewport().get_visible_rect().get_center())
-		Input.mouse_mode = Input.MOUSE_MODE_CONFINED
-	mouse = get_viewport().get_visible_rect().get_center()
+	fly_steer = Vector2.ZERO
+	look_yaw = 0.0
+	look_pitch = 0.0
+	pilot.sense = steer_factor()
 	_show_fly_hint()
 	Presence.update_activity(place + " · " + preset, _presence_state())
 
@@ -958,8 +966,8 @@ func stop_flying() -> void:
 	yaw = atan2(off.x, off.z)
 	focus = pilot.pos
 	idle = 0.0
-	if Input.mouse_mode == Input.MOUSE_MODE_CONFINED:
-		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	look_yaw = 0.0
+	look_pitch = 0.0
 	if hint_tween:
 		hint_tween.kill()
 	hint.modulate.a = 0.0
@@ -1012,9 +1020,25 @@ func _show_fly_hint() -> void:
 	hint_tween.tween_property(hint, "modulate:a", 0.0, 2.0)
 
 
-func _soft(v: float) -> float:
-	var a := clampf((absf(v) - 0.05) / 0.95, 0.0, 1.0)
-	return signf(v) * pow(a, 1.25)
+# The slider runs from 0.6 to about 1.9 times the gentle default; 0.3 on the slider is the default.
+func steer_factor() -> float:
+	return 0.6 + steer_sense * 1.333
+
+
+func _key_axis(neg_a: Key, neg_b: Key, pos_a: Key, pos_b: Key) -> float:
+	var v := 0.0
+	if Input.is_physical_key_pressed(pos_a) or Input.is_physical_key_pressed(pos_b):
+		v += 1.0
+	if Input.is_physical_key_pressed(neg_a) or Input.is_physical_key_pressed(neg_b):
+		v -= 1.0
+	return v
+
+
+# Ease toward what is held: slowly in, a bit quicker back to nothing, so a tap is a small correction.
+func _ease_axis(cur: float, want: float, dt: float) -> float:
+	var building := absf(want) > 0.01 and (signf(want) == signf(cur) or absf(cur) < 0.01)
+	var rate := (STEER_IN * steer_factor() if building else STEER_OUT)
+	return move_toward(cur, want, dt * rate)
 
 
 # What the player is asking for this frame. The self test can set fly_override to fly by itself.
@@ -1033,22 +1057,27 @@ func _fly(dt: float) -> void:
 		slower = fly_override.get("slower", 0.0)
 		up = fly_override.get("up", false)
 		dive = fly_override.get("dive", false)
-	elif not menu.visible:
-		if pad_active:
-			var st := _stick(pad_walk)
-			steer = Vector2(st.x, -st.y)
-			faster = pad_rt_v
-			slower = pad_lt_v
-			up = pad_a and not hawk
-			dive = pad_a and hawk
-		else:
-			var rect := get_viewport().get_visible_rect()
-			var off := (mouse - rect.get_center()) / (rect.size.y * 0.42)
-			steer = Vector2(_soft(off.x), -_soft(off.y))
-			faster = 1.0 if Input.is_physical_key_pressed(KEY_W) else 0.0
-			slower = 1.0 if Input.is_physical_key_pressed(KEY_S) else 0.0
-			up = Input.is_physical_key_pressed(KEY_SPACE)
-			dive = lhold and hawk
+	else:
+		# keys or the stick steer; the mouse never does
+		var want := Vector2.ZERO
+		if not menu.visible:
+			if pad_active:
+				var st := _stick(pad_walk)
+				want = Vector2(st.x, -st.y)
+				faster = pad_rt_v
+				slower = pad_lt_v
+				up = pad_a and not hawk
+				dive = pad_a and hawk
+			else:
+				want.x = _key_axis(KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT)
+				want.y = _key_axis(KEY_S, KEY_DOWN, KEY_W, KEY_UP)
+				faster = 1.0 if Input.is_physical_key_pressed(KEY_SHIFT) else 0.0
+				slower = 1.0 if Input.is_physical_key_pressed(KEY_CTRL) else 0.0
+				up = Input.is_physical_key_pressed(KEY_SPACE)
+				dive = lhold and hawk
+		fly_steer = Vector2(_ease_axis(fly_steer.x, want.x, dt), _ease_axis(fly_steer.y, want.y, dt))
+		steer = fly_steer
+	pilot.sense = steer_factor()
 	pilot.step(dt, steer, faster, slower, up, dive, grounds[place])
 	_write_pilot()
 
@@ -1057,19 +1086,25 @@ func _chase_camera(dt: float) -> void:
 	var d: float = fly_dist[pilot.mode]
 	var snap := dt >= 1.0
 	var f := pilot.forward()
-	chase_fwd = f if snap else chase_fwd.slerp(f, minf(dt * 2.4, 1.0)).normalized()
+	chase_fwd = f if snap else chase_fwd.slerp(f, minf(dt * 1.4, 1.0)).normalized()
+	if not rdrag:
+		look_yaw = lerpf(look_yaw, 0.0, minf(dt * 1.3, 1.0))
+		look_pitch = lerpf(look_pitch, 0.0, minf(dt * 1.3, 1.0))
 	# follow climbs and dives only partly, so the horizon stays in view
 	var flat := Vector2(chase_fwd.x, chase_fwd.z)
 	flat = flat.normalized() if flat.length() > 0.05 else Vector2(-sin(pilot.yaw), -cos(pilot.yaw))
-	var e := clampf(asin(clampf(chase_fwd.y, -1.0, 1.0)) * 0.45, -0.3, 0.3)
+	flat = flat.rotated(-look_yaw)
+	var e := clampf(asin(clampf(chase_fwd.y, -1.0, 1.0)) * 0.45, -0.3, 0.3) - look_pitch
 	var back := Vector3(flat.x * cos(e), sin(e), flat.y * cos(e))
 	var goal := pilot.pos - back * d + Vector3.UP * (d * 0.3 + 0.6)
 	var g: RefCounted = grounds[place]
 	goal.y = maxf(goal.y, g.height(goal.x, goal.z) + 1.6)
-	var p := goal if snap else cam.global_position.lerp(goal, minf(dt * 5.0, 1.0))
+	var p := goal if snap else cam.global_position.lerp(goal, minf(dt * 3.0, 1.0))
 	p.y = maxf(p.y, g.height(p.x, p.z) + 1.6)
 	cam.global_position = p
 	var look := pilot.pos + chase_fwd * d * 0.35 + Vector3.UP * 0.3
+	# looking around: turn toward the bird itself
+	look = look.lerp(pilot.pos, clampf((absf(look_yaw) + absf(look_pitch)) * 1.5, 0.0, 1.0))
 	var to := look - p
 	var level := Vector2(to.x, to.z).length()
 	if to.y < -level * 0.75:  # never look down steeper than about 37 degrees
@@ -1089,6 +1124,7 @@ func load_settings() -> void:
 	# Before version two the cursor always frightened them. Now that is off unless chosen again.
 	if int(cfg.get_value("settings", "version", 1)) >= SETTINGS_VERSION:
 		cursor_scares = bool(cfg.get_value("settings", "cursor_avoid", false))
+	steer_sense = clampf(float(cfg.get_value("settings", "steer_sense", steer_sense)), 0.0, 1.0)
 
 
 func save_settings() -> void:
@@ -1096,6 +1132,7 @@ func save_settings() -> void:
 	cfg.load(settings_path)
 	cfg.set_value("settings", "version", SETTINGS_VERSION)
 	cfg.set_value("settings", "cursor_avoid", cursor_scares)
+	cfg.set_value("settings", "steer_sense", steer_sense)
 	cfg.save(settings_path)
 
 
@@ -1246,6 +1283,10 @@ func _unhandled_input(e: InputEvent) -> void:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if rdrag and not flying:
 			_walk(e.relative)
+		elif rdrag:
+			# look around the bird; this never changes where it flies
+			look_yaw = clampf(look_yaw - e.relative.x * 0.006, -PI, PI)
+			look_pitch = clampf(look_pitch + e.relative.y * 0.004, -0.5, 0.9)
 		if lhold:
 			drag_vel += e.relative
 	if e is InputEventMouseButton:
@@ -1533,6 +1574,10 @@ func _build_ui() -> void:
 		count_k = v
 		flock.set_count(int(lerpf(1200.0, Flock.MAXN, v))))
 	_knob(grid, "soft", "loud", 0.6, func(v): sound.volume = v)
+	steer_slider = _knob(grid, "gentle steering", "quick steering", steer_sense, func(v):
+		steer_sense = v
+		pilot.sense = steer_factor()
+		save_settings())
 	flock.set_count(int(lerpf(1200.0, Flock.MAXN, count_k)))
 
 	var toggles := HFlowContainer.new()
@@ -1598,7 +1643,7 @@ func _gap(h: int) -> Control:
 	return c
 
 
-func _knob(grid: GridContainer, l: String, r: String, v: float, cb: Callable) -> void:
+func _knob(grid: GridContainer, l: String, r: String, v: float, cb: Callable) -> HSlider:
 	var a := Label.new()
 	a.text = l
 	a.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
@@ -1620,6 +1665,7 @@ func _knob(grid: GridContainer, l: String, r: String, v: float, cb: Callable) ->
 	b.custom_minimum_size = Vector2(150, 0)
 	b.modulate.a = 0.8
 	grid.add_child(b)
+	return s
 
 
 func _check(parent: Control, text: String, on: bool, cb: Callable) -> CheckButton:

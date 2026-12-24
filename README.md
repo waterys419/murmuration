@@ -1,0 +1,51 @@
+# Murmuration
+
+An evening over a marsh, and a sky full of starlings. No bird leads: each one only watches a
+handful of neighbours, and the whole sky moves as one. Made with Godot 4.7.
+
+There are three places to watch them: the marsh, the old city rooftops and a mountain lake.
+Press Esc for the menu, where you can change the place, the sky, the size of the flock and more.
+
+## Watching
+
+- **Wind:** click the left mouse button for one short puff of wind, or hold it to keep blowing.
+  Moving the mouse alone does nothing.
+- **Walk around:** hold the right mouse button and drag. The wheel comes closer or steps back.
+- **Full screen:** press F, or use the button in the menu.
+- **Save a clip:** press F9, or use the button in the menu.
+- **Birds avoid the cursor:** an option in the menu, off unless you turn it on.
+
+## Flying
+
+Press 1, or choose "fly as a bird" in the menu, to take one starling from the flock and fly it
+yourself. Press 2, or choose "fly as the hawk", to fly the falcon. The flock reacts to the hawk,
+but no bird gets hurt. Press 0 or Esc to go back to watching; your bird joins the flock again.
+
+| Key | What it does |
+| --- | --- |
+| A and D, or Left and Right | turn |
+| W and S, or Up and Down | climb or descend |
+| Shift | faster |
+| Ctrl | slower |
+| Space | flap up |
+| Left click (hawk) | dive |
+| Right mouse button, drag | look around; the camera drifts back behind you when you let go |
+| Mouse wheel | camera closer or further |
+| 0 or Esc | stop flying |
+
+The mouse never steers. With no key held, the bird eases out of its turn, levels out and
+glides straight. Steering is gentle: a short tap is a small correction. The steering slider in
+the menu makes it quicker or gentler, and it is remembered. You slide along the ground, the
+water, trees and roofs instead of crashing, and you are turned back gently before the edge of
+each place.
+
+With a controller: left stick steers, RT faster, LT slower, A flaps up (dives as the hawk),
+B goes back to watching. The menu buttons start flying, and Y saves a clip.
+
+## Self test
+
+Run the checks headless from the `game` folder:
+
+```
+godot --headless --path . -- --selftest
+```

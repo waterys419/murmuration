@@ -781,8 +781,8 @@ func _check_fly_bird() -> void:
 	_axis(JOY_AXIS_LEFT_X, 0.9)
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
 	var yaw0: float = p.yaw
-	_fly_steps(30)
-	_fly_check(p.yaw < yaw0 - 0.2 and p.speed > 14.0 and m.hint.text == m.FLY_HINTS[m.Pilot.BIRD][1], "stick steers, RT faster")
+	_fly_steps(120)
+	_fly_check(angle_difference(yaw0, p.yaw) < -0.3 and p.speed > 14.0 and m.hint.text == m.FLY_HINTS[m.Pilot.BIRD][1], "stick steers, RT faster")
 	_axis(JOY_AXIS_LEFT_X, 0.0)
 	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 	_tap(JOY_BUTTON_B)
@@ -791,6 +791,134 @@ func _check_fly_bird() -> void:
 	motion.relative = Vector2.ONE
 	get_viewport().push_input(motion)
 	_p("bird checks complete")
+
+
+func _hold(code: Key, down: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = down
+	Input.parse_input_event(e)
+	Input.flush_buffered_events()
+
+
+func _level_start(p: RefCounted) -> void:
+	p.pos = Vector3(0, 70, 0)
+	p.yaw = 0.0
+	p.pitch = 0.0
+	p.turn_vel = 0.0
+	p.speed = m.Pilot.TUNE[p.mode].cruise
+	m.fly_steer = Vector2.ZERO
+	m._chase_camera(1.0)
+
+
+func _turned(p: RefCounted, frames: int) -> float:
+	var y0: float = p.yaw
+	var total := 0.0
+	var last: float = p.yaw
+	for k in frames:
+		m._fly(1.0 / 60.0)
+		total += angle_difference(last, p.yaw)
+		last = p.yaw
+	return total
+
+
+# Keys steer, gently. The mouse never steers. Right drag only moves the camera.
+func _check_fly_keys() -> void:
+	var p: RefCounted = m.pilot
+	m.set_place(m.MARSH)
+	m.fly_override = {}
+	m.start_flying(m.Pilot.BIRD)
+	_level_start(p)
+	var size := get_viewport().get_visible_rect().size
+	# moving the mouse all over the screen gives no turn and no climb
+	var yaw0: float = p.yaw
+	for k in 90:
+		var e := InputEventMouseMotion.new()
+		var at := size * Vector2(0.03 + 0.94 * k / 90.0, 0.1 + 0.8 * fmod(k * 0.37, 1.0))
+		e.position = at
+		e.global_position = at
+		e.relative = Vector2(30, -20)
+		get_viewport().push_input(e)
+		m._fly(1.0 / 60.0)
+	_fly_check(not m.pad_active and absf(angle_difference(yaw0, p.yaw)) < 0.0001 and absf(p.turn_vel) < 0.0001 and absf(p.pitch) < 0.001 and m.fly_steer == Vector2.ZERO, "mouse movement alone does not steer")
+	# holding a turn key turns, gently
+	_level_start(p)
+	_hold(KEY_RIGHT, true)
+	var held := _turned(p, 180)
+	_hold(KEY_RIGHT, false)
+	_fly_check(held < -1.0 and held > -3.6 and absf(p.pitch) < 0.05, "holding right turns (%.2f in three seconds)" % held)
+	# a short tap is a small correction
+	_level_start(p)
+	_hold(KEY_D, true)
+	var tap := _turned(p, 6)
+	_hold(KEY_D, false)
+	tap += _turned(p, 180)
+	_fly_check(tap < -0.002 and tap > held * 0.08, "a short tap turns only a little (%.3f)" % tap)
+	# W climbs to about twenty five degrees, Shift speeds up, Ctrl slows down
+	_level_start(p)
+	_hold(KEY_W, true)
+	_hold(KEY_SHIFT, true)
+	_turned(p, 180)
+	var climb: float = p.pitch
+	var fast: float = p.speed
+	_hold(KEY_W, false)
+	_hold(KEY_SHIFT, false)
+	_hold(KEY_CTRL, true)
+	_turned(p, 240)
+	var slow: float = p.speed
+	_hold(KEY_CTRL, false)
+	_fly_check(climb > 0.3 and climb < m.Pilot.MAX_PITCH + 0.02 and fast > 18.0 and slow < 9.0, "W climbs %.2f, Shift %.1f, Ctrl %.1f" % [climb, fast, slow])
+	# no key held: it levels out and glides straight at cruise speed
+	p.pitch = 0.4
+	p.turn_vel = 0.9
+	m.fly_steer = Vector2(0.8, 0.8)
+	_turned(p, 360)
+	_fly_check(absf(p.pitch) < 0.03 and absf(p.turn_vel) < 0.02 and m.fly_steer == Vector2.ZERO and absf(p.speed - m.Pilot.TUNE[m.Pilot.BIRD].cruise) < 1.0, "no input returns to level flight (pitch %.3f turn %.3f)" % [p.pitch, p.turn_vel])
+	# right drag looks around, and never changes where it flies
+	_level_start(p)
+	for k in 30:
+		m._fly(1.0 / 60.0)
+		m._chase_camera(1.0 / 60.0)
+	var heading: Vector3 = p.forward()
+	yaw0 = p.yaw
+	_mouse_button(true, size * 0.5, false, MOUSE_BUTTON_RIGHT)
+	for k in 30:
+		var e := InputEventMouseMotion.new()
+		e.position = size * 0.5
+		e.relative = Vector2(30, 6)
+		get_viewport().push_input(e)
+		m._fly(1.0 / 60.0)
+		m._chase_camera(1.0 / 60.0)
+	var side: float = (p.pos - m.cam.global_position).normalized().dot(p.forward())
+	_fly_check(absf(angle_difference(yaw0, p.yaw)) < 0.0001 and p.forward().is_equal_approx(heading) and absf(m.look_yaw) > 1.0 and side < 0.6, "right drag moves only the camera (look %.2f, camera %.2f)" % [m.look_yaw, side])
+	_mouse_button(false, size * 0.5, false, MOUSE_BUTTON_RIGHT)
+	for k in 300:
+		m._fly(1.0 / 60.0)
+		m._chase_camera(1.0 / 60.0)
+	var behind: float = (p.pos - m.cam.global_position).normalized().dot(p.forward())
+	_fly_check(absf(m.look_yaw) < 0.05 and behind > 0.8, "camera drifts back behind (%.2f)" % behind)
+	# the sensitivity slider is kept, and a quicker setting turns faster
+	m.steer_slider.value = 1.0
+	_level_start(p)
+	_hold(KEY_D, true)
+	var quick := _turned(p, 60)
+	_hold(KEY_D, false)
+	var cfg := ConfigFile.new()
+	cfg.load(m.settings_path)
+	m.steer_sense = 0.3
+	m.load_settings()
+	_fly_check(is_equal_approx(m.steer_sense, 1.0) and is_equal_approx(float(cfg.get_value("settings", "steer_sense", 0.0)), 1.0), "sensitivity saved")
+	m.steer_slider.value = 0.3
+	_level_start(p)
+	_hold(KEY_D, true)
+	var gentle := _turned(p, 60)
+	_hold(KEY_D, false)
+	_fly_check(quick < gentle * 1.5 and gentle < 0.0, "quick steering turns faster (%.2f against %.2f)" % [quick, gentle])
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.settings_path))
+	m.stop_flying()
+	_p("key steering: held %.2f, tap %.3f, climb %.2f, gentle %.2f, quick %.2f" % [held, tap, climb, gentle, quick])
+	_p("key steering checks complete")
 
 
 func _check_fly_hawk() -> void:
@@ -970,6 +1098,7 @@ func _fly_tests() -> void:
 	_check_settings()
 	await _check_wind()
 	await _check_fly_bird()
+	_check_fly_keys()
 	await _check_fly_hawk()
 	await _check_fly_ground()
 	# speed: the full flock with a bird of yours among it
