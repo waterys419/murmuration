@@ -1144,6 +1144,74 @@ func _check_ground_matches() -> void:
 	_fly_check(low_trees == 0, "every lake pine is solid (%d not)" % low_trees)
 
 
+func _check_landing() -> void:
+	const DT := 1.0 / 60.0
+	for where in [m.MARSH, m.CITY, m.LAKE]:
+		m.set_place(where)
+		var g: RefCounted = m.grounds[where]
+		for kind in [m.Pilot.BIRD, m.Pilot.HAWK]:
+			m.start_flying(kind)
+			var p: RefCounted = m.pilot
+			var l: RefCounted = p.landing
+			var hero: Node3D = m.pilot_inst if kind == m.Pilot.BIRD else m.pilot_hawk
+			var label := "%s bird %s " % [where, kind]
+			p.start(kind, Vector3(0, 32, 0), Vector3.FORWARD * 16)
+			m.fly_override = {"steer": Vector2.ZERO}
+			_key(KEY_L)
+			_fly_check(l.state == l.APPROACH, label + "approach")
+			_key(KEY_D)
+			_fly_check(l.state == l.AIR, label + "steer cancels")
+			if kind == m.Pilot.HAWK:
+				_tap(JOY_BUTTON_X)
+			else:
+				_key(KEY_L)
+			var braking := false
+			for i in 2400:
+				m._fly(DT)
+				if l.state == l.REST:
+					break
+				if l.flare > 0.5 and p.flap > 0.2:
+					braking = true
+			var at: Vector3 = p.pos
+			var floor_y: float = g.support(at)
+			var feet: float = at.y - l.scale * (0.44 if kind == m.Pilot.HAWK else 0.34)
+			_fly_check(braking and l.state == l.REST and floor_y > g.water and absf(feet - floor_y) < 0.001, label + "brake and land on solid ground")
+			for i in 60:
+				m._fly(DT)
+			var head: Transform3D = hero.head.transform
+			var toes := INF
+			for v: Vector3 in hero.legs.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+				toes = minf(toes, (hero.legs.global_transform * v).y)
+			_fly_check(absf(toes - floor_y) < 0.01, label + "feet touch the perch")
+			for i in 90:
+				m._fly(DT)
+			_fly_check(hero.legs.visible and hero.hand[1].position.x < 0.4 and l.folded == 1.0 and head != hero.head.transform, label + "folded and looking around")
+			_fly_check(at == p.pos and p.vel == Vector3.ZERO, label + "rest without drift")
+			var yaw: float = p.yaw
+			m.fly_override = {"steer": Vector2.RIGHT}
+			for i in 30:
+				m._fly(DT)
+			_fly_check(at == p.pos and is_equal_approx(yaw - p.yaw, 0.6), label + "turn in place")
+			m.fly_override = {"steer": Vector2.ZERO}
+			if where == m.MARSH:
+				_key(KEY_W)
+			elif where == m.LAKE:
+				_key(KEY_SPACE)
+			elif kind == m.Pilot.BIRD:
+				_key(KEY_L)
+			else:
+				_tap(JOY_BUTTON_X)
+			m._fly(DT)
+			_fly_check(l.state == l.LAUNCH and p.flap > 0.9, label + "takeoff")
+			for i in 60:
+				m._fly(DT)
+			_fly_check(l.state == l.AIR and not hero.legs.visible and p.pos.y > floor_y + 3.0, label + "back in flight")
+			m.fly_override = {}
+			m.stop_flying()
+	m.set_place(m.MARSH)
+	_p("landing checks complete")
+
+
 func _fly_tests() -> void:
 	m.phase = m.FLY
 	m.ev = 0.0
@@ -1158,6 +1226,7 @@ func _fly_tests() -> void:
 	await _check_fly_hawk()
 	_fly_check(cluster == m.flock.mm.mesh and cluster.get_faces() == Meshes.bird_cluster(Flock.CLUSTER).get_faces(), "flock keeps original mesh")
 	await _check_fly_ground()
+	_check_landing()
 	# speed: the full flock with a bird of yours among it
 	m.flock.set_count(Flock.MAXN)
 	for k in 30:

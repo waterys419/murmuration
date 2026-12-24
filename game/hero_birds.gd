@@ -18,6 +18,8 @@ var arm: Array[MeshInstance3D] = []
 var hand: Array[MeshInstance3D] = []
 var tail: Array[MeshInstance3D] = []
 var head: MeshInstance3D
+var legs: MeshInstance3D
+var tucked: MeshInstance3D
 var _phase := 0.0
 var _fold := 0.0
 var _parts: Array[MeshInstance3D] = []
@@ -71,6 +73,11 @@ void fragment() {
 	_paint.shader = shader
 	_body()
 	_part("Mantle", Vector3.ZERO)
+	if hawk:
+		_talons()
+		tucked = _part("Tucked", Vector3.ZERO)
+	_feet()
+	legs = _part("Feet", Vector3.ZERO)
 	_face()
 	head = _part("Head", NECK)
 	for side: int in SIDES:
@@ -212,14 +219,44 @@ func _body() -> void:
 			var tip := Vector3(side * (0.088 + 0.12 * t), 0.105 - 0.027 * t, 0.204 - 0.129 * t)
 			var mantle := Color("4b607e") if hawk else Color("2e2246")
 			_feather(root, tip, 0.029, mantle.lightened(0.023 * (j % 3)), 0.035, true)
-	if hawk:
-		for side: int in SIDES:
-			_oval(Vector3(side * 0.067, -0.118, 0.154), Vector3(0.046, 0.045, 0.095), PEARL)
-			_oval(Vector3(side * 0.067, -0.13, 0.24), Vector3(0.029, 0.025, 0.066), GOLD)
-			for toe in range(-1, 2):
-				var foot := Vector3(side * 0.069 + toe * 0.021, -0.14, 0.296 - absf(toe) * 0.014)
-				_oval(foot, Vector3(0.011, 0.013, 0.034), GOLD, 7, 4)
-				_oval(foot + Vector3(0, -0.01, 0.027), Vector3(0.007, 0.011, 0.018), INK, 6, 4)
+
+
+func _talons() -> void:
+	for side: int in SIDES:
+		_oval(Vector3(side * 0.067, -0.118, 0.154), Vector3(0.046, 0.045, 0.095), PEARL)
+		_oval(Vector3(side * 0.067, -0.13, 0.24), Vector3(0.029, 0.025, 0.066), GOLD)
+		for toe in range(-1, 2):
+			var foot := Vector3(side * 0.069 + toe * 0.021, -0.14, 0.296 - absf(toe) * 0.014)
+			_oval(foot, Vector3(0.011, 0.013, 0.034), GOLD, 7, 4)
+			_oval(foot + Vector3(0, -0.01, 0.027), Vector3(0.007, 0.011, 0.018), INK, 6, 4)
+
+
+func _feet() -> void:
+	var color := GOLD if hawk else Color("ab7150")
+	var y := -0.435 if hawk else -0.337
+	var r := 0.022 if hawk else 0.013
+	for side: int in SIDES:
+		var x := side * 0.071
+		# The heel angles back, with three forward toes and a short rear claw.
+		_oval(Vector3(x, -0.153, 0.016), Vector3(0.046, 0.092, 0.05), PEARL if hawk else INK)
+		var ankle := Vector3(x, y + r, -0.016)
+		_link(Vector3(x, -0.2, 0.045), ankle, r, color)
+		for i in range(-1, 3):
+			var tip := ankle + Vector3(i * 0.048, 0, -0.114 + absf(i) * 0.035)
+			if i == 2:
+				tip = ankle + Vector3(0, 0, 0.073)
+			_link(ankle, tip, r * 0.79, color)
+			_oval(tip + (tip - ankle).normalized() * 0.01, Vector3(r * 0.55, r * 0.65, r), INK, 6, 4)
+
+
+func _link(a: Vector3, b: Vector3, r: float, color: Color) -> void:
+	var center := a.lerp(b, 0.5)
+	var start := _verts.size()
+	_oval(center, Vector3(r, r, a.distance_to(b) * 0.61), color, 7, 5)
+	var basis := Basis(Quaternion(Vector3.BACK, (b - a).normalized()))
+	for i in range(start, _verts.size()):
+		_verts[i] = center + basis * (_verts[i] - center)
+		_normals[i] = basis * _normals[i]
 
 
 func _face() -> void:
@@ -355,38 +392,60 @@ func select(active: bool) -> void:
 func fly(p: RefCounted, dt: float) -> void:
 	var cruise: float = p.TUNE[p.mode].cruise
 	var brake := clampf((cruise - p.speed) / (cruise * 0.4), 0.0, 1.0)
+	var landing: RefCounted = p.landing
+	var perch: float = landing.folded
+	var flare: float = landing.flare
+	var idle: float = landing.idle
+	var breath := sin(idle * 2.7) * perch
+	var ruffle := pow(maxf(0, cos(idle * 0.87 - 2.9)), 48) * sin(idle * 32) * perch
 	var dive: bool = hawk and p.dive_t > 0.0
 	_fold = move_toward(_fold, 1.0 if dive else 0.0, dt * 4.2)
 	_phase = fmod(_phase + dt * (13.0 if hawk else 26.0) * (0.87 + 0.24 * p.flap), TAU)
-	var flap: float = p.flap * (1.0 - _fold)
+	var flap: float = p.flap * (1.0 - _fold) * (1.0 - perch) * (1.0 - 0.52 * flare)
 	var forward: Vector3 = p.vel.normalized()
-	if forward.is_zero_approx() or absf(forward.y) > 0.995:
+	if landing.state != landing.AIR or forward.is_zero_approx() or absf(forward.y) > 0.995:
 		# Sliding along a wall can leave only vertical velocity for a frame.
 		forward = p.forward()
 	var frame := Basis.looking_at(forward, Vector3.UP) * Basis(Vector3.BACK, p.bank)
-	transform = Transform3D(frame.scaled(Vector3.ONE * (2.22 if hawk else 1.0)), p.pos)
-	var head_frame := Basis(Vector3.BACK, -0.65 * p.bank) * Basis(Vector3.RIGHT, -0.28 * forward.y)
-	head.transform = Transform3D(head_frame, NECK)
+	var lift := lerpf(0.49 * flare, 0.86 if hawk else 0.57, perch) + 0.016 * breath
+	var upright := Basis(Vector3.RIGHT, lift)
+	var size := 2.22 if hawk else 1.0
+	var bob := 0.006 * breath
+	transform = Transform3D((frame * upright).scaled(Vector3.ONE * size), p.pos + Vector3.UP * bob * size)
+	var extend := smoothstep(0.34, 0.94, flare)
+	legs.visible = extend > 0.01
+	if hawk:
+		tucked.visible = extend < 0.52
+	if legs.visible:
+		legs.transform = Transform3D(upright.inverse() * Basis(Vector3.RIGHT, -1.28 * (1.0 - extend)),
+			upright.inverse() * Vector3.DOWN * bob)
+	var head_frame := Basis(Vector3.BACK, -0.65 * p.bank) * Basis(Vector3.RIGHT, -lerpf(0.28, 1.0, flare) * forward.y)
+	var glance := sin(1.26 * idle) * smoothstep(0.1, 0.88, cos(0.87 * idle)) * perch
+	head_frame = upright.inverse() * Basis(Vector3.UP, glance * 0.83) * head_frame
+	head.transform = Transform3D(head_frame, NECK + Vector3(0, 0.09 if hawk else 0.05, -0.043 if hawk else -0.015) * perch)
 	for i in 2:
 		var side := i * 2 - 1
-		var root := SHOULDER * Vector3(side, 1, 1)
-		var stroke := 0.095 + 0.62 * flap * sin(_phase) - 0.075 * _fold
-		var elbow := Basis(Vector3.UP, -side * 1.33 * _fold) * Basis(Vector3.BACK, side * stroke)
+		var root := SHOULDER * Vector3(side, 1, 1) + Vector3(side * 0.048, -0.022, 0.016) * perch
+		var fold := maxf(_fold, perch)
+		var stroke := 0.095 + 0.62 * flap * sin(_phase) - 0.075 * fold + 0.56 * flare * (1.0 - perch) + ruffle * 0.045
+		var elbow := Basis(Vector3.UP, -side * 1.33 * fold) * Basis(Vector3.BACK, side * stroke)
 		# Rotate the trailing vanes against the flank as the forearm retracts.
-		var tuck := Basis(Vector3.RIGHT, 0.71 * _fold) * Basis.from_scale(Vector3(1.0 - 0.47 * _fold, 1, 1.0 - 0.58 * _fold))
-		arm[i].transform = Transform3D(elbow * tuck, root)
+		var tuck := Basis(Vector3.RIGHT, 0.71 * fold + 0.48 * perch) * Basis.from_scale(Vector3(1.0 - 0.47 * fold - 0.076 * perch, 1, 1.0 - 0.58 * fold + 0.10 * perch))
+		var sweep_back := Basis(Vector3.RIGHT, -0.22 * perch)
+		arm[i].transform = Transform3D(sweep_back * elbow * tuck, root)
 		var wrist := root + arm[i].basis * (WRIST * Vector3(side, 1, 1))
 		var lag := 0.69 * flap * sin(_phase - 0.81) - stroke + 0.043
-		var sweep := 0.1 * flap * (1.0 + cos(_phase)) + 0.19 * _fold
+		var sweep := 0.1 * flap * (1.0 + cos(_phase)) + 0.19 * fold
 		var bend := Basis(Vector3.UP, -side * sweep) * Basis(Vector3.BACK, side * lag)
-		hand[i].transform = Transform3D(elbow * bend * tuck, wrist)
+		hand[i].transform = Transform3D(sweep_back * elbow * bend * tuck, wrist)
 	for i in tail.size():
-		var fan := (i - 4) * 0.25 * (0.25 * brake + 0.085 * absf(p.bank) - 0.18 * _fold)
-		var rudder := Basis(Vector3.RIGHT, 0.18 * brake) * Basis(Vector3.UP, fan + 0.16 * p.bank)
+		var fan := (i - 4) * 0.25 * (0.25 * maxf(brake, flare) * (1.0 - perch) + 0.085 * absf(p.bank) - 0.18 * maxf(_fold, perch))
+		var rudder := Basis(Vector3.RIGHT, 0.18 * brake * (1.0 - perch) - 0.70 * lift + 0.04 * ruffle) * Basis(Vector3.UP, fan + 0.16 * p.bank)
 		tail[i].transform = Transform3D(rudder, RUMP)
 	reflection.transform = transform
 	for i in _parts.size():
 		_copies[i].transform = _parts[i].transform
+		_copies[i].visible = _parts[i].visible
 
 
 # The light of the moment, kept low enough that the bird can never reach the glow threshold.
