@@ -127,7 +127,7 @@ var watching_hawks: Array[MultiMeshInstance3D] = []
 var fly_dist := {Pilot.BIRD: 6.0, Pilot.HAWK: 14.0}
 var chase_fwd := Vector3.FORWARD
 var fly_steer := Vector2.ZERO  # the eased steering that the keys or stick build up
-var look_yaw := 0.0  # right drag looks around the bird; it drifts back when you let go
+var look_yaw := 0.0  # right drag looks around the bird; see the chase camera modes below
 var look_pitch := 0.0
 var steer_sense := 0.3  # the steering sensitivity slider, gentle by default
 var steer_slider: HSlider
@@ -905,6 +905,7 @@ func start_flying(kind: int) -> void:
 		toggle_menu()
 	if pilot.mode == kind:
 		return
+	var kept := Vector2(look_yaw, look_pitch) if pilot.mode != Pilot.NONE and camera_stays else Vector2.ZERO
 	stop_flying()
 	if kind == Pilot.BIRD:
 		# the bird nearest the middle of what you are looking at
@@ -926,8 +927,8 @@ func start_flying(kind: int) -> void:
 	_write_pilot()
 	_set_pilot_draw()
 	fly_steer = Vector2.ZERO
-	look_yaw = 0.0
-	look_pitch = 0.0
+	look_yaw = kept.x
+	look_pitch = kept.y
 	pilot.sense = steer_factor()
 	_show_fly_hint()
 	Presence.update_activity(place + " · " + preset, _presence_state())
@@ -1002,7 +1003,7 @@ func _land_button() -> void:
 func _show_fly_hint() -> void:
 	if pilot.mode == Pilot.NONE:
 		return
-	hint.text = FLY_HINTS[pilot.mode][1 if pad_active else 0]
+	hint.text = _fly_hint_text()
 	if hint_tween:
 		hint_tween.kill()
 	hint.modulate.a = 0.0
@@ -1080,9 +1081,7 @@ func _chase_camera(dt: float) -> void:
 	var snap := dt >= 1.0
 	var f := pilot.forward()
 	chase_fwd = f if snap else chase_fwd.slerp(f, minf(dt * 1.4, 1.0)).normalized()
-	if not rdrag:
-		look_yaw = lerpf(look_yaw, 0.0, minf(dt * 1.3, 1.0))
-		look_pitch = lerpf(look_pitch, 0.0, minf(dt * 1.3, 1.0))
+	_ease_look(dt)
 	# follow climbs and dives only partly, so the horizon stays in view
 	var flat := Vector2(chase_fwd.x, chase_fwd.z)
 	flat = flat.normalized() if flat.length() > 0.05 else Vector2(-sin(pilot.yaw), -cos(pilot.yaw))
@@ -1093,6 +1092,7 @@ func _chase_camera(dt: float) -> void:
 	var clearance := lerpf(1.6, 0.24, rest)
 	var g: RefCounted = grounds[place]
 	goal.y = maxf(goal.y, g.height(goal.x, goal.z) + clearance)
+	goal = _clear_view(pilot.pos, goal, g, lerpf(0.6, 0.05, rest))
 	var p := goal if snap else cam.global_position.lerp(goal, minf(dt * 3.0, 1.0))
 	p.y = maxf(p.y, g.height(p.x, p.z) + clearance)
 	cam.global_position = p
@@ -1110,6 +1110,62 @@ func _chase_camera(dt: float) -> void:
 	snow.global_position = p + Vector3(0, 30, 0) - cam.global_basis.z * 30.0
 
 
+# ---------------------------------------------------------------- the chase camera after right drag
+# Two modes, chosen in the menu: the camera swings back behind the bird, or it stays at the angle
+# you left it (the default). It always follows and turns with the bird. A middle click centres it.
+var camera_stays := true
+var camera_btn: CheckButton
+var recentre := false
+
+
+func set_camera_stays(on: bool) -> void:
+	camera_stays = on
+	if camera_btn:
+		camera_btn.set_pressed_no_signal(on)
+	save_settings()
+	if pilot.mode != Pilot.NONE:
+		_show_fly_hint()
+
+
+func recentre_camera() -> void:
+	recentre = true
+
+
+func _ease_look(dt: float) -> void:
+	if rdrag:
+		recentre = false
+		return
+	if camera_stays and not recentre:
+		return
+	var k := minf(dt * (3.0 if recentre else 1.3), 1.0)
+	look_yaw = lerpf(look_yaw, 0.0, k)
+	look_pitch = lerpf(look_pitch, 0.0, k)
+	if recentre and absf(look_yaw) + absf(look_pitch) < 0.005:
+		look_yaw = 0.0
+		look_pitch = 0.0
+		recentre = false
+
+
+# Pull the camera in toward the bird if anything solid stands between them.
+func _clear_view(from: Vector3, to: Vector3, g: RefCounted, margin := 0.6) -> Vector3:
+	for k in range(2, 9):
+		var t := k / 8.0
+		var q := from.lerp(to, t)
+		# the margin grows from the bird outward: a bird standing on the ground is not in the way
+		if q.y < g.height(q.x, q.z) + margin * t:
+			return from.lerp(to, maxf(t - 0.125, 0.2))
+	return to
+
+
+func _fly_hint_text() -> String:
+	if pad_active:
+		return FLY_HINTS[pilot.mode][1]
+	var text: String = FLY_HINTS[pilot.mode][0]
+	if camera_stays:
+		text = text.replace("Right drag looks around.", "Right drag looks around, middle click centres.")
+	return text
+
+
 # ---------------------------------------------------------------- settings
 
 func load_settings() -> void:
@@ -1120,6 +1176,7 @@ func load_settings() -> void:
 	if int(cfg.get_value("settings", "version", 1)) >= SETTINGS_VERSION:
 		cursor_scares = bool(cfg.get_value("settings", "cursor_avoid", false))
 	steer_sense = clampf(float(cfg.get_value("settings", "steer_sense", steer_sense)), 0.0, 1.0)
+	camera_stays = bool(cfg.get_value("settings", "camera_stays", true))
 
 
 func save_settings() -> void:
@@ -1128,6 +1185,7 @@ func save_settings() -> void:
 	cfg.set_value("settings", "version", SETTINGS_VERSION)
 	cfg.set_value("settings", "cursor_avoid", cursor_scares)
 	cfg.set_value("settings", "steer_sense", steer_sense)
+	cfg.set_value("settings", "camera_stays", camera_stays)
 	cfg.save(settings_path)
 
 
@@ -1304,6 +1362,8 @@ func _unhandled_input(e: InputEvent) -> void:
 				_release_gust(mouse)
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			rdrag = e.pressed
+		elif e.button_index == MOUSE_BUTTON_MIDDLE and e.pressed and flying:
+			recentre_camera()
 		elif (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN) and e.pressed:
 			var k := 0.92 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.08
 			if flying:
@@ -1601,6 +1661,7 @@ func _build_ui() -> void:
 	cursor_btn = _check(toggles, "birds avoid the cursor", cursor_scares, func(v):
 		cursor_scares = v
 		save_settings())
+	camera_btn = _check(toggles, "camera stays where I put it", camera_stays, set_camera_stays)
 	_check(toggles, "evening falls by itself", true, func(v): auto_evening = v)
 	clip_toggle = _check(toggles, "clip recording", clips.enabled, clips.set_recording)
 	vb.add_child(toggles)
