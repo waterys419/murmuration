@@ -1,4 +1,5 @@
 extends Node
+const Lake := preload("res://lake.gd")
 ## Headless check: steps through every sky, the falcon, wind, roost and a new evening.
 
 var m: Node
@@ -182,6 +183,193 @@ func _check_city() -> void:
 	_p("place checks complete")
 
 
+func _lake_check(ok: bool, label: String) -> void:
+	if not ok:
+		_p("FAIL lake " + label)
+		failures += 1
+
+
+func _memory() -> Array:
+	return [OS.get_static_memory_usage(), Performance.get_monitor(Performance.OBJECT_COUNT),
+		Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT), Performance.get_monitor(Performance.OBJECT_NODE_COUNT),
+		Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)]
+
+
+func _draws() -> int:
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+
+
+func _check_lake() -> void:
+	var f: Flock = m.flock
+	var button: Button = m.place_buttons.get(m.LAKE)
+	_lake_check(button != null and button.text == m.LAKE and button.get_parent() == m.place_buttons[m.CITY].get_parent(), "button beside the others")
+	m.set_place(m.MARSH)
+	var marsh_wind: float = m.water_mat.get_shader_parameter("wind")
+	button.pressed.emit()
+	_lake_check(m.place == m.LAKE and button.button_pressed and not m.place_buttons[m.MARSH].button_pressed, "button press")
+	_lake_check(m.lake.visible and m.lake_mirror.visible and not m.marsh.visible and not m.rooftops.visible and not m.city_mirror.visible, "scenery")
+	var same := true
+	for i in m.lake_mirror.get_child_count():
+		var a: Node = m.lake.get_child(i)
+		var b: Node = m.lake_mirror.get_child(i)
+		if a is MeshInstance3D:
+			same = same and a.mesh == b.mesh
+		elif a is MultiMeshInstance3D:
+			same = same and a.multimesh == b.multimesh
+	_lake_check(same, "reflection shares meshes")
+	_check_presence("flying")
+	_lake_check(m.sound.lake and not m.sound.city, "lake sound")
+	_lake_check(absf(m.sound._loon(1.0)) > 0.0 and m.sound._loon(5.0) == 0.0 and absf(m.sound._loon(1.2)) < 0.05, "loon call")
+	_lake_check(m.water_mat.get_shader_parameter("wind") < marsh_wind, "calm water")
+
+	# far ranges: layered, paler further away, uneven ridges
+	var built := Lake.new()
+	built.build()
+	var box: AABB = built.mountain_mesh.get_aabb()
+	_lake_check(box.end.y > 450.0 and box.end.y < 760.0 and box.end.x < 2120.0 and box.position.x > -2120.0, "ranges inside the water plane %s" % str(box))
+	var paler := true
+	for i in range(1, Lake.RANGES.size()):
+		var near: Color = Lake.RANGES[i - 1][3]
+		var far: Color = Lake.RANGES[i][3]
+		paler = paler and far.get_luminance() > near.get_luminance() and far.b >= far.r
+	_lake_check(paler, "ranges paler and bluer")
+	for layer in Lake.RANGES.size():
+		var lo: float = Lake.RANGES[layer][1]
+		var hi: float = Lake.RANGES[layer][2]
+		var h := PackedFloat32Array()
+		for k in 720:
+			h.append(built._ridge(layer, TAU * k / 720.0, lo, hi))
+		var mean := 0.0
+		for v in h:
+			mean += v
+		mean /= h.size()
+		var spread := 0.0
+		for v in h:
+			spread += (v - mean) * (v - mean)
+		spread = sqrt(spread / h.size())
+		# compare every 30 degree window with every other one: no copies
+		var worst := INF
+		for a in range(0, 720, 20):
+			for b in range(a + 60, 720, 20):
+				var diff := 0.0
+				for k in 60:
+					diff += absf(h[(a + k) % 720] - h[(b + k) % 720])
+				worst = minf(worst, diff / 60.0)
+		_lake_check(spread > (hi - lo) * 0.1 and worst > (hi - lo) * 0.03, "ridge %d uneven (spread %.0f, closest window %.1f)" % [layer, spread, worst])
+
+	# pines: on land, in groups of mixed height, never a row of copies
+	var trees: Array = built.trees
+	var wet_feet := 0
+	var tallest := 0.0
+	var shortest := INF
+	var grove := 0
+	for tr in trees:
+		var o: Vector3 = tr[0]
+		var on_island := Vector2(o.x - Lake.ISLAND.x, o.z - Lake.ISLAND.z).length() < Lake.ISLAND_R
+		if on_island and o.y + tr[1] > Lake.ROOST.y:
+			grove += 1
+		if not on_island and Vector2(o.x, o.z).length() < Lake.shore_radius(atan2(o.z, o.x)):
+			wet_feet += 1
+		tallest = maxf(tallest, tr[1])
+		shortest = minf(shortest, tr[1])
+	_lake_check(trees.size() > 4000 and wet_feet == 0, "pines on land (%d, %d in water)" % [trees.size(), wet_feet])
+	_lake_check(tallest / shortest > 1.8, "mixed heights %.1f to %.1f" % [shortest, tallest])
+	_lake_check(grove >= 15, "island grove %d" % grove)
+	var gaps := PackedFloat32Array()
+	for i in range(0, mini(trees.size(), 3000), 7):
+		var best := INF
+		for j in range(0, mini(trees.size(), 3000)):
+			if i != j:
+				best = minf(best, (trees[i][0] as Vector3).distance_to(trees[j][0]))
+		gaps.append(best)
+	gaps.sort()
+	_lake_check(gaps[gaps.size() / 10] < gaps[gaps.size() * 9 / 10] * 0.5, "uneven spacing")
+
+	# the camera keeps out of the island trees
+	m.focus = Lake.ISLAND + Vector3(0, 20, 0)
+	m.yaw = 0.0
+	m._place_camera(2.0)
+	var cp: Vector3 = m.cam.global_position
+	_lake_check(Vector2(cp.x - Lake.ISLAND.x, cp.z - Lake.ISLAND.z).length() >= Lake.ISLAND_R + 13.0, "camera off the island")
+
+	# weather
+	m.set_sky("storm coming")
+	m._apply_sky(4.0)
+	_lake_check(m.rain.emitting and m.rain.visible and m.sound.rain > 0.5, "rain")
+	m.set_sky("first snow")
+	m._apply_sky(5.0)
+	for i in 30:
+		m._apply_sky(1.0)
+	_lake_check(m.snow.emitting and m.settled > 0.9 and m.pine_mat.get_shader_parameter("snow") > 0.9 and m.range_mat.get_shader_parameter("snow") > 0.9, "snow on pines and peaks")
+	m.set_sky(m.ORDER.front())
+	m._apply_sky(5.0)
+	for i in 30:
+		m._apply_sky(1.0)
+	_lake_check(not m.rain.emitting and not m.snow.emitting and m.settled < 0.01, "clear again")
+	var day: float = m.shore_mat.get_shader_parameter("dusk")
+
+	# the falcon waits on the dead pine
+	m.falcon.state = Falcon.AWAY
+	m.falcon.call_now(f)
+	_lake_check(m.falcon.pos == Lake.PERCH and Lake.PERCH.y > 25.0, "falcon perch")
+	m.falcon.state = Falcon.AWAY
+	m.falcon.timer = 20.0
+
+	# roost in the island pines, then switch places at night and back
+	m.start_roost()
+	m.phase_t = 46.0
+	for i in 200:
+		m._update_phase(0.05)
+		f.step(0.05)
+		if f.landed_count > f.n / 2:
+			break
+	_lake_check(f.landed_count > 0 and f.roost_c == Lake.ROOST, "roost descent")
+	m.phase_t = 101.0
+	m._update_phase(0.05)
+	_check_presence("night")
+	var into_grove := Vector2(f.px[0] - Lake.ROOST.x, f.pz[0] - Lake.ROOST.z).length() < f.roost_r
+	_lake_check(f.landed_count == f.n and is_equal_approx(f.py[0], Lake.ROOST.y + 2.0) and into_grove, "island roost")
+	m.ev = 1.0
+	m._apply_sky(0.0)
+	_lake_check(m.shore_mat.get_shader_parameter("dusk") > day + 0.5, "cabin window at night")
+	m.set_place(m.MARSH)
+	_lake_check(f.py[0] < 5.0 and not m.lake.visible and not m.rain.visible, "lake to marsh at night")
+	m.set_place(m.LAKE)
+	m.new_evening()
+	_lake_check(f.landed_count == 0 and f.py[0] > Lake.ROOST.y, "island takeoff")
+	m._update_phase(6.0)
+	m.ev = 0.0
+
+	# memory stays flat while the three places swap many times
+	var places := [m.MARSH, m.CITY, m.LAKE]
+	var rendered := DisplayServer.get_name() != "headless"
+	var draws := {}
+	for k in 6:
+		m.set_place(places[k % 3])
+		await get_tree().process_frame
+		if rendered:
+			draws[m.place] = await _draws()
+	var before := _memory()
+	for k in 90:
+		m.set_place(places[k % 3])
+		m._apply_sky(0.1)
+		await get_tree().process_frame
+	await _wait(0.3)
+	var after := _memory()
+	_p("lake memory before %s after %s" % [str(before), str(after)])
+	_lake_check(after[0] - before[0] < 512 * 1024 and after[1] <= before[1] + 2 and after[2] <= before[2] and after[3] == before[3], "memory flat over many switches")
+	_lake_check(after[4] <= before[4] + 1024 * 1024, "video memory flat")
+	if rendered:
+		_p("draw calls %s" % str(draws))
+		_lake_check(draws[m.LAKE] <= draws[m.CITY] + 6, "draw calls near the city's")
+	m.set_place(m.MARSH)
+	_lake_check(is_equal_approx(m.water_mat.get_shader_parameter("wind"), marsh_wind) or m.water_mat.get_shader_parameter("wind") >= marsh_wind * 0.9, "marsh water unchanged")
+	m.set_sky(m.ORDER.front())
+	_p("lake checks complete")
+
+
 func _check_controller() -> void:
 	var start_yaw: float = m.yaw
 	var start_h: float = m.cam_h
@@ -263,6 +451,7 @@ func _run() -> void:
 	_check_delayed_presence()
 	await _wait(1.0)
 	await _check_controller()
+	await _check_lake()
 	_stats("start")
 	_check_presence("flying")
 	for name in m.ORDER:

@@ -4,6 +4,11 @@ extends AudioStreamPlayer
 const RATE := 22050.0
 
 var city := false
+var lake := false
+var loon_time := -1.0
+var loon_phase := 0.0
+var lap := 0.0
+var lap_t := 0.0
 var rain := 0.0
 var bell_time := -1.0
 var on := false
@@ -77,11 +82,21 @@ func _process(dt: float) -> void:
 			bell_time += inv
 			if bell_time > 38.0:
 				bell_time = -1.0
-			air += wn * rain * 0.075
 			if bell_time > 0.0 and bell_time < 11.0:
 				air += _bell(bell_time, 196.0)
 				if bell_time > 2.4:
 					air += _bell(bell_time - 2.4, 246.94) * 0.65
+		air += wn * rain * 0.075
+		# The lake: small waves on the stones, and now and then a loon far across the water.
+		if lake:
+			lap_t += inv
+			lap += (wn - lap) * 0.035
+			var swell := 0.5 + 0.5 * sin(lap_t * 2.1 + sin(lap_t * 0.37) * 3.0)
+			air += lap * swell * swell * swell * 0.5
+			loon_time += inv
+			if loon_time > 46.0:
+				loon_time = -1.0
+			air += _loon(loon_time)
 		var l := air + gs + wing * (0.5 - pan * 0.4)
 		var r := air + gs + wing * (0.5 + pan * 0.4)
 		for c in chirps:
@@ -109,3 +124,12 @@ func _bell(t: float, frequency: float) -> float:
 	var harmonics := sin(phase) + 0.38 * sin(phase * 0.501)
 	harmonics += tail * (0.6 * sin(phase * 1.195) + 0.32 * sin(phase * 2.01) + 0.23 * sin(phase * 2.74))
 	return 0.082 * minf(t * 45.0, 1.0) * tail * harmonics
+
+
+func _loon(t: float) -> float:
+	if t < 0.0 or t > 3.4:
+		return 0.0
+	var freq := 610.0 + 390.0 * smoothstep(0.0, 0.55, t) - 150.0 * smoothstep(2.1, 3.2, t)
+	loon_phase = fmod(loon_phase + TAU * freq / RATE, TAU * 2.0)
+	var swell := minf(t * 5.0, 1.0) * (1.0 - smoothstep(2.5, 3.4, t)) * (0.85 + 0.15 * sin(t * 33.0))
+	return (sin(loon_phase) + 0.22 * sin(loon_phase * 2.0)) * swell * 0.03
