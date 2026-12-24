@@ -5,7 +5,7 @@ render_mode cull_disabled, diffuse_lambert, specular_disabled;
 
 uniform vec3 needle_col : source_color = vec3(0.022, 0.04, 0.03);
 uniform vec3 tip_col : source_color = vec3(0.06, 0.085, 0.05);
-uniform vec3 bark_col : source_color = vec3(0.06, 0.04, 0.03);
+uniform vec3 bark_col : source_color = vec3(0.035, 0.025, 0.02);
 uniform float clock;
 uniform float wind = 0.3;
 uniform float snow;

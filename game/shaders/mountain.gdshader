@@ -37,10 +37,10 @@ void fragment() {
 	vec3 rock = COLOR.rgb;
 	// streaks of rock and old snow down the gullies; the noise leans with height so it never smears straight down
 	vec2 q = vec2(mpos.x + mpos.y * 0.7, mpos.z - mpos.y * 0.5);
-	float grain = vnoise(q * 0.03) * 0.6 + vnoise(q * 0.09) * 0.4;
+	float grain = vnoise(q * 0.012) * 0.7 + vnoise(q * 0.035) * 0.3;
 	rock *= 0.85 + 0.3 * grain;
 	// the two far ranges keep snow up high and in the gullies; steep cliffs stay bare; fresh snow brings the line down
-	float line = mix(layer > 2.5 ? 0.6 : 0.72, 0.32, snow) - (grain - 0.5) * 0.3;
+	float line = mix(layer > 2.5 ? 0.6 : 0.78, 0.32, snow) - (grain - 0.5) * 0.3;
 	float caps = smoothstep(line, line + 0.05, h + n.y * 0.1 - (1.0 - n.y) * 0.18);
 	caps *= step(1.5, layer) + snow * step(layer, 1.5) * smoothstep(0.3, 0.7, n.y) * (layer < 0.5 ? 0.35 : 1.0);
 	vec3 alb = mix(rock, vec3(0.86, 0.88, 0.95), caps);

@@ -417,7 +417,8 @@ func _build_lake(mirror: Node3D, sheet: PlaneMesh) -> void:
 			mi.material_override = pair[1]
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			parent.add_child(mi)
-		for mm: MultiMesh in built.pine_near + [built.pine_far]:
+		# the far pines sit behind the shore rows, so the water never shows them
+		for mm: MultiMesh in built.pine_near + ([built.pine_far] if parent == lake else []):
 			var pi := MultiMeshInstance3D.new()
 			pi.multimesh = mm
 			pi.material_override = pine_mat
@@ -761,8 +762,8 @@ func _place_camera(dt: float) -> void:
 	if place == LAKE:
 		# keep the camera out of the island pines
 		var off := flat - Vector3(Lake.ISLAND.x, 0, Lake.ISLAND.z)
-		if off.length() < Lake.ISLAND_R + 14.0:
-			flat = Vector3(Lake.ISLAND.x, 0, Lake.ISLAND.z) + off.normalized() * (Lake.ISLAND_R + 14.0)
+		if off.length() < Lake.ISLAND_R + 32.0:
+			flat = Vector3(Lake.ISLAND.x, 0, Lake.ISLAND.z) + off.normalized() * (Lake.ISLAND_R + 32.0)
 	var p := flat + Vector3(0, cam_h + (29.0 if place == CITY else 0.0), 0)
 	cam.global_position = cam.global_position.lerp(p, minf(dt * 1.5, 1.0)) if dt < 1.0 else p
 	var look := focus - Vector3(0, 10.0, 0)

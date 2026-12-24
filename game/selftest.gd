@@ -211,6 +211,7 @@ func _check_lake() -> void:
 	_lake_check(m.place == m.LAKE and button.button_pressed and not m.place_buttons[m.MARSH].button_pressed, "button press")
 	_lake_check(m.lake.visible and m.lake_mirror.visible and not m.marsh.visible and not m.rooftops.visible and not m.city_mirror.visible, "scenery")
 	var same := true
+	_lake_check(m.lake_mirror.get_child_count() == m.lake.get_child_count() - 3, "reflection children")
 	for i in m.lake_mirror.get_child_count():
 		var a: Node = m.lake.get_child(i)
 		var b: Node = m.lake_mirror.get_child(i)
@@ -274,7 +275,7 @@ func _check_lake() -> void:
 			wet_feet += 1
 		tallest = maxf(tallest, tr[1])
 		shortest = minf(shortest, tr[1])
-	_lake_check(trees.size() > 4000 and wet_feet == 0, "pines on land (%d, %d in water)" % [trees.size(), wet_feet])
+	_lake_check(trees.size() > 4500 and wet_feet == 0, "pines on land (%d, %d in water)" % [trees.size(), wet_feet])
 	_lake_check(tallest / shortest > 1.8, "mixed heights %.1f to %.1f" % [shortest, tallest])
 	_lake_check(grove >= 15, "island grove %d" % grove)
 	var gaps := PackedFloat32Array()
@@ -292,7 +293,7 @@ func _check_lake() -> void:
 	m.yaw = 0.0
 	m._place_camera(2.0)
 	var cp: Vector3 = m.cam.global_position
-	_lake_check(Vector2(cp.x - Lake.ISLAND.x, cp.z - Lake.ISLAND.z).length() >= Lake.ISLAND_R + 13.0, "camera off the island")
+	_lake_check(Vector2(cp.x - Lake.ISLAND.x, cp.z - Lake.ISLAND.z).length() >= Lake.ISLAND_R + 31.0, "camera off the island")
 
 	# weather
 	m.set_sky("storm coming")

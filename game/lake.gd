@@ -77,7 +77,7 @@ func _shore() -> ArrayMesh:
 				st.set_color(v[1])
 				st.add_vertex(v[0])
 	# the island: a low hump of moss and stone
-	var irings := [[ISLAND_R + 4.0, -1.8], [ISLAND_R, 0.3], [ISLAND_R * 0.82, 2.2], [ISLAND_R * 0.5, 3.6], [0.0, 4.4]]
+	var irings := [[ISLAND_R + 1.5, -1.8], [ISLAND_R, 0.7], [ISLAND_R * 0.86, 2.5], [ISLAND_R * 0.5, 3.8], [0.0, 4.5]]
 	var iseg := 48
 	for k in irings.size() - 1:
 		for si in iseg:
@@ -89,7 +89,7 @@ func _shore() -> ArrayMesh:
 				pts.append(ISLAND + Vector3(cos(th) * rr, irings[pair[0]][1], sin(th) * rr))
 			for p in pts:
 				st.set_uv(Vector2(GROUND, 0))
-				st.set_color(Color(0.055, 0.06, 0.045) if p.y > 1.0 else Color(0.075, 0.07, 0.06))
+				st.set_color(Color(0.055, 0.06, 0.045) if p.y > 1.0 else Color(0.06, 0.055, 0.05))
 				st.add_vertex(p)
 	# rocks: a few on the island, a few at the water's edge, and the snag's little islet
 	for k in 6:
@@ -246,7 +246,7 @@ func _mountains() -> ArrayMesh:
 		var hi: float = RANGES[layer][2]
 		var col: Color = RANGES[layer][3]
 		var seg := int(r0 * TAU / 9.0)
-		var depth := r0 * 0.16
+		var depth := r0 * 0.24
 		var cross := [-1.0, -0.72, -0.5, -0.33, -0.2, -0.09, 0.0, 0.18, 0.45, 1.0]
 		var grid := []
 		for c in cross:
@@ -255,13 +255,13 @@ func _mountains() -> ArrayMesh:
 				var th := TAU * si / seg
 				var crest := _ridge(layer, th, lo, hi)
 				# a slightly winding crest, so the ranges never read as rings
-				var rr: float = r0 + sin(th * 3.0 + layer) * r0 * 0.05 + c * depth * (0.6 if c > 0.0 else 1.0)
+				var rr: float = r0 + sin(th * 3.0 + layer) * r0 * 0.05 + c * depth * (0.4 if c > 0.0 else 1.0)
 				var p := Vector2(cos(th), sin(th)) * rr
 				var profile: float = 1.0 - pow(absf(c), 1.6) if c < 0.0 else 1.0 - c * c
 				var gully := noise.get_noise_2d(p.x * 0.7 + layer * 77.0, p.y * 0.7) * 0.16 * (1.0 - absf(c))
 				var y := crest * clampf(profile + gully * (1.0 if c != 0.0 else 0.0), 0.0, 1.0)
 				if c == cross[0]:
-					y = -40.0
+					y = 0.0
 				row.append(Vector3(p.x, y, p.y))
 			grid.append(row)
 		var crests := PackedFloat32Array()
@@ -306,7 +306,7 @@ func _treeline(st: SurfaceTool, crest: Array, col: Color) -> void:
 func pine(tiers: int, spikes: int, width: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var bark := Color(0.3, 0.0, 0.0)
+	var bark := Color(0.3, 0.0, 0.0)  # r = 0.3 marks bark for the shader
 	var lean := Vector3(rng.randf_range(-0.03, 0.03), 0, rng.randf_range(-0.03, 0.03))
 	for i in 5:
 		var a0 := TAU * i / 5.0
@@ -323,7 +323,8 @@ func pine(tiers: int, spikes: int, width: float) -> ArrayMesh:
 		var t := float(k) / tiers
 		var attach := lerpf(0.2, 0.97, pow(t, 0.85)) + rng.randf_range(-0.015, 0.015)
 		var rad := width * pow(1.0 - t, 0.95) * rng.randf_range(0.82, 1.12) + 0.025
-		var droop := rad * rng.randf_range(0.7, 1.0)
+		# enough droop that each skirt hides the trunk down to the next one
+		var droop := maxf(rad * rng.randf_range(0.7, 1.0), 0.95 / tiers)
 		var core := Vector3.UP * attach + lean * attach
 		turn += 2.4
 		var ring := []
@@ -377,16 +378,16 @@ func _forest() -> void:
 			continue
 		if absf(angle_difference(th, CABIN_TH)) < 0.05 and d < 40.0:
 			continue
-		p.y = ground(th, d) - 0.4
+		p.y = maxf(ground(th, d) - 0.4, 0.0)
 		var h := rng.randf_range(9.0, 18.0) * (1.0 + maxf(cl, 0.0) * 0.6)
 		if rng.randf() < 0.12:
 			h *= rng.randf_range(1.25, 1.5)
 		if d < 90.0:
-			if near[0].size() + near[1].size() < 3000:
+			if near[0].size() + near[1].size() < 2500:
 				near[rng.randi() % 2].append([p, h])
-		elif far.size() < 3500:
+		elif far.size() < 2600:
 			far.append([p, h])
-		if far.size() >= 3500 and near[0].size() + near[1].size() >= 3000:
+		if far.size() >= 2600 and near[0].size() + near[1].size() >= 2500:
 			break
 	# the island grove where the starlings sleep
 	for i in 26:
