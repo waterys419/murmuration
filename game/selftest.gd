@@ -348,18 +348,57 @@ func _run() -> void:
 	get_tree().quit(1 if failures > 0 else 0)
 
 
+func _clip_check(ok: bool, label: String) -> void:
+	if not ok:
+		_p("FAIL clip " + label)
+		failures += 1
+
+
 func _clip_test() -> void:
 	var c: Node = m.clips
 	c.enabled = false
-	c.frames.clear()
+	c._clear()
+	var size := Vector2i(1280, 720)
+	_clip_check(c._scaled_size(Vector2i(3840, 2160)) == size, "4K downscale")
+	_clip_check(c._scaled_size(Vector2i(3840, 1080)) == Vector2i(1280, 360), "wide")
+	_clip_check(c._scaled_size(Vector2i.ZERO) == Vector2i.ZERO, "minimized")
+	c.output_size = size
+	c.reads[0] = 1
+	c._accept(PackedByteArray(), 0, 0.0, size)
+	_clip_check(c.reads.is_empty() and c.jobs.is_empty(), "failed read slot")
+	var block := PackedByteArray()
+	block.resize(1024 * 1024)
+	for i in 80:
+		c._store([i, 0.0, block, 1280, 720])
+	_clip_check(c.frame_bytes == c.MAX_BYTES and c.frames.size() == 64, "byte bound")
+	c.enabled = true
+	c.paused = true
+	var before: float = c.clock
+	c._process(600.0)
+	_clip_check(c.clock == before and c.frames.size() == 64, "ten minute pause")
+	c.paused = false
+	c.enabled = false
+	var small := ImageTexture.create_from_image(Image.create(640, 480, false, Image.FORMAT_RGBA8))
+	c._prepare(small)
+	c._store([81, 0.0, block, 1280, 720])
+	_clip_check(c.frames.is_empty() and c.frame_bytes == 0 and c.capture.size == Vector2i(640, 480), "resize and late frame")
+	c._memory_ok(1024 * 1024 * 1024)
+	_clip_check(c.stopped and not c.enabled and not c.capture, "low memory")
+	c.stopped = false
+	c.output_size = size
 	var us := Time.get_ticks_usec()
-	for k in 72:
-		var img := Image.create(1920, 1080, false, Image.FORMAT_RGBA8)
+	for k in 372:
+		while c.jobs.size() >= c.MAX_IN_FLIGHT:
+			await get_tree().process_frame
+		var img := Image.create(1280, 720, false, Image.FORMAT_RGBA8)
 		img.fill(Color(0.9, 0.6, 0.4))
-		img.fill_rect(Rect2i(100 + k * 20, 400, 200, 200), Color(0.05, 0.05, 0.08))
-		c.in_flight += 1
-		c._encode(img, k, k / 24.0)
-	_p("clip encode per frame ms=%.1f" % ((Time.get_ticks_usec() - us) / 72000.0))
+		img.fill_rect(Rect2i(100 + k % 90 * 10, 400, 200, 200), Color(0.05, 0.05, 0.08))
+		c.reads[k] = Time.get_ticks_msec()
+		c._accept(img.get_data(), k, k / 24.0, size)
+	while not c.jobs.is_empty():
+		await get_tree().process_frame
+	_clip_check(c.frames.size() == 360 and c.frames.front()[0] == 12 and c.frames.back()[0] == 371, "15 second ring")
+	_p("clip pipeline per frame ms=%.1f" % ((Time.get_ticks_usec() - us) / 372000.0))
 	var res := []
 	c.saved.connect(func(ok, path): res.append([ok, path]), CONNECT_ONE_SHOT)
 	var us2 := Time.get_ticks_usec()
@@ -371,7 +410,7 @@ func _clip_test() -> void:
 	if res.is_empty() or not res[0][0]:
 		_p("FAIL clip not saved"); failures += 1
 	else:
-		_p("clip saved: %s bytes=%d" % [res[0][1], FileAccess.get_file_as_bytes(res[0][1]).size()])
+		_p("clip saved: %s bytes=%d" % [res[0][1], FileAccess.open(res[0][1], FileAccess.READ).get_length()])
 	c.enabled = false
 
 

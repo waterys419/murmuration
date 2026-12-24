@@ -1,20 +1,26 @@
 extends Node
-## Keeps the last stretch of the evening in memory and saves it as a video on request.
-## Frames are read back from the GPU without stalling when possible, shrunk and
-## compressed on worker threads, and written out on a separate thread.
+## A small GPU copy feeds a bounded, rolling MJPEG buffer. Only the main thread
+## owns the ring and job lists. The writer shares immutable compressed frames.
 
 signal saved(ok: bool, path: String)
+signal low_memory
 
 const SECONDS := 15.0
 const FPS := 24.0
-const OUT_H := 720
+const MAX_SIZE := Vector2i(1280, 720)
+const MAX_FRAMES := int(SECONDS * FPS)
+const MAX_BYTES := 64 * 1024 * 1024
+const MIN_AVAILABLE := 1536 * 1024 * 1024
 const MAX_IN_FLIGHT := 3
 const QUALITY := 0.78
+const SETTINGS := "user://clips.cfg"
 
 var enabled := true
-var frames: Array = []        # [index, time, PackedByteArray jpeg]
-var mutex := Mutex.new()
-var in_flight := 0
+var stopped := false
+var frames: Array = []  # [index, capture time, JPEG, width, height]
+var frame_bytes := 0
+var reads := {}
+var jobs := {}
 var acc := 0.0
 var counter := 0
 var clock := 0.0
@@ -23,7 +29,10 @@ var save_thread: Thread
 var out_dir := ""
 var rd: RenderingDevice
 var async_ok := true
-var paused := false            # set while the menu is open, so clips stay clean
+var paused := false
+var capture: SubViewport
+var output_size := Vector2i.ZERO
+var next_check := 0
 
 
 func _ready() -> void:
@@ -35,114 +44,186 @@ func _ready() -> void:
 	else:
 		out_dir = ProjectSettings.globalize_path("user://Murmuration Clips")
 	rd = RenderingServer.get_rendering_device()
-	# nothing is drawn in headless runs, so there is nothing to keep
-	enabled = DisplayServer.get_name() != "headless"
+	var cfg := ConfigFile.new()
+	if cfg.load(SETTINGS) == OK:
+		enabled = cfg.get_value("clips", "enabled", true)
+	if DisplayServer.get_name() == "headless":
+		enabled = false
+
+
+func set_recording(on: bool) -> void:
+	enabled = on
+	stopped = false
+	next_check = 0
+	if not on:
+		_clear()
+	var cfg := ConfigFile.new()
+	cfg.set_value("clips", "enabled", on)
+	cfg.save(SETTINGS)
+
+
+func _clear() -> void:
+	frames.clear()
+	frame_bytes = 0
+	reads.clear()
+	output_size = Vector2i.ZERO
+	if capture:
+		capture.queue_free()
+		capture = null
+
+
+func _memory_ok(available: int) -> bool:
+	if available < 0 or available >= MIN_AVAILABLE:
+		return true
+	enabled = false
+	stopped = true
+	_clear()
+	low_memory.emit()
+	return false
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_OS_MEMORY_WARNING and enabled:
+		_memory_ok(0)
+
+
+func _scaled_size(source: Vector2i) -> Vector2i:
+	if source.x < 2 or source.y < 2:
+		return Vector2i.ZERO
+	var scale := minf(1.0, minf(float(MAX_SIZE.x) / source.x, float(MAX_SIZE.y) / source.y))
+	return Vector2i(maxi(2, roundi(source.x * scale / 2) * 2), maxi(2, roundi(source.y * scale / 2) * 2))
+
+
+func _prepare(source: Texture2D) -> void:
+	var size := _scaled_size(Vector2i(source.get_size()))
+	if size == output_size:
+		return
+	_clear()
+	if size == Vector2i.ZERO:
+		return
+	output_size = size
+	capture = SubViewport.new()
+	capture.disable_3d = true
+	capture.size = size
+	capture.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var copy := TextureRect.new()
+	copy.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	copy.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	copy.texture = source
+	copy.size = size
+	capture.add_child(copy)
+	add_child(capture)
 
 
 func _process(dt: float) -> void:
-	clock += dt
-	if not enabled or paused:
+	_reap()
+	if not enabled:
 		return
+	var now := Time.get_ticks_msec()
+	if now >= next_check:
+		next_check = now + 1000
+		if not _memory_ok(OS.get_memory_info().get("available", -1)):
+			return
+		for idx in reads.keys():
+			if now - reads[idx] > 2000:
+				reads.erase(idx)
+				async_ok = false
+	if paused or DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MINIMIZED:
+		return
+	clock += dt
 	acc += dt
 	if acc < 1.0 / FPS:
 		return
 	acc = fmod(acc, 1.0 / FPS)
-	mutex.lock()
-	var busy := in_flight >= MAX_IN_FLIGHT
-	if not busy:
-		in_flight += 1
-	mutex.unlock()
-	if busy:
+	if reads.size() + jobs.size() >= MAX_IN_FLIGHT:
 		return
-	var vp := get_viewport()
-	var tex := vp.get_texture()
-	if tex == null:
-		_release()
+	_prepare(get_viewport().get_texture())
+	if not capture:
 		return
-	var idx := counter
-	var t := clock
 	counter += 1
+	reads[counter] = now
+	capture.render_target_update_mode = SubViewport.UPDATE_ONCE
+	RenderingServer.frame_post_draw.connect(_read.bind(counter, clock), CONNECT_ONE_SHOT)
+
+
+func _read(idx: int, t: float) -> void:
+	if not reads.has(idx):
+		return
+	var tex := capture.get_texture()
 	if rd != null and async_ok:
 		var rid := RenderingServer.texture_get_rd_texture(tex.get_rid())
 		if rid.is_valid():
-			var w := int(tex.get_width())
-			var h := int(tex.get_height())
-			var err := rd.texture_get_data_async(rid, 0, _on_data.bind(idx, t, w, h))
-			if err == OK:
+			if rd.texture_get_data_async(rid, 0, _on_data.bind(idx, t, output_size)) == OK:
 				return
 			async_ok = false
-	# fallback: plain read back (costs a little more on the main thread)
-	var img := tex.get_image()
-	if img == null or img.is_empty():
-		_release()
+	reads.erase(idx)
+	_queue(tex.get_image(), idx, t)
+
+
+func _on_data(data: PackedByteArray, idx: int, t: float, size: Vector2i) -> void:
+	_accept.call_deferred(data, idx, t, size)
+
+
+func _accept(data: PackedByteArray, idx: int, t: float, size: Vector2i) -> void:
+	if not reads.erase(idx):
 		return
-	WorkerThreadPool.add_task(_encode.bind(img, idx, t))
-
-
-func _on_data(data: PackedByteArray, idx: int, t: float, w: int, h: int) -> void:
-	if data.size() != w * h * 4:
+	if size != output_size or data.size() != size.x * size.y * 4:
 		async_ok = false
-		_release()
 		return
-	WorkerThreadPool.add_task(_encode_raw.bind(data, w, h, idx, t))
+	_queue(Image.create_from_data(size.x, size.y, false, Image.FORMAT_RGBA8, data), idx, t)
 
 
-func _encode_raw(data: PackedByteArray, w: int, h: int, idx: int, t: float) -> void:
-	var img := Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, data)
-	_encode(img, idx, t)
+func _queue(img: Image, idx: int, t: float) -> void:
+	if img == null or img.is_empty() or img.get_size() != output_size:
+		return
+	var frame := [idx, t, PackedByteArray(), output_size.x, output_size.y]
+	var id := WorkerThreadPool.add_task(_encode.bind(img, frame))
+	if id >= 0:
+		jobs[id] = frame
 
 
-func _encode(img: Image, idx: int, t: float) -> void:
+static func _encode(img: Image, frame: Array) -> void:
 	if img.get_format() != Image.FORMAT_RGB8:
 		img.convert(Image.FORMAT_RGB8)
-	var h := mini(OUT_H, img.get_height())
-	var w := int(round(img.get_width() * float(h) / img.get_height() / 2.0)) * 2
-	if h != img.get_height():
-		img.resize(w, h, Image.INTERPOLATE_BILINEAR)
-	var jpg := img.save_jpg_to_buffer(QUALITY)
-	mutex.lock()
-	frames.append([idx, t, jpg, w, h])
-	var cutoff := t - SECONDS - 1.0
-	while frames.size() > 0 and frames[0][1] < cutoff:
-		frames.pop_front()
-	in_flight -= 1
-	mutex.unlock()
+	frame[2] = img.save_jpg_to_buffer(QUALITY)
 
 
-func _release() -> void:
-	mutex.lock()
-	in_flight -= 1
-	mutex.unlock()
+func _reap(all := false) -> void:
+	# Completed tasks keep their bound image until explicitly collected, even
+	# after the callable returns. Drain during pauses and before exiting too.
+	for id in jobs.keys():
+		if all or WorkerThreadPool.is_task_completed(id):
+			var err := WorkerThreadPool.wait_for_task_completion(id)
+			if not all and err == OK:
+				_store(jobs[id])
+			jobs.erase(id)
 
 
-func clip_ready() -> bool:
-	return frames.size() > int(FPS)
+func _store(frame: Array) -> void:
+	var bytes: int = frame[2].size()
+	if bytes == 0 or bytes > MAX_BYTES or Vector2i(frame[3], frame[4]) != output_size:
+		return
+	# Encoders can finish out of order. Evict the oldest capture first.
+	var pos := frames.size()
+	while pos > 0 and frames[pos - 1][0] > frame[0]:
+		pos -= 1
+	frames.insert(pos, frame)
+	frame_bytes += bytes
+	while frames.size() > MAX_FRAMES or frame_bytes > MAX_BYTES or frames[0][1] < frames[-1][1] - SECONDS:
+		frame_bytes -= frames.pop_front()[2].size()
 
 
 func save_clip() -> bool:
-	if saving:
-		return false
-	mutex.lock()
-	var snap := frames.duplicate()
-	mutex.unlock()
-	snap.sort_custom(func(a, b): return a[0] < b[0])
-	if snap.size() < 2:
-		return false
-	# keep only frames that share the latest size (the window may have changed)
-	var lw: int = snap[-1][3]
-	var lh: int = snap[-1][4]
-	var keep: Array = []
-	var last_t: float = snap[-1][1]
-	for f in snap:
-		if f[3] == lw and f[4] == lh and f[1] >= last_t - SECONDS:
-			keep.append(f)
-	if keep.size() < 2:
+	if saving or frames.size() < 2 or not _memory_ok(OS.get_memory_info().get("available", -1)):
 		return false
 	saving = true
 	var stamp := Time.get_datetime_string_from_system(false, true).replace(":", ".")
 	var base := out_dir.path_join("Murmuration " + stamp)
 	save_thread = Thread.new()
-	save_thread.start(_write.bind(keep, lw, lh, base))
+	if save_thread.start(_write.bind(frames.duplicate(), output_size.x, output_size.y, base)) != OK:
+		save_thread = null
+		saving = false
+		return false
 	return true
 
 
@@ -172,7 +253,8 @@ func _to_mp4(src: String, dst: String) -> bool:
 	var out: Array = []
 	var code := OS.execute("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 			"-WindowStyle", "Hidden", "-File", script, src, dst], out, true, false)
-	return code == 0 and FileAccess.file_exists(dst) and FileAccess.get_file_as_bytes(dst).size() > 1000
+	var output := FileAccess.open(dst, FileAccess.READ) if code == 0 else null
+	return output != null and output.get_length() > 1000
 
 
 func _done(ok: bool, path: String) -> void:
@@ -184,6 +266,7 @@ func _done(ok: bool, path: String) -> void:
 
 
 func _exit_tree() -> void:
+	_reap(true)
 	if save_thread:
 		save_thread.wait_to_finish()
 

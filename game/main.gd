@@ -124,6 +124,7 @@ var sound_btn: CheckButton
 var music: AudioStreamPlayer
 var falcon_btn: CheckButton
 var test_mode := false
+var clip_toggle: CheckButton
 var clips: Node
 
 
@@ -388,6 +389,7 @@ func _build_world() -> void:
 	clips = load("res://clips.gd").new()
 	add_child(clips)
 	clips.saved.connect(_on_clip_saved)
+	clips.low_memory.connect(_clip_memory_warning)
 
 
 func _reed_patch(spots: Array, rng: RandomNumberGenerator, c: Vector3, r: float, k: int) -> void:
@@ -839,13 +841,23 @@ func _unhandled_input(e: InputEvent) -> void:
 			idle = 0.0
 
 
+func _clip_memory_warning() -> void:
+	if clip_toggle:
+		clip_toggle.set_pressed_no_signal(false)
+	_say("low memory · clip recording stopped", 0.0)
+
+
 func save_clip() -> void:
 	if menu.visible:
 		toggle_menu()
 	if clips.save_clip():
 		_say("saving your clip", 0.0)
+	elif clips.stopped:
+		_clip_memory_warning()
 	elif clips.saving:
 		_say("still saving the last clip", 0.0)
+	elif not clips.enabled:
+		_say("turn on clip recording in the menu", 0.0)
 	else:
 		_say("give it a moment, then try again", 0.0)
 
@@ -1101,6 +1113,7 @@ func _build_ui() -> void:
 	falcon_btn = _check(toggles, "a falcon hunts on its own", true, func(v): falcon.auto = v)
 	_check(toggles, "my cursor frightens them", true, func(v): cursor_scares = v)
 	_check(toggles, "evening falls by itself", true, func(v): auto_evening = v)
+	clip_toggle = _check(toggles, "clip recording", clips.enabled, clips.set_recording)
 	vb.add_child(toggles)
 	# Keep every toggle reachable when the flow wraps differently across fonts.
 	for i in range(1, toggles.get_child_count()):
