@@ -344,6 +344,7 @@ func _run() -> void:
 	if m.flock.landed_count > 0:
 		_p("FAIL birds still in reeds"); failures += 1
 	await _clip_test()
+	await _clip_job_memory()
 	_p("frames rendered loop ok; failures=%d" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -352,6 +353,31 @@ func _clip_check(ok: bool, label: String) -> void:
 	if not ok:
 		_p("FAIL clip " + label)
 		failures += 1
+
+
+# Finished encode jobs must be collected, or each one keeps its picture alive.
+func _clip_job_memory() -> void:
+	var c: Node = m.clips
+	c.enabled = false
+	c._clear()
+	var size := Vector2i(1280, 720)
+	c.output_size = size
+	var pixels := Image.create(size.x, size.y, false, Image.FORMAT_RGBA8)
+	pixels.fill(Color(0.4, 0.5, 0.7))
+	var data := pixels.get_data()
+	var base := OS.get_static_memory_usage()
+	for k in 200:
+		while c.jobs.size() >= c.MAX_IN_FLIGHT:
+			await get_tree().process_frame
+		c.reads[k] = Time.get_ticks_msec()
+		c._accept(data.duplicate(), k, k / 24.0, size)
+	while not c.jobs.is_empty():
+		await get_tree().process_frame
+	var grew := OS.get_static_memory_usage() - base
+	_p("clip jobs: 200 frames, memory grew %.1f MB, kept %.1f MB" % [grew / 1048576.0, c.frame_bytes / 1048576.0])
+	_clip_check(grew < c.frame_bytes + 16 * 1048576, "finished jobs still hold their pictures")
+	c._clear()
+	c.output_size = size
 
 
 func _clip_test() -> void:
