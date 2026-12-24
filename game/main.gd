@@ -119,12 +119,10 @@ var full_toggles := 0
 # flying yourself
 var pilot := Pilot.new()
 var grounds := {}
-var pilot_mm := MultiMesh.new()
-var pilot_inst: MultiMeshInstance3D
-var pilot_inst_m: MultiMeshInstance3D
-var pilot_mat: ShaderMaterial
-var pilot_mat_m: ShaderMaterial
-var pilot_buf := PackedFloat32Array()
+const HeroBird := preload("res://hero_birds.gd")
+var pilot_inst := HeroBird.new()
+var pilot_hawk := HeroBird.new()
+var watching_hawks: Array[MultiMeshInstance3D] = []
 var fly_dist := {Pilot.BIRD: 6.0, Pilot.HAWK: 14.0}
 var chase_fwd := Vector3.FORWARD
 var fly_steer := Vector2.ZERO  # the eased steering that the keys or stick build up
@@ -285,6 +283,7 @@ func _build_world() -> void:
 	fim.multimesh = falcon.mm
 	fim.material_override = falcon_mat_m
 	mirror.add_child(fim)
+	watching_hawks = [fi, fim]
 
 	# water
 	water_mat.shader = load("res://shaders/water.gdshader")
@@ -515,30 +514,9 @@ func _build_grounds(marsh_surface: Array, marsh_solids: Array, skyline: RefCount
 
 
 func _build_pilot(mirror: Node3D) -> void:
-	pilot_mm.transform_format = MultiMesh.TRANSFORM_3D
-	pilot_mm.use_custom_data = true
-	pilot_mm.mesh = Meshes.bird_cluster(1)
-	pilot_mm.instance_count = 1
-	pilot_mm.custom_aabb = AABB(Vector3(-2000, -400, -2000), Vector3(4000, 800, 4000))
-	pilot_buf.resize(16)
-	pilot_buf[0] = 1.0; pilot_buf[5] = 1.0; pilot_buf[10] = 1.0
-	RenderingServer.multimesh_set_buffer(pilot_mm.get_rid(), pilot_buf)
-	pilot_mat = bird_mat.duplicate()
-	pilot_mat_m = bird_mat_m.duplicate()
-	for mat in [pilot_mat, pilot_mat_m]:
-		mat.set_shader_parameter("scale", 1.35)  # a touch bigger than the rest, so your eye finds it
-	pilot_inst = MultiMeshInstance3D.new()
-	pilot_inst.multimesh = pilot_mm
-	pilot_inst.material_override = pilot_mat
-	pilot_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	pilot_inst.visible = false
-	add_child(pilot_inst)
-	pilot_inst_m = MultiMeshInstance3D.new()
-	pilot_inst_m.multimesh = pilot_mm
-	pilot_inst_m.material_override = pilot_mat_m
-	pilot_inst_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	pilot_inst_m.visible = false
-	mirror.add_child(pilot_inst_m)
+	for hero in [pilot_inst, pilot_hawk]:
+		add_child(hero)
+		hero.build(hero == pilot_hawk, mirror)
 
 
 func _reed_patch(spots: Array, rng: RandomNumberGenerator, c: Vector3, r: float, k: int) -> void:
@@ -607,7 +585,7 @@ func _apply_sky(dt: float) -> void:
 	env.fog_light_energy = lerpf(1.0, 0.4, night)
 	var bird: Color = p.bird
 	var glint: Color = (p.sun as Color) * 0.5 * glow
-	for mat in [bird_mat, bird_mat_m, falcon_mat, falcon_mat_m, pilot_mat, pilot_mat_m]:
+	for mat in [bird_mat, bird_mat_m, falcon_mat, falcon_mat_m]:
 		mat.set_shader_parameter("bird_col", bird)
 		mat.set_shader_parameter("glint_col", glint)
 		mat.set_shader_parameter("sun_dir", sd)
@@ -983,25 +961,21 @@ func _presence_state() -> String:
 
 
 func _set_pilot_draw() -> void:
-	var bird := pilot.mode == Pilot.BIRD
-	pilot_inst.visible = bird
-	pilot_inst_m.visible = bird
+	pilot_inst.select(pilot.mode == Pilot.BIRD)
+	pilot_hawk.select(pilot.mode == Pilot.HAWK)
+	for instance in watching_hawks:
+		instance.visible = pilot.mode != Pilot.HAWK
 	for mat in [bird_mat, bird_mat_m]:
 		mat.set_shader_parameter("near_fade", 8.0 if pilot.mode != Pilot.NONE else 0.0)
 
 
-func _write_pilot() -> void:
+func _write_pilot(dt := 0.0) -> void:
 	if pilot.mode == Pilot.BIRD:
-		pilot_buf[3] = pilot.pos.x; pilot_buf[7] = pilot.pos.y; pilot_buf[11] = pilot.pos.z
-		pilot_buf[12] = pilot.vel.x; pilot_buf[13] = pilot.vel.y; pilot_buf[14] = pilot.vel.z; pilot_buf[15] = pilot.bank
-		RenderingServer.multimesh_set_buffer(pilot_mm.get_rid(), pilot_buf)
+		pilot_inst.fly(pilot, dt)
 		flock.ctrl_pos = pilot.pos
 		flock.ctrl_vel = pilot.vel
-		for mat in [pilot_mat, pilot_mat_m]:
-			mat.set_shader_parameter("flap_rate", lerpf(5.5, 9.0, pilot.flap))
-			mat.set_shader_parameter("flap_amp", lerpf(0.5, 0.72, pilot.flap))
-			mat.set_shader_parameter("glide_min", pilot.flap)
 	elif pilot.mode == Pilot.HAWK:
+		pilot_hawk.fly(pilot, dt)
 		falcon.pos = pilot.pos
 		falcon.vel = pilot.vel
 		falcon.bank = pilot.bank
@@ -1079,7 +1053,7 @@ func _fly(dt: float) -> void:
 		steer = fly_steer
 	pilot.sense = steer_factor()
 	pilot.step(dt, steer, faster, slower, up, dive, grounds[place])
-	_write_pilot()
+	_write_pilot(dt)
 
 
 func _chase_camera(dt: float) -> void:
