@@ -14,7 +14,7 @@ const SKIES := {
 	"blue dusk": {
 		"zenith": Color(0.08, 0.11, 0.27), "mid": Color(0.33, 0.3, 0.5), "horizon": Color(0.93, 0.55, 0.5),
 		"sun": Color(1.0, 0.55, 0.42), "cloud_lit": Color(0.95, 0.55, 0.6), "cloud_dark": Color(0.2, 0.2, 0.33),
-		"cover": 0.3, "elev": -1.5, "az": 160.0, "glow": 0.8, "fog": 0.003, "deep": Color(0.03, 0.035, 0.06),
+		"cover": 0.3, "elev": -1.5, "az": 160.0, "glow": 0.8, "fog": 0.0021, "deep": Color(0.03, 0.035, 0.06),
 		"light": 0.5, "wind": 0.15, "snow": false, "storm": false, "bird": Color(0.025, 0.025, 0.04),
 	},
 	"storm coming": {
@@ -37,6 +37,7 @@ const NIGHT_SKY := {
 }
 const ORDER := ["golden hour", "blue dusk", "storm coming", "first snow"]
 const City := preload("res://city.gd")
+const WindCue := preload("res://wind_cue.gd")
 const Lake := preload("res://lake.gd")
 const Ground := preload("res://ground.gd")
 const Pilot := preload("res://pilot.gd")
@@ -163,6 +164,7 @@ var sim_acc := 0.0
 var ui: CanvasLayer
 var menu: PanelContainer
 var hint: Label
+var wind_cue: Control
 var msg: Label
 var msg_tw: Tween
 var sky_buttons := {}
@@ -815,6 +817,7 @@ func _process(dt: float) -> void:
 		flock.wind_dir = rd if pad_wind else push.normalized()
 	else:
 		flock.gust = maxf(flock.gust - dt * 40.0, 0.0)
+	wind_cue.blow(flock.wind_on, aim, flock.gust / 45.0, dt)
 	drag_vel = drag_vel.lerp(Vector2.ZERO, minf(dt * 4.0, 1.0))
 
 	if flying:
@@ -1004,7 +1007,7 @@ func _show_fly_hint() -> void:
 		hint_tween.kill()
 	hint.modulate.a = 0.0
 	hint_tween = create_tween()
-	hint_tween.tween_property(hint, "modulate:a", 0.8, 0.4)
+	hint_tween.tween_property(hint, "modulate:a", 0.95, 0.4)
 	hint_tween.tween_interval(5.0)
 	hint_tween.tween_property(hint, "modulate:a", 0.0, 2.0)
 
@@ -1397,7 +1400,7 @@ func _show_hint(delay: float) -> void:
 		return
 	hint_tween = create_tween()
 	hint_tween.tween_interval(delay)
-	hint_tween.tween_property(hint, "modulate:a", 0.8, 2.0 if delay else 0.3)
+	hint_tween.tween_property(hint, "modulate:a", 0.95, 2.0 if delay else 0.3)
 	hint_tween.tween_interval(12.0)
 	hint_tween.tween_property(hint, "modulate:a", 0.0, 3.0)
 
@@ -1486,6 +1489,8 @@ func _build_ui() -> void:
 	msg.add_theme_font_override("font", italic)
 	msg.add_theme_font_size_override("font_size", 30)
 	msg.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.45))
+	msg.add_theme_color_override("font_outline_color", Color(0.07, 0.07, 0.13, 0.32))
+	msg.add_theme_constant_override("outline_size", 6)
 	msg.add_theme_constant_override("shadow_offset_y", 2)
 	msg.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	msg.set_anchors_preset(Control.PRESET_TOP_WIDE)
@@ -1494,10 +1499,17 @@ func _build_ui() -> void:
 	msg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(msg)
 
+	wind_cue = WindCue.new()
+	wind_cue.set_anchors_preset(Control.PRESET_FULL_RECT)
+	wind_cue.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	wind_cue.visible = false
+	root.add_child(wind_cue)
 	hint = Label.new()
 	hint.add_theme_font_override("font", italic)
 	hint.add_theme_font_size_override("font_size", 20)
 	hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.5))
+	hint.add_theme_color_override("font_outline_color", Color(0.07, 0.07, 0.13, 0.62))
+	hint.add_theme_constant_override("outline_size", 7)
 	hint.add_theme_constant_override("shadow_offset_y", 2)
 	hint.text = MOUSE_HINT
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

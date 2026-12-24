@@ -756,6 +756,17 @@ func _check_fly_bird() -> void:
 	m.lhold = true
 	await _frames(2)
 	_fly_check(not f.wind_on, "no wind while flying")
+	_fly_check(m.wind_cue.arcs.is_empty() or m.wind_cue.arcs[-1].age > 0.0, "no new wind arcs while flying")
+	var cue: Control = m.WindCue.new()
+	cue.blow(true, Vector2(50, 50), 0.0, 0.02)
+	var small: float = cue.arcs[0].power
+	for i in 60:
+		cue.blow(true, Vector2(50, 50), 1.0, 0.02)
+	_fly_check(cue.arcs.size() <= cue.MOST and cue.arcs[-1].power > small * 2.0, "wind arcs grow with the hold")
+	for i in 60:
+		cue.blow(false, Vector2(50, 50), 0.0, 0.02)
+	_fly_check(cue.arcs.is_empty() and not cue.visible, "wind arcs fade after letting go")
+	cue.free()
 	m.lhold = false
 	_fly_check(m.hint.text == m.FLY_HINTS[m.Pilot.BIRD][0] and not m.hint.text.is_empty(), "controls line")
 	f.step(1.0 / 30.0)
