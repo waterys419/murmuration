@@ -139,3 +139,48 @@ func height(x: float, z: float) -> float:
 	if i >= 0 and j >= 0 and i < n and j < n:
 		h = maxf(h, top[j * n + i])
 	return h
+
+
+# The collision cells deliberately overhang walls and roofs. Use the actual
+# triangles for feet, including the marsh mesh's small lift above the water.
+var landing_mesh: TriangleMesh
+var landing_lift := 0.0
+
+
+func set_landing_mesh(mesh: ArrayMesh, lift := 0.0) -> void:
+	landing_mesh = mesh.generate_triangle_mesh()
+	landing_lift = lift
+
+
+func support(at: Vector3) -> float:
+	if not landing_mesh:
+		return -INF
+	var hit := landing_mesh.intersect_ray(Vector3(at.x, ceiling + 5.0, at.z), Vector3.DOWN)
+	if hit.is_empty():
+		return -INF
+	return hit.position.y + landing_lift
+
+
+func perch_height(at: Vector3, scale: float) -> float:
+	if height(at.x, at.z) <= water:
+		return -INF
+	var y := support(at)
+	if y < water + 0.12 or y > ceiling - 8.0:
+		return -INF
+	# Reject the edge of a roof, a sharp ridge or a steep slope. Check in
+	# every direction because the bird can turn on the spot after landing.
+	for i in 8:
+		var dir := Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 8)
+		var near := at + dir * (0.24 * scale)
+		var foot := support(near)
+		if foot <= water or absf(foot - y) > scale * 0.058:
+			return -INF
+		var far := at + dir * (0.78 * scale)
+		if support(far) > y + 0.17 * scale or height(far.x, far.z) > y + 0.20 * scale:
+			return -INF
+		# Instanced pines are absent from the triangle mesh but present in
+		# the flight grid. Leave room for the wings to open on departure.
+		var edge := at + dir * (1.43 * scale)
+		if height(edge.x, edge.z) > y + 0.46 * scale:
+			return -INF
+	return y if height(at.x, at.z) <= y + 0.105 * scale else -INF

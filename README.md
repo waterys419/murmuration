@@ -28,10 +28,15 @@ but no bird gets hurt. Press 0 or Esc to go back to watching; your bird joins th
 | Shift | faster |
 | Ctrl | slower |
 | Space | flap up |
+| L | land / take off |
 | Left click (hawk) | dive |
 | Right mouse button, drag | look around; the camera drifts back behind you when you let go |
 | Mouse wheel | camera closer or further |
 | 0 or Esc | stop flying |
+
+Press **L** to glide to dry ground or a perch. Over water the bird turns toward a safe spot.
+Steer to cancel the approach. Once resting, turn slowly with A or D and drag with the right
+mouse button to look around. Press L, Space or W to take off again.
 
 The mouse never steers. With no key held, the bird eases out of its turn, levels out and
 glides straight. Steering is gentle: a short tap is a small correction. The steering slider in
@@ -40,7 +45,7 @@ water, trees and roofs instead of crashing, and you are turned back gently befor
 each place.
 
 With a controller: left stick steers, RT faster, LT slower, A flaps up (dives as the hawk),
-B goes back to watching. The menu buttons start flying, and Y saves a clip.
+X lands or takes off, B goes back to watching. The menu buttons start flying, and Y saves a clip.
 
 ## Self test
 

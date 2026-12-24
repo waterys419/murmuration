@@ -13,6 +13,7 @@ const MAX_PITCH := 0.436  # about 25 degrees of climb or descent from the keys
 const CLIMB_PITCH := 0.38
 const DIVE_PITCH := -0.95
 
+var landing := preload("res://landing.gd").new()
 var mode := NONE
 var pos := Vector3.ZERO
 var vel := Vector3.ZERO
@@ -28,6 +29,7 @@ var sense := 1.0  # steering sensitivity: scales how fast it turns
 
 
 func start(kind: int, at: Vector3, v: Vector3) -> void:
+	landing.reset()
 	mode = kind
 	pos = at
 	var flat := Vector2(v.x, v.z)
@@ -52,6 +54,13 @@ func _update_vel() -> void:
 # steer: x turns right, y climbs. faster and slower are 0 to 1. up flaps up; dive is the falcon's stoop.
 func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, dive: bool, ground: RefCounted) -> void:
 	if mode == NONE:
+		return
+	if landing.state == landing.APPROACH and (not steer.is_zero_approx() or faster > 0 or slower > 0 or up or dive):
+		landing.cancel(self, ground)
+	elif landing.state == landing.REST and (up or steer.y > 0.0):
+		landing.launch(self, ground)
+	if landing.state != landing.AIR:
+		landing.step(self, dt, steer, ground)
 		return
 	var tune: Dictionary = TUNE[mode]
 	if dive and mode == HAWK:

@@ -94,10 +94,10 @@ var drag_vel := Vector2.ZERO
 const STICK_DEADZONE := 0.2
 const MOUSE_HINT := "Click or hold the left button for wind.   Drag with the right button to walk around.   Press Esc for more."
 const FLY_HINTS := {
-	Pilot.BIRD: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space flaps.   Right drag looks around.   Esc to stop.",
-		"Left stick steers.   RT faster, LT slower, A flaps up.   B to stop flying."],
-	Pilot.HAWK: ["A and D turn, W and S climb or descend.   Click to dive.   Shift faster, Ctrl slower.   Right drag looks around.   Esc to stop.",
-		"Left stick steers.   RT faster, LT slower, A dives.   B to stop flying."],
+	Pilot.BIRD: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space flaps.   L land / take off.   Right drag looks around.   Esc to stop.",
+		"Left stick steers.   RT faster, LT slower, A flaps up.   X land / take off.   B to stop flying."],
+	Pilot.HAWK: ["A and D turn, W and S climb or descend.   Click to dive.   Shift faster, Ctrl slower.   L land / take off.   Right drag looks around.   Esc to stop.",
+		"Left stick steers.   RT faster, LT slower, A dives.   X land / take off.   B to stop flying."],
 }
 const STEER_IN := 1.4  # how fast a held key builds up to a full turn or climb, per second
 const STEER_OUT := 2.2  # how fast it eases back when you let go
@@ -372,6 +372,9 @@ func _build_world() -> void:
 	mirror.add_child(city_mirror)
 	var built_lake := _build_lake(mirror, sheet)
 	_build_grounds(marsh_surface, marsh_solids, skyline, built_lake)
+	grounds[MARSH].set_landing_mesh(lm, 0.35)
+	grounds[CITY].set_landing_mesh(rooftops.mesh)
+	grounds[LAKE].set_landing_mesh(built_lake.shore_mesh)
 	_build_pilot(mirror)
 	sun.directional_shadow_max_distance = 260.0
 	sun.shadow_bias = 0.045
@@ -693,6 +696,7 @@ func set_place(next: String) -> void:
 		var g: RefCounted = grounds[place]
 		var at := flock.center + Vector3(0, 6, 0) - pilot.forward() * 25.0
 		at.y = maxf(at.y, g.height(at.x, at.z) + 12.0)
+		pilot.landing.reset()
 		pilot.pos = at
 		pilot.lowest = INF
 		cam.global_position = at - pilot.forward() * fly_dist[pilot.mode] + Vector3(0, 3, 0)
@@ -937,6 +941,7 @@ func stop_flying() -> void:
 		falcon.pos = pilot.pos
 		falcon.vel = pilot.vel
 		falcon.release()
+	pilot.landing.reset()
 	pilot.mode = Pilot.NONE
 	_set_pilot_draw()
 	# the watching camera carries on from where the chase camera is
@@ -979,6 +984,14 @@ func _write_pilot(dt := 0.0) -> void:
 		falcon.pos = pilot.pos
 		falcon.vel = pilot.vel
 		falcon.bank = pilot.bank
+
+
+func _land_button() -> void:
+	if pilot.mode == Pilot.NONE or menu.visible:
+		return
+	fly_steer = Vector2.ZERO
+	pilot.landing.toggle(pilot, grounds[place])
+	_show_fly_hint()
 
 
 func _show_fly_hint() -> void:
@@ -1057,7 +1070,8 @@ func _fly(dt: float) -> void:
 
 
 func _chase_camera(dt: float) -> void:
-	var d: float = fly_dist[pilot.mode]
+	var rest := pilot.landing.folded
+	var d: float = lerpf(fly_dist[pilot.mode], 1.75 * pilot.landing.scale, rest)
 	var snap := dt >= 1.0
 	var f := pilot.forward()
 	chase_fwd = f if snap else chase_fwd.slerp(f, minf(dt * 1.4, 1.0)).normalized()
@@ -1070,15 +1084,17 @@ func _chase_camera(dt: float) -> void:
 	flat = flat.rotated(-look_yaw)
 	var e := clampf(asin(clampf(chase_fwd.y, -1.0, 1.0)) * 0.45, -0.3, 0.3) - look_pitch
 	var back := Vector3(flat.x * cos(e), sin(e), flat.y * cos(e))
-	var goal := pilot.pos - back * d + Vector3.UP * (d * 0.3 + 0.6)
+	var goal := pilot.pos - back * d + Vector3.UP * lerpf(d * 0.3 + 0.6, 0.32 * pilot.landing.scale, rest)
+	var clearance := lerpf(1.6, 0.24, rest)
 	var g: RefCounted = grounds[place]
-	goal.y = maxf(goal.y, g.height(goal.x, goal.z) + 1.6)
+	goal.y = maxf(goal.y, g.height(goal.x, goal.z) + clearance)
 	var p := goal if snap else cam.global_position.lerp(goal, minf(dt * 3.0, 1.0))
-	p.y = maxf(p.y, g.height(p.x, p.z) + 1.6)
+	p.y = maxf(p.y, g.height(p.x, p.z) + clearance)
 	cam.global_position = p
 	var look := pilot.pos + chase_fwd * d * 0.35 + Vector3.UP * 0.3
 	# looking around: turn toward the bird itself
 	look = look.lerp(pilot.pos, clampf((absf(look_yaw) + absf(look_pitch)) * 1.5, 0.0, 1.0))
+	look = look.lerp(pilot.pos + Vector3.UP * (0.065 * pilot.landing.scale), rest)
 	var to := look - p
 	var level := Vector2(to.x, to.z).length()
 	if to.y < -level * 0.75:  # never look down steeper than about 37 degrees
@@ -1228,6 +1244,7 @@ func _input(e: InputEvent) -> void:
 				elif pilot.mode != Pilot.NONE:
 					stop_flying()
 			JOY_BUTTON_Y: save_clip()
+			JOY_BUTTON_X: _land_button()
 			JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
 				var step := 1 if e.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1
 				set_sky(ORDER[posmod(ORDER.find(preset) + step, ORDER.size())])
@@ -1247,6 +1264,13 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.keycode:
 			KEY_F: toggle_fullscreen()
 			KEY_F9: save_clip()
+			KEY_L: _land_button()
+			KEY_W, KEY_SPACE, KEY_UP, KEY_S, KEY_DOWN, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT, KEY_SHIFT, KEY_CTRL:
+				if flying and not menu.visible:
+					if pilot.landing.state == pilot.landing.APPROACH:
+						pilot.landing.cancel(pilot, grounds[place])
+					elif pilot.landing.state == pilot.landing.REST and e.keycode in [KEY_W, KEY_SPACE, KEY_UP]:
+						pilot.landing.launch(pilot, grounds[place])
 			KEY_1, KEY_KP_1: start_flying(Pilot.BIRD)
 			KEY_2, KEY_KP_2: start_flying(Pilot.HAWK)
 			KEY_0, KEY_KP_0: stop_flying()
