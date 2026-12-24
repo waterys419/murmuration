@@ -41,16 +41,31 @@ func build(is_hawk: bool, mirror: Node3D) -> void:
 	# overcast skies without turning the whole silhouette luminous at night.
 	shader.code = """
 shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+// Lit here instead of by the engine: a low sun and a bright sky reflecting off flat feathers
+// at a grazing angle went far past white, and the scene's glow lit the whole bird up.
+render_mode unshaded, cull_disabled;
+uniform vec3 sun_dir = vec3(0.0, 0.1, -1.0);
+uniform vec3 sun_col = vec3(1.0, 0.8, 0.6);
+uniform vec3 sky_col = vec3(0.5, 0.5, 0.6);
+uniform vec3 ground_col = vec3(0.3, 0.27, 0.27);
+varying vec3 world_n;
+void vertex() {
+	world_n = (MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz;
+}
 void fragment() {
-	vec3 n = normalize(NORMAL);
-	float edge = 1.0 - abs(dot(n, VIEW));
-	vec3 plumage = pow(COLOR.rgb, vec3(2.2));
-	vec3 oil = mix(vec3(0.009, 0.095, 0.074), vec3(0.090, 0.021, 0.13), smoothstep(0.12, 0.72, edge));
-	ALBEDO = plumage + COLOR.a * oil;
-	ROUGHNESS = 0.68 - 0.26 * COLOR.a;
-	SPECULAR = 0.28;
-	EMISSION = ALBEDO * 0.055;
+	vec3 n = world_n / max(length(world_n), 0.0001);
+	vec3 view = normalize((INV_VIEW_MATRIX * vec4(VIEW, 0.0)).xyz);
+	float facing = abs(dot(n, view));
+	vec4 paint = clamp(COLOR, vec4(0.0), vec4(1.0));
+	vec3 plumage = pow(paint.rgb + vec3(0.0001), vec3(2.2));
+	vec3 oil = mix(vec3(0.009, 0.095, 0.074), vec3(0.090, 0.021, 0.13), smoothstep(0.12, 0.72, 1.0 - facing));
+	vec3 albedo = plumage + paint.a * oil;
+	vec3 fill = mix(ground_col, sky_col, n.y * 0.5 + 0.5);
+	float wrap = clamp(dot(n, sun_dir) * 0.65 + 0.35, 0.0, 1.0);
+	vec3 lit = albedo * (fill + sun_col * wrap);
+	float sheen = pow(1.0 - facing, 4.0) * (0.03 + 0.09 * paint.a);
+	lit += sheen * fill;
+	ALBEDO = clamp(lit, vec3(0.0), vec3(0.72));
 }
 """
 	_paint.shader = shader
@@ -372,3 +387,12 @@ func fly(p: RefCounted, dt: float) -> void:
 	reflection.transform = transform
 	for i in _parts.size():
 		_copies[i].transform = _parts[i].transform
+
+
+# The light of the moment, kept low enough that the bird can never reach the glow threshold.
+func light(dir: Vector3, sun_c: Color, sky_c: Color, energy: float, night: float) -> void:
+	var sky := sky_c * lerpf(1.15, 0.55, night)
+	_paint.set_shader_parameter("sun_dir", dir)
+	_paint.set_shader_parameter("sun_col", Vector3(sun_c.r, sun_c.g, sun_c.b) * clampf(energy, 0.0, 1.2) * 0.9)
+	_paint.set_shader_parameter("sky_col", Vector3(sky.r, sky.g, sky.b))
+	_paint.set_shader_parameter("ground_col", Vector3(sky.r, sky.g, sky.b) * 0.55)

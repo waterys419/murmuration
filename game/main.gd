@@ -590,6 +590,8 @@ func _apply_sky(dt: float) -> void:
 		mat.set_shader_parameter("glint_col", glint)
 		mat.set_shader_parameter("sun_dir", sd)
 		mat.set_shader_parameter("clock", clock)
+	for hero in [pilot_inst, pilot_hawk]:
+		hero.light(sd, sun.light_color, (p.mid as Color).lerp(p.horizon, 0.5), sun.light_energy, night)
 	var wv := PackedVector4Array()
 	for w in flock.waves:
 		wv.append(Vector4(w.x, w.y, w.z, w.w - flock.t + clock))
