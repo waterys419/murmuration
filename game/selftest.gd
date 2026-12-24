@@ -695,6 +695,54 @@ func _fly_steps(k: int, dt := 1.0 / 60.0) -> float:
 	return cam_low
 
 
+func _check_hero_pose(hero: Node3D, kind: int) -> void:
+	var p := preload("res://pilot.gd").new()
+	p.start(kind, Vector3(3, 6, 9), Vector3.FORWARD * p.TUNE[kind].cruise)
+	hero.fly(p, 0.0)
+	var glide: Transform3D = hero.hand[1].transform
+	var shoulder: Transform3D = hero.arm[1].transform
+	_fly_check(hero.triangles > 1000 and hero.triangles <= 15000, "detailed hero within triangle budget")
+	_fly_check(glide.origin.y > shoulder.origin.y, "gliding wings rise slightly")
+	p.flap = 1.0
+	hero.fly(p, 0.08)
+	_fly_check(hero.arm[1].transform != shoulder and hero.hand[1].transform != glide, "shoulder and wrist beat")
+	var tip: Basis = hero.arm[1].basis.inverse() * hero.hand[1].basis
+	_fly_check(not tip.is_equal_approx(shoulder.basis.inverse() * glide.basis), "wrist lags shoulder")
+	var fan: Basis = hero.tail[0].basis
+	p.flap = 0.0
+	p.speed = p.TUNE[kind].slow
+	hero.fly(p, 0.1)
+	_fly_check(not fan.is_equal_approx(hero.tail[0].basis), "braking spreads tail")
+	p.bank = 0.65
+	hero.fly(p, 0.1)
+	_fly_check(hero.head.basis != Basis.IDENTITY, "bank stabilises head")
+	if kind == p.HAWK:
+		p.dive_t = 0.7
+		hero.fly(p, 0.3)
+		_fly_check(hero.hand[1].position.x < glide.origin.x * 0.6, "dive tucks wrist")
+		p.dive_t = 0.0
+		hero.fly(p, 0.3)
+		_fly_check(hero.hand[1].transform.is_equal_approx(glide), "wings reopen after dive")
+	p.vel = Vector3.DOWN
+	hero.fly(p, 0.01)
+	_fly_check(hero.basis.is_finite() and not is_zero_approx(hero.basis.determinant()), "wall slide keeps heading")
+	var mirrored: bool = hero.transform == hero.reflection.transform
+	for i in hero.get_child_count():
+		var part: MeshInstance3D = hero.get_child(i)
+		var other: MeshInstance3D = hero.reflection.get_child(i)
+		mirrored = mirrored and part.mesh == other.mesh and part.transform == other.transform
+	_fly_check(mirrored and hero.reflection.global_position.y == -p.pos.y, "mirror uses identical pose and geometry")
+
+
+func _check_controlled(kind: int) -> void:
+	var bird: bool = kind == m.Pilot.BIRD
+	var hawk: bool = kind == m.Pilot.HAWK
+	_fly_check(m.pilot_inst.visible == bird and m.pilot_inst.reflection.visible == bird, "starling only when piloted")
+	_fly_check(m.pilot_hawk.visible == hawk and m.pilot_hawk.reflection.visible == hawk, "peregrine only when piloted")
+	for inst in m.watching_hawks:
+		_fly_check(inst.visible != hawk and inst.multimesh == m.falcon.mm, "watching hawk and mirror switch back")
+
+
 func _check_fly_bird() -> void:
 	var f: Flock = m.flock
 	m.set_place(m.MARSH)
@@ -703,6 +751,7 @@ func _check_fly_bird() -> void:
 	_key(KEY_1)
 	var p: RefCounted = m.pilot
 	_fly_check(p.mode == m.Pilot.BIRD and f.ctrl >= 0 and f.ctrl < f.n and m.pilot_inst.visible, "key one takes a bird")
+	_check_controlled(m.Pilot.BIRD)
 	var took: int = f.ctrl
 	await _frames(2)
 	_fly_check(not f.wind_on, "no wind while flying")
@@ -750,6 +799,7 @@ func _check_fly_bird() -> void:
 	var at: Vector3 = p.pos
 	_key(KEY_0)
 	_fly_check(p.mode == m.Pilot.NONE and f.ctrl == -1 and not m.pilot_inst.visible, "key zero gives it back")
+	_check_controlled(m.Pilot.NONE)
 	_fly_check(Vector3(f.px[took], f.py[took], f.pz[took]).is_equal_approx(at) and f.landed[took] == 0 and f.n == n0, "it rejoins where it was")
 	f.step(1.0 / 30.0)
 	_fly_check(Vector3(f.buf[b + 12], f.buf[b + 13], f.buf[b + 14]).length() > 1.0, "drawn in the flock again")
@@ -804,6 +854,7 @@ func _check_fly_hawk() -> void:
 	var landed0 := f.landed_count
 	_key(KEY_2)
 	_fly_check(p.mode == m.Pilot.HAWK and fa.controlled and not m.pilot_inst.visible, "key two takes the hawk")
+	_check_controlled(m.Pilot.HAWK)
 	# fly at the flock and dive through it
 	var waves_seen := 0
 	var struck := false
@@ -841,6 +892,7 @@ func _check_fly_hawk() -> void:
 	# give it back: it climbs away, then hunts on its own again
 	_tap(JOY_BUTTON_B)
 	_fly_check(p.mode == m.Pilot.NONE and not fa.controlled and fa.state == Falcon.CLIMB, "hawk given back")
+	_check_controlled(m.Pilot.NONE)
 	for k in 600:
 		fa.step(1.0 / 30.0, f)
 	_fly_check(fa.state == Falcon.AWAY and fa.auto, "goes away, hunting on")
@@ -966,8 +1018,13 @@ func _fly_tests() -> void:
 	m.ev = 0.0
 	_check_settings()
 	await _check_wind()
+	_check_controlled(m.Pilot.NONE)
+	var cluster: Mesh = m.flock.mm.mesh
+	_check_hero_pose(m.pilot_inst, m.Pilot.BIRD)
+	_check_hero_pose(m.pilot_hawk, m.Pilot.HAWK)
 	await _check_fly_bird()
 	await _check_fly_hawk()
+	_fly_check(cluster == m.flock.mm.mesh and cluster.get_faces() == Meshes.bird_cluster(Flock.CLUSTER).get_faces(), "flock keeps original mesh")
 	await _check_fly_ground()
 	# speed: the full flock with a bird of yours among it
 	m.flock.set_count(Flock.MAXN)
