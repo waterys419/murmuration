@@ -29,9 +29,15 @@ but no bird gets hurt. Press 0 or Esc to go back to watching; your bird joins th
 | Ctrl | slower |
 | Space | flap up |
 | Left click (hawk) | dive |
-| Right mouse button, drag | look around; the camera drifts back behind you when you let go |
+| Right mouse button, drag | look around the bird |
+| Middle mouse click | put the camera back behind the bird |
 | Mouse wheel | camera closer or further |
 | 0 or Esc | stop flying |
+
+The menu switch "camera stays where I put it" (on unless you turn it off) keeps the camera at
+the angle you dragged it to; it still follows and turns with the bird, and a middle click puts
+it back behind. With the switch off, the camera swings back behind the bird by itself when you
+let go of the right button.
 
 The mouse never steers. With no key held, the bird eases out of its turn, levels out and
 glides straight. Steering is gentle: a short tap is a small correction. The steering slider in

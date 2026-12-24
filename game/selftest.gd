@@ -708,7 +708,7 @@ func _check_fly_bird() -> void:
 	await _frames(2)
 	_fly_check(not f.wind_on, "no wind while flying")
 	m.lhold = false
-	_fly_check(m.hint.text == m.FLY_HINTS[m.Pilot.BIRD][0] and not m.hint.text.is_empty(), "controls line")
+	_fly_check(m.hint.text == m._fly_hint_text() and m.hint.text.contains("middle click") and not m.hint.text.is_empty(), "controls line")
 	f.step(1.0 / 30.0)
 	var b := took * 16
 	_fly_check(is_zero_approx(f.buf[b + 12]) and is_zero_approx(f.buf[b + 13]) and is_zero_approx(f.buf[b + 14]), "its flock copy is hidden")
@@ -875,7 +875,8 @@ func _check_fly_keys() -> void:
 	m.fly_steer = Vector2(0.8, 0.8)
 	_turned(p, 360)
 	_fly_check(absf(p.pitch) < 0.03 and absf(p.turn_vel) < 0.02 and m.fly_steer == Vector2.ZERO and absf(p.speed - m.Pilot.TUNE[m.Pilot.BIRD].cruise) < 1.0, "no input returns to level flight (pitch %.3f turn %.3f)" % [p.pitch, p.turn_vel])
-	# right drag looks around, and never changes where it flies
+	# right drag looks around, and never changes where it flies (camera mode one: it returns behind)
+	m.set_camera_stays(false)
 	_level_start(p)
 	for k in 30:
 		m._fly(1.0 / 60.0)
@@ -898,6 +899,7 @@ func _check_fly_keys() -> void:
 		m._chase_camera(1.0 / 60.0)
 	var behind: float = (p.pos - m.cam.global_position).normalized().dot(p.forward())
 	_fly_check(absf(m.look_yaw) < 0.05 and behind > 0.8, "camera drifts back behind (%.2f)" % behind)
+	m.set_camera_stays(true)
 	# the sensitivity slider is kept, and a quicker setting turns faster
 	m.steer_slider.value = 1.0
 	_level_start(p)
@@ -919,6 +921,136 @@ func _check_fly_keys() -> void:
 	m.stop_flying()
 	_p("key steering: held %.2f, tap %.3f, climb %.2f, gentle %.2f, quick %.2f" % [held, tap, climb, gentle, quick])
 	_p("key steering checks complete")
+
+
+func _right_drag(size: Vector2, moves: int) -> void:
+	_mouse_button(true, size * 0.5, false, MOUSE_BUTTON_RIGHT)
+	for k in moves:
+		var e := InputEventMouseMotion.new()
+		e.position = size * 0.5
+		e.relative = Vector2(30, 6)
+		get_viewport().push_input(e)
+		m._fly(1.0 / 60.0)
+		m._chase_camera(1.0 / 60.0)
+	_mouse_button(false, size * 0.5, false, MOUSE_BUTTON_RIGHT)
+
+
+func _camera_steps(frames: int, g: RefCounted) -> Array:
+	# returns [lowest camera height over the ground, biggest jump in one frame]
+	var low := INF
+	var jump := 0.0
+	var last: Vector3 = m.cam.global_position
+	for k in frames:
+		m._fly(1.0 / 60.0)
+		m._chase_camera(1.0 / 60.0)
+		var cp: Vector3 = m.cam.global_position
+		low = minf(low, cp.y - g.height(cp.x, cp.z))
+		jump = maxf(jump, cp.distance_to(last))
+		last = cp
+	return [low, jump]
+
+
+# The two camera modes: it returns behind the bird, or it stays where you put it.
+func _check_camera_modes() -> void:
+	var p: RefCounted = m.pilot
+	var size := get_viewport().get_visible_rect().size
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.settings_path))
+	m.set_place(m.MARSH)
+	m.fly_override = {}
+	_fly_check(m.camera_stays and m.camera_btn.button_pressed and m.menu_controls.has(m.camera_btn), "camera stays by default, switch in the menu")
+	m.start_flying(m.Pilot.BIRD)
+	_level_start(p)
+	var g: RefCounted = m.grounds[m.place]
+	# stays: after a right drag, five seconds of flying and turning keep the angle
+	_right_drag(size, 30)
+	var kept: float = m.look_yaw
+	m.fly_override = {"steer": Vector2(0.4, 0.0)}
+	var yaw0: float = p.yaw
+	var r := _camera_steps(300, g)
+	var side: float = (p.pos - m.cam.global_position).normalized().dot(p.forward())
+	var near: float = p.pos.distance_to(m.cam.global_position)
+	_fly_check(absf(kept) > 1.0 and is_equal_approx(m.look_yaw, kept) and side < 0.6 and absf(angle_difference(yaw0, p.yaw)) > 0.5, "stays where I put it (look %.2f, camera %.2f)" % [m.look_yaw, side])
+	_fly_check(near < m.fly_dist[m.Pilot.BIRD] * 2.0 and r[0] >= 1.5, "still follows the bird (%.1f away, %.2f over the ground)" % [near, r[0]])
+	m.fly_override = {}
+	# a middle click brings it back behind, smoothly
+	_mouse_button(true, size * 0.5, false, MOUSE_BUTTON_MIDDLE)
+	_mouse_button(false, size * 0.5, false, MOUSE_BUTTON_MIDDLE)
+	r = _camera_steps(180, g)
+	var behind: float = (p.pos - m.cam.global_position).normalized().dot(p.forward())
+	_fly_check(is_zero_approx(m.look_yaw) and behind > 0.8 and r[1] < 1.5, "middle click centres smoothly (%.2f, biggest step %.2f)" % [behind, r[1]])
+	# switching the mode while flying works at once
+	_right_drag(size, 30)
+	kept = m.look_yaw
+	m.camera_btn.button_pressed = false
+	_camera_steps(30, g)
+	_fly_check(not m.camera_stays and absf(m.look_yaw) < absf(kept) * 0.8, "mode change while flying")
+	m.camera_btn.button_pressed = true
+	# the choice is saved and loads again; a file from before it existed still loads, as stays
+	m.set_camera_stays(false)
+	var cfg := ConfigFile.new()
+	cfg.load(m.settings_path)
+	m.camera_stays = true
+	m.load_settings()
+	_fly_check(cfg.get_value("settings", "camera_stays", true) == false and not m.camera_stays, "returns mode saved and loaded")
+	var old := ConfigFile.new()
+	old.set_value("settings", "version", 2)
+	old.set_value("settings", "cursor_avoid", false)
+	old.set_value("settings", "steer_sense", 0.3)
+	old.save(m.settings_path)
+	m.load_settings()
+	_fly_check(m.camera_stays and is_equal_approx(m.steer_sense, 0.3), "older settings load, camera stays")
+	m.set_camera_stays(true)
+	m.load_settings()
+	_fly_check(m.camera_stays, "stays mode saved and loaded")
+	# switching starling and hawk keeps the angle; a fresh start begins behind
+	m.look_yaw = 1.2
+	m.look_pitch = 0.3
+	m.start_flying(m.Pilot.HAWK)
+	_fly_check(is_equal_approx(m.look_yaw, 1.2) and is_equal_approx(m.look_pitch, 0.3), "angle kept from starling to hawk")
+	m.start_flying(m.Pilot.BIRD)
+	_fly_check(is_equal_approx(m.look_yaw, 1.2), "angle kept from hawk to starling")
+	m.stop_flying()
+	m.start_flying(m.Pilot.BIRD)
+	_fly_check(m.look_yaw == 0.0 and m.look_pitch == 0.0, "fresh start behind the bird")
+	# the mouse still never steers, in either mode
+	_level_start(p)
+	for k in 60:
+		var e := InputEventMouseMotion.new()
+		e.position = size * Vector2(0.1 + k / 70.0, 0.3)
+		e.relative = Vector2(25, -15)
+		get_viewport().push_input(e)
+		m._fly(1.0 / 60.0)
+	_fly_check(absf(p.turn_vel) < 0.0001 and absf(p.pitch) < 0.001, "mouse never steers")
+	# never into a building: beside the old tower, looking back toward it
+	m.stop_flying()
+	m.set_place(m.CITY)
+	m.start_flying(m.Pilot.BIRD)
+	g = m.grounds[m.place]
+	p.pos = m.City.TOWER + Vector3(12, 22, 0)
+	p.yaw = -PI * 0.5  # flying away from the tower, so behind is the tower
+	p.pitch = 0.0
+	p.turn_vel = 0.0
+	m.fly_dist[m.Pilot.BIRD] = 14.0
+	m.look_yaw = 0.0
+	m.look_pitch = 0.0
+	m.fly_override = {"slower": 1.0}
+	m._chase_camera(1.0)
+	var blocked := 0
+	for k in 60:
+		m._fly(1.0 / 60.0)
+		m._chase_camera(1.0 / 60.0)
+		var cp: Vector3 = m.cam.global_position
+		for j in range(3, 9):
+			var q: Vector3 = p.pos.lerp(cp, j / 8.0)
+			if q.y < g.height(q.x, q.z) - 0.01:
+				blocked += 1
+	_fly_check(blocked == 0, "camera never behind a wall (%d)" % blocked)
+	m.fly_dist[m.Pilot.BIRD] = 6.0
+	m.fly_override = {}
+	m.stop_flying()
+	m.set_place(m.MARSH)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.settings_path))
+	_p("camera mode checks complete")
 
 
 func _check_fly_hawk() -> void:
@@ -1099,6 +1231,7 @@ func _fly_tests() -> void:
 	await _check_wind()
 	await _check_fly_bird()
 	_check_fly_keys()
+	_check_camera_modes()
 	await _check_fly_hawk()
 	await _check_fly_ground()
 	# speed: the full flock with a bird of yours among it
