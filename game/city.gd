@@ -11,6 +11,10 @@ const BARK := Color(0.10, 0.055, 0.035)
 enum { PLAIN, WALL, TILE, MASONRY, LAMP, COPPER }
 var rng := RandomNumberGenerator.new()
 var st := SurfaceTool.new()
+# what a bird you fly cannot pass through: boxes [min x, min z, max x, max z, top, roof inset, height]
+# and rounds [x, z, radius, top]
+var boxes := []
+var rounds := []
 
 
 # Clockwise corners. UV counts bays and floors, UV2 identifies finish and facade.
@@ -38,6 +42,7 @@ func _block(p: Vector3, size: Vector3, col: Color, finish := PLAIN, inset := 0.0
 	var z := Vector3.BACK * size.z * 0.5
 	var tx := Vector3.RIGHT * maxf(x.x - inset, 0.01)
 	var tz := Vector3.BACK * maxf(z.z - inset, 0.01)
+	boxes.append([p.x - x.x, p.z - z.z, p.x + x.x, p.z + z.z, p.y + size.y, inset, size.y])
 	var bays := Vector2(maxf(1, roundf(size.x / 3.2)), maxf(1, roundf(size.y / 3.5)))
 	var ends := Vector2(maxf(1, roundf(size.z / 3.2)), bays.y)
 	for sign_ in [-1.0, 1.0]:
@@ -55,6 +60,7 @@ func _rad(a: float) -> Vector3:
 
 
 func _ring(p: Vector3, q: Vector3, r: float, top: float, col: Color, n := 12, finish := PLAIN) -> void:
+	rounds.append([(p.x + q.x) * 0.5, (p.z + q.z) * 0.5, maxf(r, top) + Vector2(q.x - p.x, q.z - p.z).length() * 0.5, maxf(p.y, q.y)])
 	for i in n:
 		var u := _rad(TAU * i / n)
 		var v := _rad(TAU * (i + 1) / n)

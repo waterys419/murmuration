@@ -18,6 +18,7 @@ var mm: MultiMesh
 var buf := PackedFloat32Array()
 var just_struck := false
 var started := false
+var controlled := false  # the player is flying it: no hunting of its own until they let go
 
 
 func _init() -> void:
@@ -34,6 +35,8 @@ func _init() -> void:
 
 
 func call_now(f: Flock) -> void:
+	if controlled:
+		return
 	if state == AWAY or state == CIRCLE or state == CLIMB:
 		if state == AWAY:
 			pos = f.center + Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized() * 160.0 + Vector3(0, 70, 0)
@@ -50,9 +53,34 @@ func hunting() -> bool:
 	return state != AWAY
 
 
+# The player takes the falcon. If it was away, it arrives from the sky beside the flock.
+func take(f: Flock) -> void:
+	if state == AWAY:
+		var side := Vector3(rng.randf_range(-1, 1), 0, rng.randf_range(-1, 1)).normalized()
+		if side == Vector3.ZERO:
+			side = Vector3.BACK
+		pos = f.center + side * 90.0 + Vector3(0, 30, 0)
+		vel = (f.center - pos).normalized() * 17.0
+	controlled = true
+	state = CIRCLE
+
+
+# The player lets go: it climbs away, then hunts again on its own as before.
+func release() -> void:
+	if not controlled:
+		return
+	controlled = false
+	state = CLIMB
+	swoops = 1
+	timer = rng.randf_range(4.0, 6.0)
+
+
 func step(dt: float, f: Flock) -> void:
 	just_struck = false
 	started = false
+	if controlled:
+		_write(vel)  # main moves it and sets its bank
+		return
 	timer -= dt
 	var c := f.center
 	var want := vel

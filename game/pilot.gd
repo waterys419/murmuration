@@ -1,0 +1,143 @@
+extends RefCounted
+## You, flying: one starling taken from the flock, or the falcon. Easy, forgiving flight:
+## steer toward where you point, never stall, never crash. Land and walls are slid along.
+
+enum { NONE, BIRD, HAWK }
+
+# cruise, fast, slow, dive speed, turn rate, how far it reaches out (body radius)
+const TUNE := {
+	BIRD: {"cruise": 13.0, "fast": 24.0, "slow": 7.0, "dive": 24.0, "turn": 2.1, "radius": 0.9},
+	HAWK: {"cruise": 17.0, "fast": 30.0, "slow": 10.0, "dive": 46.0, "turn": 1.6, "radius": 1.9},
+}
+const MAX_PITCH := 0.85
+const CLIMB_PITCH := 0.55
+const DIVE_PITCH := -0.95
+
+var mode := NONE
+var pos := Vector3.ZERO
+var vel := Vector3.ZERO
+var yaw := 0.0
+var pitch := 0.0
+var speed := 13.0
+var turn_vel := 0.0
+var bank := 0.0
+var flap := 0.0
+var dive_t := 0.0
+var lowest := INF  # how close to the ground it ever came, for the self test
+
+
+func start(kind: int, at: Vector3, v: Vector3) -> void:
+	mode = kind
+	pos = at
+	var flat := Vector2(v.x, v.z)
+	if flat.length() < 0.5:
+		flat = Vector2(0, -1)
+	yaw = atan2(-flat.x, -flat.y)
+	pitch = clampf(atan2(v.y, flat.length()), -0.4, 0.4)
+	speed = clampf(v.length(), TUNE[kind].slow, TUNE[kind].fast)
+	turn_vel = 0.0
+	dive_t = 0.0
+	_update_vel()
+
+
+func forward() -> Vector3:
+	return Vector3(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
+
+
+func _update_vel() -> void:
+	vel = forward() * speed
+
+
+# steer: x turns right, y climbs. faster and slower are 0 to 1. up flaps up; dive is the falcon's stoop.
+func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, dive: bool, ground: RefCounted) -> void:
+	if mode == NONE:
+		return
+	var tune: Dictionary = TUNE[mode]
+	if dive and mode == HAWK:
+		dive_t = maxf(dive_t, 0.9)
+	dive_t = maxf(dive_t - dt, 0.0)
+	var diving := dive_t > 0.0
+	var radius: float = tune.radius
+
+	# how fast: cruise, or faster / slower, or a long stoop
+	var want: float = tune.cruise
+	want = lerpf(want, tune.fast, clampf(faster, 0.0, 1.0))
+	want = lerpf(want, tune.slow, clampf(slower, 0.0, 1.0) * (1.0 - clampf(faster, 0.0, 1.0)))
+	if up:
+		want += 2.0
+	if diving:
+		want = tune.dive
+	speed = lerpf(speed, want, minf(dt * (1.6 if diving else 1.1), 1.0))
+	# a dive keeps its speed for a moment after you pull out
+	speed = maxf(speed, 0.0)
+
+	# turning: the further you point, the harder it turns, with a little lag so it feels like a bird
+	var turn_goal := -clampf(steer.x, -1.0, 1.0) * float(tune.turn)
+	turn_vel = lerpf(turn_vel, turn_goal, minf(dt * 3.5, 1.0))
+	var pitch_goal := clampf(steer.y, -1.0, 1.0) * MAX_PITCH
+	if up:
+		pitch_goal = maxf(pitch_goal + CLIMB_PITCH * 0.6, CLIMB_PITCH)
+	if diving:
+		pitch_goal = DIVE_PITCH
+
+	# look a little ahead and lift over what is coming, so you skim slopes and roofs
+	var ahead := pos + Vector3(-sin(yaw), 0, -cos(yaw)) * maxf(speed * 0.9, 6.0)
+	var rise: float = ground.height(ahead.x, ahead.z) + radius + 2.0 - pos.y
+	if rise > 0.0:
+		pitch_goal = maxf(pitch_goal, atan2(rise, maxf(speed * 0.9, 6.0)) * (0.6 if diving else 1.0))
+	# keep within the world: a gentle turn back toward the middle, and down from the clouds
+	var r := Vector2(pos.x, pos.z).length()
+	var soft: float = ground.limit * 0.86
+	if r > soft:
+		var home := atan2(pos.x, pos.z)  # the yaw that faces the middle
+		var k := smoothstep(soft, ground.limit, r)
+		turn_vel = lerpf(turn_vel, clampf(angle_difference(yaw, home) * 2.0, -1.8, 1.8), minf(dt * 4.0 * k, 1.0))
+	if pos.y > ground.ceiling - 40.0:
+		pitch_goal = minf(pitch_goal, -(pos.y - (ground.ceiling - 40.0)) / 60.0)
+	pitch = lerpf(pitch, clampf(pitch_goal, -MAX_PITCH - 0.2, MAX_PITCH), minf(dt * (3.0 if diving else 2.2), 1.0))
+	yaw = wrapf(yaw + turn_vel * dt, -PI, PI)
+	bank = lerpf(bank, clampf(-turn_vel * speed * 0.045, -1.1, 1.1), minf(dt * 5.0, 1.0))
+	flap = lerpf(flap, 1.0 if (up or faster > 0.3 or pitch > 0.25) and not diving else 0.0, minf(dt * 4.0, 1.0))
+	_update_vel()
+	move(dt, ground)
+
+
+# Move by vel, then slide over or along whatever is solid. Never below ground, never through a wall.
+func move(dt: float, ground: RefCounted) -> void:
+	var radius: float = TUNE[mode].radius
+	var old := pos
+	var p := pos + vel * dt
+	var r := Vector2(p.x, p.z).length()
+	if r > ground.limit:
+		p.x *= ground.limit / r
+		p.z *= ground.limit / r
+	p.y = minf(p.y, ground.ceiling)
+	var floor_y: float = ground.height(p.x, p.z) + radius
+	if p.y < floor_y:
+		var step_up := floor_y - old.y
+		if step_up <= maxf(3.0, Vector2(p.x - old.x, p.z - old.z).length() * 2.5):
+			# a slope or a low edge: ride up it
+			p.y = floor_y
+		else:
+			# a wall: keep the part of the move that runs along it
+			var along_x := Vector3(p.x, p.y, old.z)
+			var along_z := Vector3(old.x, p.y, p.z)
+			if ground.height(along_x.x, along_x.z) + radius <= p.y:
+				p = along_x
+				vel.z = 0.0
+			elif ground.height(along_z.x, along_z.z) + radius <= p.y:
+				p = along_z
+				vel.x = 0.0
+			else:
+				p = Vector3(old.x, maxf(p.y, old.y), old.z)
+				vel.x = 0.0
+				vel.z = 0.0
+			p.y = maxf(p.y, ground.height(p.x, p.z) + radius)
+			# turn the heading to run along the wall, so steering picks up from there
+			var flat := Vector2(vel.x, vel.z)
+			if flat.length() > 0.5:
+				yaw = atan2(-flat.x, -flat.y)
+		if vel.y < 0.0 and p.y >= floor_y - 0.01:
+			pitch = maxf(pitch, 0.0)
+	pos = p
+	lowest = minf(lowest, pos.y - (ground.height(pos.x, pos.z) + radius))

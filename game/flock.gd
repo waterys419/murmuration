@@ -68,6 +68,10 @@ var wind_on := false
 var wind_dir := Vector3.ZERO
 var gust := 0.0
 var waves: Array = []  # each: Vector4(x, y, z, start)
+# one bird you fly yourself: it is not moved here, but the others still see it, and those near it keep it company
+var ctrl := -1
+var ctrl_pos := Vector3.ZERO
+var ctrl_vel := Vector3.ZERO
 
 # roosting
 var roosting := false
@@ -162,6 +166,55 @@ func scatter() -> void:
 		vy[i] = rng.randf_range(-3.0, 6.0)
 
 
+# Hand one flying bird to the player. Returns its index, or -1 if there is none to give.
+func take(near: Vector3) -> int:
+	release()
+	var best := -1
+	var best_d := INF
+	var pool := mini(n, 400)  # always inside the smallest flock, so it never disappears
+	for i in pool:
+		if landed[i] == 1:
+			continue
+		var d := Vector3(px[i], py[i], pz[i]).distance_squared_to(near)
+		if d < best_d:
+			best_d = d
+			best = i
+	if best < 0 and pool > 0:
+		# everyone is asleep: one wakes up and lifts off the roost
+		best = 0
+		landed[0] = 0
+		px[0] = roost_c.x; py[0] = roost_c.y + 4.0; pz[0] = roost_c.z
+		vx[0] = 0.0; vy[0] = 4.0; vz[0] = -9.0
+		_recount_landed()
+	ctrl = best
+	if best >= 0:
+		ctrl_pos = Vector3(px[best], py[best], pz[best])
+		ctrl_vel = Vector3(vx[best], vy[best], vz[best])
+		var b := best * 16
+		buf[b + 12] = 0.0; buf[b + 13] = 0.0; buf[b + 14] = 0.0
+		RenderingServer.multimesh_set_buffer(mm.get_rid(), buf)
+	return best
+
+
+# Give the bird back: it carries on from where you left it, as one of the flock again.
+func release() -> void:
+	if ctrl < 0:
+		return
+	var i := ctrl
+	ctrl = -1
+	px[i] = ctrl_pos.x; py[i] = maxf(ctrl_pos.y, roost_c.y + 2.0); pz[i] = ctrl_pos.z
+	var v := ctrl_vel
+	if v.length() < 4.0:
+		v = Vector3(0, 0, -10)
+	vx[i] = v.x; vy[i] = v.y; vz[i] = v.z
+	landed[i] = 0
+	var b := i * 16
+	buf[b + 3] = px[i]; buf[b + 7] = py[i]; buf[b + 11] = pz[i]
+	buf[b + 12] = v.x; buf[b + 13] = v.y; buf[b + 14] = v.z
+	_recount_landed()
+	RenderingServer.multimesh_set_buffer(mm.get_rid(), buf)
+
+
 func set_roost(site: Vector3) -> void:
 	var rise := site.y - roost_c.y
 	roost_c = site
@@ -203,7 +256,7 @@ func lift_off() -> void:
 
 func land_everyone() -> void:
 	for i in n:
-		if landed[i] == 0:
+		if landed[i] == 0 and i != ctrl:
 			landed[i] = 1
 			py[i] = roost_c.y + 2.0
 			px[i] = roost_c.x
@@ -213,7 +266,7 @@ func land_everyone() -> void:
 			vz[i] = 0.0
 			var b := i * 16
 			buf[b + 12] = 0.0; buf[b + 13] = 0.0; buf[b + 14] = 0.0
-	landed_count = n
+	_recount_landed()
 	RenderingServer.multimesh_set_buffer(mm.get_rid(), buf)
 
 
@@ -230,6 +283,11 @@ func step(dt: float) -> void:
 	dt = minf(dt, 1.0 / 20.0)
 	t += dt
 	_update_target(dt)
+	var ci := ctrl if ctrl < n else -1
+	if ci >= 0:
+		px[ci] = ctrl_pos.x; py[ci] = ctrl_pos.y; pz[ci] = ctrl_pos.z
+		vx[ci] = ctrl_vel.x; vy[ci] = ctrl_vel.y; vz[ci] = ctrl_vel.z
+		landed[ci] = 0
 	var lpx := px; px = PackedFloat32Array()
 	var lpy := py; py = PackedFloat32Array()
 	var lpz := pz; pz = PackedFloat32Array()
@@ -326,10 +384,25 @@ func step(dt: float) -> void:
 	var acts := 0.0
 	var live := 0
 	var lc := landed_count
+	var cpx := ctrl_pos.x
+	var cpy := ctrl_pos.y
+	var cpz := ctrl_pos.z
+	var cvx := ctrl_vel.x
+	var cvy := ctrl_vel.y
+	var cvz := ctrl_vel.z
+	var csp := ctrl_vel.length()
+	var has_c := ci >= 0
 
 	i = 0
 	while i < nn:
 		if lland[i] == 1:
+			i += 1
+			continue
+		if i == ci:
+			# drawn on its own; here it only lends its heading to the neighbours
+			var bc := i * 16
+			lbuf[bc + 3] = cpx; lbuf[bc + 7] = cpy; lbuf[bc + 11] = cpz
+			lbuf[bc + 12] = 0.0; lbuf[bc + 13] = 0.0; lbuf[bc + 14] = 0.0
 			i += 1
 			continue
 		var x := lpx[i]
@@ -382,6 +455,25 @@ func step(dt: float) -> void:
 			ay += (mpy - y) * cs
 			az += (mpz - z) * cs
 
+		# keep the player company: those close by fall in beside it and stop heading for the flock's own goal
+		var near_c := 0.0
+		if has_c:
+			var kx_ := cpx - x
+			var ky_ := cpy - y
+			var kz_ := cpz - z
+			var k2 := kx_ * kx_ + ky_ * ky_ + kz_ * kz_
+			if k2 < 900.0:
+				var kd_ := sqrt(k2) + 0.01
+				near_c = 1.0 - kd_ * 0.0333
+				var al := 3.2 * near_c
+				ax += (cvx - ux) * al
+				ay += (cvy - uy) * al * 0.75
+				az += (cvz - uz) * al
+				var pull := ((kd_ - 8.0) * 0.6 * near_c if kd_ > 8.0 else (kd_ - 8.0) * 3.0) / kd_
+				ax += kx_ * pull
+				ay += ky_ * pull * 0.6
+				az += kz_ * pull
+
 		var dd := ldive[i]
 		var hx0 := x - rcx
 		var hz0 := z - rcz
@@ -421,13 +513,14 @@ func step(dt: float) -> void:
 			var gd := sqrt(gh * gh + gy * gy)
 			var over := gd * inv_r0 - 1.0
 			if over > 0.0:
-				var gs := minf(over * over * 9.0 + over * 4.0, amax) / gd
+				var gs := minf(over * over * 9.0 + over * 4.0, amax) / gd * (1.0 - near_c * 0.9)
 				ax += gx * gs
 				ay += gy * gs * 0.6
 				az += gz * gs
-			ay += gy * 0.08
-			ax += -gz / gh * sw
-			az += gx / gh * sw
+			var keep := 1.0 - near_c
+			ay += gy * 0.08 * keep
+			ax += -gz / gh * sw * keep
+			az += gx / gh * sw * keep
 
 		# soft floor and ceiling
 		if roost and (dd < rp or (y < ground + 12.0 and dd < rp * 2.5 and hx0 * hx0 + hz0 * hz0 < rr * rr * 1.4)):
@@ -508,6 +601,8 @@ func step(dt: float) -> void:
 		var want := base * lspd[i]
 		if e2 < fr2:
 			want *= 1.35
+		if near_c > 0.0:
+			want = lerpf(want, csp * 0.98, near_c)
 		var ns := s + (want - s) * minf(dt * 2.0, 1.0)
 		ux *= ns / s; uy *= ns / s; uz *= ns / s
 		# lean into turns
@@ -605,4 +700,6 @@ func _write_all() -> void:
 		var b := i * 16
 		buf[b + 3] = px[i]; buf[b + 7] = py[i]; buf[b + 11] = pz[i]
 		buf[b + 12] = vx[i]; buf[b + 13] = vy[i]; buf[b + 14] = vz[i]; buf[b + 15] = 0.0
+		if i == ctrl:
+			buf[b + 12] = 0.0; buf[b + 13] = 0.0; buf[b + 14] = 0.0
 	RenderingServer.multimesh_set_buffer(mm.get_rid(), buf)

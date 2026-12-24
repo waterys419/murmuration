@@ -24,7 +24,12 @@ var shore_mesh: ArrayMesh
 var mountain_mesh: ArrayMesh
 var pine_near: Array[MultiMesh] = []
 var pine_far: MultiMesh
-var trees := []  # [foot, height] of every pine, kept for the self test
+var trees := []  # [foot, height] of every pine, kept for the self test and for flying
+# what a bird you fly cannot pass through, besides the trees
+var shore_grid := []
+var island_grid := []
+var range_grids := []
+var solids := []  # [x, z, radius, top]
 
 
 static func shore_radius(th: float) -> float:
@@ -69,6 +74,7 @@ func _shore() -> ArrayMesh:
 				col = Color(0.1, 0.09, 0.075)
 			row.append([p, col])
 		grid.append(row)
+	shore_grid = grid
 	for ri in rings.size() - 1:
 		for si in seg:
 			var q := [grid[ri][si], grid[ri + 1][si], grid[ri][si + 1], grid[ri][si + 1], grid[ri + 1][si], grid[ri + 1][si + 1]]
@@ -79,6 +85,14 @@ func _shore() -> ArrayMesh:
 	# the island: a low hump of moss and stone
 	var irings := [[ISLAND_R + 1.5, -1.8], [ISLAND_R, 0.7], [ISLAND_R * 0.86, 2.5], [ISLAND_R * 0.5, 3.8], [0.0, 4.5]]
 	var iseg := 48
+	for k in range(irings.size() - 1, -1, -1):
+		var ring := []
+		for si in iseg + 1:
+			var th: float = TAU * si / iseg
+			var wob := 1.0 + 0.13 * sin(th * 3.0 + 1.0) + 0.07 * sin(th * 7.0 + 2.0) + 0.04 * sin(th * 13.0)
+			var rr: float = irings[k][0] * wob
+			ring.append(ISLAND + Vector3(cos(th) * rr, irings[k][1], sin(th) * rr))
+		island_grid.append(ring)
 	for k in irings.size() - 1:
 		for si in iseg:
 			var pts := []
@@ -122,6 +136,7 @@ func _rock(st: SurfaceTool, at: Vector3, size: float) -> void:
 	var squash := Vector3(rng.randf_range(0.9, 1.4), rng.randf_range(0.55, 0.8), rng.randf_range(0.9, 1.3)) * size
 	var turn := Basis(Vector3.UP, rng.randf() * TAU)
 	var seed := rng.randf() * 100.0
+	solids.append([at.x, at.z, size * 0.86, at.y + size * 0.6])
 	var shade := Color(0.16, 0.15, 0.14) * rng.randf_range(0.75, 1.15)
 	for i in idx:
 		var v := verts[i]
@@ -135,6 +150,8 @@ func _tube(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float, col: C
 	var axis := (b - a).normalized()
 	var side := axis.cross(Vector3.UP if absf(axis.y) < 0.9 else Vector3.RIGHT).normalized()
 	var up := side.cross(axis)
+	var r := maxf(ra, rb)
+	solids.append([(a.x + b.x) * 0.5, (a.z + b.z) * 0.5, r + Vector2(b.x - a.x, b.z - a.z).length() * 0.5, maxf(a.y, b.y) + r])
 	for i in n:
 		var t0 := TAU * i / n
 		var t1 := TAU * (i + 1) / n
@@ -176,6 +193,7 @@ func _cabin(st: SurfaceTool) -> void:
 	var d := 3.2
 	var h := 3.0
 	var logs := Color(0.16, 0.1, 0.065)
+	solids.append([c.x, c.z, Vector2(w + 0.5, d + 0.5).length(), c.y + h + 2.2])
 	var corners := [Vector3(-w, 0, -d), Vector3(w, 0, -d), Vector3(w, 0, d), Vector3(-w, 0, d)]
 	for i in 4:
 		var p0: Vector3 = corners[i]
@@ -249,6 +267,7 @@ func _mountains() -> ArrayMesh:
 		var depth := r0 * 0.24
 		var cross := [-1.0, -0.72, -0.5, -0.33, -0.2, -0.09, 0.0, 0.18, 0.45, 1.0]
 		var grid := []
+		range_grids.append(grid)
 		for c in cross:
 			var row := []
 			for si in seg + 1:
@@ -292,6 +311,7 @@ func _treeline(st: SurfaceTool, crest: Array, col: Color) -> void:
 		var tangent: Vector3 = ((crest[mini(i + 1, n)] as Vector3) - (crest[i] as Vector3)).normalized()
 		var h := rng.randf_range(6.0, 16.0)
 		var w := h * rng.randf_range(0.3, 0.4)
+		solids.append([p.x, p.z, w, p.y + h, h])
 		for v in [p - tangent * w - Vector3.UP * 3.0, p + Vector3.UP * h, p + tangent * w - Vector3.UP * 3.0]:
 			st.set_uv(Vector2(0, p.y + h))
 			st.set_color(col)

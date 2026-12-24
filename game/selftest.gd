@@ -451,6 +451,11 @@ func _check_controller() -> void:
 func _run() -> void:
 	_check_delayed_presence()
 	await _wait(1.0)
+	if "--flytest" in OS.get_cmdline_user_args():
+		await _fly_tests()
+		_p("fly tests done; failures=%d" % failures)
+		get_tree().quit(1 if failures > 0 else 0)
+		return
 	await _check_controller()
 	await _check_lake()
 	_stats("start")
@@ -534,8 +539,457 @@ func _run() -> void:
 	if m.flock.landed_count > 0:
 		_p("FAIL birds still in reeds"); failures += 1
 	await _clip_test()
+	await _fly_tests()
 	_p("frames rendered loop ok; failures=%d" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+# ---------------------------------------------------------------- wind, settings and flying
+
+func _fly_check(ok: bool, label: String) -> void:
+	if not ok:
+		_p("FAIL fly " + label)
+		failures += 1
+
+
+func _mouse_button(down: bool, at: Vector2, double := false, index := MOUSE_BUTTON_LEFT) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = index
+	e.pressed = down
+	e.double_click = double
+	e.position = at
+	e.global_position = at
+	get_viewport().push_input(e)
+
+
+func _key(code: Key) -> void:
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = code
+		e.physical_keycode = code
+		e.pressed = down
+		get_viewport().push_input(e)
+
+
+func _frames(k: int) -> void:
+	for i in k:
+		await get_tree().process_frame
+
+
+func _check_settings() -> void:
+	var path: String = m.settings_path
+	_fly_check(path != m.SETTINGS, "self test keeps its own settings file")
+	_fly_check(not m.cursor_scares and not m.cursor_btn.button_pressed, "cursor off by default")
+	# a file from before there was a version: whatever it says, the cursor starts off
+	var old := ConfigFile.new()
+	old.set_value("settings", "cursor_avoid", true)
+	old.set_value("clips", "enabled", false)
+	old.save(path)
+	m.cursor_scares = false
+	m.load_settings()
+	_fly_check(not m.cursor_scares, "old settings without a version")
+	old.set_value("settings", "version", 1)
+	old.save(path)
+	m.load_settings()
+	_fly_check(not m.cursor_scares, "old settings version one")
+	var clip_only := ConfigFile.new()
+	clip_only.set_value("clips", "enabled", true)
+	clip_only.save(path)
+	m.load_settings()
+	_fly_check(not m.cursor_scares, "a clip only settings file")
+	# turning it on in the menu is kept, and the other lines in the file stay
+	m.cursor_btn.button_pressed = true
+	var back := ConfigFile.new()
+	back.load(path)
+	_fly_check(m.cursor_scares and back.get_value("settings", "cursor_avoid") == true and back.get_value("settings", "version") == m.SETTINGS_VERSION and back.get_value("clips", "enabled") == true, "menu choice saved")
+	m.cursor_scares = false
+	m.load_settings()
+	_fly_check(m.cursor_scares, "saved choice comes back")
+	m.cursor_btn.button_pressed = false
+	m.load_settings()
+	_fly_check(not m.cursor_scares, "turned off again")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	_p("settings checks complete")
+
+
+func _check_wind() -> void:
+	var f: Flock = m.flock
+	var size := get_viewport().get_visible_rect().size
+	m.lhold = false
+	m.puff = 0.0
+	await _wait(0.6)
+	# moving the mouse over them does nothing
+	for k in 40:
+		var e := InputEventMouseMotion.new()
+		var at := size * Vector2(0.2 + k * 0.015, 0.5 + sin(k * 0.3) * 0.2)
+		e.position = at
+		e.global_position = at
+		e.relative = Vector2(8, 3)
+		get_viewport().push_input(e)
+		await get_tree().process_frame
+		if f.cursor_on or f.wind_on:
+			break
+	_fly_check(not f.cursor_on and not f.wind_on and m.mouse_idle < 1.0, "hovering does nothing")
+	# with the menu option on, the old avoid-the-cursor comes back
+	m.cursor_scares = true
+	var e2 := InputEventMouseMotion.new()
+	e2.position = size * 0.5
+	e2.relative = Vector2(3, 0)
+	get_viewport().push_input(e2)
+	await _frames(2)
+	_fly_check(f.cursor_on and not f.wind_on, "cursor option")
+	m.cursor_scares = false
+	await _frames(2)
+	_fly_check(not f.cursor_on, "cursor option off")
+	# a quick click is one short puff
+	var toggles: int = m.full_toggles
+	m.flock.gust = 0.0
+	_mouse_button(true, size * 0.5)
+	await _frames(1)
+	_mouse_button(false, size * 0.5)
+	await _frames(1)
+	_fly_check(f.wind_on and f.gust >= 25.0, "click puffs")
+	await _wait(0.6)
+	_fly_check(not f.wind_on, "puff stops")
+	# quick clicks never switch full screen
+	_mouse_button(true, size * 0.5)
+	_mouse_button(false, size * 0.5)
+	_mouse_button(true, size * 0.5, true)
+	_mouse_button(false, size * 0.5)
+	await _frames(2)
+	_fly_check(m.full_toggles == toggles, "double click is not full screen")
+	_key(KEY_F)
+	_fly_check(m.full_toggles == toggles + 1, "F for full screen")
+	_key(KEY_F)
+	await _wait(0.6)
+	# holding blows for as long as it is held
+	_mouse_button(true, size * 0.5)
+	var held := true
+	var t_end := Time.get_ticks_msec() + 1200
+	while Time.get_ticks_msec() < t_end:
+		await get_tree().process_frame
+		held = held and f.wind_on
+	_fly_check(held and f.gust > 40.0, "hold blows")
+	_mouse_button(false, size * 0.5)
+	await _wait(0.6)
+	_fly_check(not f.wind_on and not m.lhold, "letting go stops")
+	_p("wind checks complete")
+
+
+func _fly_steps(k: int, dt := 1.0 / 60.0) -> float:
+	# fly by hand, k frames, and return how close the camera came to going under
+	var f: Flock = m.flock
+	var g: RefCounted = m.grounds[m.place]
+	var cam_low := INF
+	for i in k:
+		m._fly(dt)
+		if m.pilot.mode == m.Pilot.HAWK:
+			m.falcon.step(dt, f)
+			f.falcon_pos = m.falcon.pos
+			f.falcon_vel = m.falcon.vel
+		if i % 2 == 0:
+			f.step(dt * 2.0)
+		m._chase_camera(dt)
+		var cp: Vector3 = m.cam.global_position
+		cam_low = minf(cam_low, cp.y - g.height(cp.x, cp.z))
+	return cam_low
+
+
+func _check_fly_bird() -> void:
+	var f: Flock = m.flock
+	m.set_place(m.MARSH)
+	var n0 := f.n
+	m.lhold = true
+	_key(KEY_1)
+	var p: RefCounted = m.pilot
+	_fly_check(p.mode == m.Pilot.BIRD and f.ctrl >= 0 and f.ctrl < f.n and m.pilot_inst.visible, "key one takes a bird")
+	var took: int = f.ctrl
+	await _frames(2)
+	_fly_check(not f.wind_on, "no wind while flying")
+	m.lhold = false
+	_fly_check(m.hint.text == m.FLY_HINTS[m.Pilot.BIRD][0] and not m.hint.text.is_empty(), "controls line")
+	f.step(1.0 / 30.0)
+	var b := took * 16
+	_fly_check(is_zero_approx(f.buf[b + 12]) and is_zero_approx(f.buf[b + 13]) and is_zero_approx(f.buf[b + 14]), "its flock copy is hidden")
+	m.fly_override = {"steer": Vector2(0.1, 0.0)}
+	var start: Vector3 = p.pos
+	var cam_low := _fly_steps(240)
+	_fly_check(p.pos.distance_to(start) > 30.0 and p.lowest >= -0.001 and cam_low >= 1.5, "flies (moved %.0f, low %.2f, camera %.2f)" % [p.pos.distance_to(start), p.lowest, cam_low])
+	# the camera sits softly behind
+	var to_bird: Vector3 = p.pos - m.cam.global_position
+	_fly_check(to_bird.length() < m.fly_dist[m.Pilot.BIRD] * 2.0 and to_bird.normalized().dot(p.forward()) > 0.5, "camera behind")
+	# the neighbours fly along with it
+	var near := 0
+	var along := 0.0
+	for i in f.n:
+		if i == f.ctrl or f.landed[i] == 1:
+			continue
+		var q := Vector3(f.px[i], f.py[i], f.pz[i])
+		if q.distance_to(p.pos) < 18.0:
+			near += 1
+			along += Vector3(f.vx[i], f.vy[i], f.vz[i]).normalized().dot(p.vel.normalized())
+	_fly_check(near >= 3 and along / maxf(near, 1) > 0.6, "neighbours fly along (%d, %.2f)" % [near, along / maxf(near, 1)])
+	# wheel moves the camera in and out
+	var d0: float = m.fly_dist[m.Pilot.BIRD]
+	_mouse_button(true, Vector2.ZERO, false, MOUSE_BUTTON_WHEEL_UP)
+	_fly_check(m.fly_dist[m.Pilot.BIRD] < d0, "wheel distance")
+	m.fly_dist[m.Pilot.BIRD] = d0
+	# W, S and Space
+	m.fly_override = {"faster": 1.0}
+	_fly_steps(120)
+	var fast: float = p.speed
+	m.fly_override = {"slower": 1.0}
+	_fly_steps(150)
+	var slow: float = p.speed
+	var y0: float = p.pos.y
+	m.fly_override = {"up": true}
+	_fly_steps(90)
+	_fly_check(fast > 20.0 and slow < 9.0 and p.pos.y > y0 + 3.0, "faster %.1f slower %.1f flap up %.1f" % [fast, slow, p.pos.y - y0])
+	m.fly_override = {}
+	# give it back with key zero
+	var at: Vector3 = p.pos
+	_key(KEY_0)
+	_fly_check(p.mode == m.Pilot.NONE and f.ctrl == -1 and not m.pilot_inst.visible, "key zero gives it back")
+	_fly_check(Vector3(f.px[took], f.py[took], f.pz[took]).is_equal_approx(at) and f.landed[took] == 0 and f.n == n0, "it rejoins where it was")
+	f.step(1.0 / 30.0)
+	_fly_check(Vector3(f.buf[b + 12], f.buf[b + 13], f.buf[b + 14]).length() > 1.0, "drawn in the flock again")
+	# Esc and the menu button also work
+	m.start_flying(m.Pilot.BIRD)
+	_key(KEY_ESCAPE)
+	_fly_check(p.mode == m.Pilot.NONE and not m.menu.visible, "Esc goes back to watching")
+	var fly_button: Button = null
+	for c in m.menu.find_children("*", "Button", true, false):
+		if c.text == "fly as a bird":
+			fly_button = c
+	_fly_check(fly_button != null, "menu button")
+	if fly_button:
+		m.toggle_menu()
+		fly_button.pressed.emit()
+		_fly_check(p.mode == m.Pilot.BIRD and not m.menu.visible, "menu button flies")
+	# F9 still saves while flying, and the controller's clip button too
+	var saving: bool = m.clips.enabled
+	m.clips.enabled = false
+	m.msg.text = ""
+	_key(KEY_F9)
+	_fly_check(m.msg.text != "" and p.mode == m.Pilot.BIRD, "F9 while flying")
+	m.msg.text = ""
+	_tap(JOY_BUTTON_Y)
+	_fly_check(m.msg.text != "" and p.mode == m.Pilot.BIRD, "Y while flying")
+	m.clips.enabled = saving
+	# the controller: stick steers, triggers, B back
+	_axis(JOY_AXIS_LEFT_X, 0.9)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+	var yaw0: float = p.yaw
+	_fly_steps(30)
+	_fly_check(p.yaw < yaw0 - 0.2 and p.speed > 14.0 and m.hint.text == m.FLY_HINTS[m.Pilot.BIRD][1], "stick steers, RT faster")
+	_axis(JOY_AXIS_LEFT_X, 0.0)
+	_axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+	_tap(JOY_BUTTON_B)
+	_fly_check(p.mode == m.Pilot.NONE and f.ctrl == -1, "B goes back")
+	var motion := InputEventMouseMotion.new()
+	motion.relative = Vector2.ONE
+	get_viewport().push_input(motion)
+	_p("bird checks complete")
+
+
+func _check_fly_hawk() -> void:
+	var f: Flock = m.flock
+	var fa: Falcon = m.falcon
+	var p: RefCounted = m.pilot
+	m.set_place(m.MARSH)
+	fa.auto = true
+	fa.state = Falcon.AWAY
+	fa.timer = 0.0
+	var n0 := f.n
+	var landed0 := f.landed_count
+	_key(KEY_2)
+	_fly_check(p.mode == m.Pilot.HAWK and fa.controlled and not m.pilot_inst.visible, "key two takes the hawk")
+	# fly at the flock and dive through it
+	var waves_seen := 0
+	var struck := false
+	var dodge_max := 0.0
+	var reached := INF
+	for k in 420:
+		var to: Vector3 = f.center - p.pos
+		var turn := angle_difference(p.yaw, atan2(-to.x, -to.z))
+		m.fly_override = {"steer": Vector2(clampf(-turn * 2.0, -1, 1), clampf(to.y / maxf(Vector2(to.x, to.z).length(), 1.0) * 2.0, -1, 1)),
+			"dive": k > 200 and to.length() < 70.0, "faster": 1.0}
+		var w0 := f.waves.size()
+		var last_t: float = f.waves.back().w if w0 > 0 else -1.0
+		m._fly(1.0 / 60.0)
+		fa.step(1.0 / 60.0, f)
+		struck = struck or fa.just_struck
+		f.falcon_pos = fa.pos
+		f.falcon_vel = fa.vel
+		m.wave_cool -= 1.0 / 60.0
+		if (p.dive_t > 0.0 or p.speed > 24.0) and m.wave_cool <= 0.0 and fa.pos.distance_to(f.center) < 50.0:
+			f.add_wave(fa.pos)
+			m.wave_cool = 0.6
+		if f.waves.size() > w0 or (w0 > 0 and f.waves.back().w != last_t):
+			waves_seen += 1
+		if k % 2 == 0:
+			f.step(1.0 / 30.0)
+			dodge_max = maxf(dodge_max, f.activity)
+		reached = minf(reached, p.pos.distance_to(f.center))
+	_fly_check(fa.state != Falcon.STOOP and fa.state != Falcon.PASS and not struck and fa.controlled, "no hunting of its own")
+	_fly_check(reached < 40.0 and waves_seen > 0 and dodge_max > 0.25, "the flock reacts (came within %.0f, waves %d, stir %.2f)" % [reached, waves_seen, dodge_max])
+	var finite := true
+	for i in f.n:
+		finite = finite and is_finite(f.px[i] + f.py[i] + f.pz[i])
+	_fly_check(f.n == n0 and f.landed_count == landed0 and finite and p.lowest >= -0.001, "no bird hurt")
+	m.fly_override = {}
+	# give it back: it climbs away, then hunts on its own again
+	_tap(JOY_BUTTON_B)
+	_fly_check(p.mode == m.Pilot.NONE and not fa.controlled and fa.state == Falcon.CLIMB, "hawk given back")
+	for k in 600:
+		fa.step(1.0 / 30.0, f)
+	_fly_check(fa.state == Falcon.AWAY and fa.auto, "goes away, hunting on")
+	fa.timer = 0.0
+	fa.step(1.0 / 30.0, f)
+	_fly_check(fa.hunting(), "hunts again by itself")
+	fa.state = Falcon.AWAY
+	fa.timer = 20.0
+	_p("hawk checks complete")
+
+
+# Every place: the land and things on it are where the meshes are, and you cannot fly through them.
+func _check_fly_ground() -> void:
+	var places := {m.MARSH: [], m.CITY: [], m.LAKE: []}
+	# courses: [start, yaw facing, steer, dive]
+	places[m.MARSH] = [[Vector3(0, 30, 0), 0.0, Vector2(0, -1), false],
+		[Vector3(200, 6, 0), -PI * 0.5, Vector2(0, -0.2), false],
+		[Vector3(-180, 30, 150), PI * 0.75, Vector2(0.1, -0.6), true],
+		[Vector3(0, 40, 300), PI, Vector2(0, 0), false]]
+	places[m.CITY] = [[Vector3(0, 30, 0), 0.0, Vector2(0, -1), false],
+		[Vector3(-20, 9, -150), PI * 0.5, Vector2(0, -0.3), false],
+		[Vector3(-60, 30, -170), PI * 0.8, Vector2(0, -0.1), false],
+		[Vector3(30, 18, 60), -PI * 0.5, Vector2(0.05, -0.5), true],
+		[Vector3(0, 7, 120), 0.0, Vector2(0, -0.2), false]]
+	places[m.LAKE] = [[Vector3(0, 30, 0), 0.0, Vector2(0, -1), false],
+		[Vector3(30, 9, -60), -PI * 0.5, Vector2(0, -0.2), false],
+		[Vector3(200, 12, 0), -PI * 0.5, Vector2(0, -0.1), false],
+		[Vector3(0, 30, 420), PI, Vector2(0, -0.2), true],
+		[Vector3(-120, 20, 60), 2.1, Vector2(0, -0.1), false]]
+	for where in places:
+		m.set_place(where)
+		var g: RefCounted = m.grounds[where]
+		var worst := INF
+		var cam_low := INF
+		for kind in [m.Pilot.BIRD, m.Pilot.HAWK]:
+			m.start_flying(kind)
+			var p: RefCounted = m.pilot
+			for c in places[where]:
+				p.pos = c[0]
+				p.pos.y = maxf(p.pos.y, g.height(p.pos.x, p.pos.z) + 2.0)
+				p.yaw = c[1]
+				p.pitch = 0.0
+				p.lowest = INF
+				m.fly_override = {"steer": c[2], "dive": c[3], "faster": 1.0 if c[3] else 0.0}
+				m._chase_camera(1.0)
+				cam_low = minf(cam_low, _fly_steps(360))
+				worst = minf(worst, p.lowest)
+			# straight out to the edge: turned back gently, never past it
+			p.pos = Vector3(0, 40, 0)
+			p.yaw = 0.3
+			p.pitch = 0.0
+			m.fly_override = {"faster": 1.0}
+			var far := 0.0
+			for k in 5400:
+				m._fly(1.0 / 30.0)
+				far = maxf(far, Vector2(p.pos.x, p.pos.z).length())
+			_fly_check(far <= g.limit + 0.01 and Vector2(p.pos.x, p.pos.z).length() < g.limit and p.pos.y <= g.ceiling, "%s edge %.0f of %.0f" % [where, far, g.limit])
+			m.fly_override = {}
+			m.stop_flying()
+		_fly_check(worst >= -0.001 and cam_low >= 1.5, "%s never through the ground (closest %.3f, camera %.2f)" % [where, worst, cam_low])
+	m.set_place(m.MARSH)
+	_check_ground_matches()
+	_p("ground checks complete")
+
+
+func _below(g: RefCounted, v: Vector3, tol: float) -> bool:
+	return g.height(v.x, v.z) < v.y - tol
+
+
+# The height map must cover the real meshes: test their triangles, trees and houses.
+func _check_ground_matches() -> void:
+	var meshes := {m.CITY: [m.rooftops.mesh], m.LAKE: [], m.MARSH: []}
+	for c in m.lake.get_children():
+		if c is MeshInstance3D and c.mesh is ArrayMesh:
+			meshes[m.LAKE].append(c.mesh)
+	for c in m.marsh.get_children():
+		if c is MeshInstance3D and c.mesh is ArrayMesh and c.position.y > 0.3:
+			meshes[m.MARSH].append(c.mesh)
+	for where in meshes:
+		var g: RefCounted = m.grounds[where]
+		var lift := 0.35 if where == m.MARSH else 0.0
+		var checked := 0
+		var bad := 0
+		var worst := 0.0
+		for mesh: ArrayMesh in meshes[where]:
+			var arr := mesh.surface_get_arrays(0)
+			var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX] if arr[Mesh.ARRAY_INDEX] != null else PackedInt32Array()
+			var tris := (idx.size() if idx.size() > 0 else v.size()) / 3
+			var step := maxi(1, tris / 20000)
+			for t in range(0, tris, step):
+				var a: Vector3
+				var b: Vector3
+				var c: Vector3
+				if idx.size() > 0:
+					a = v[idx[t * 3]]; b = v[idx[t * 3 + 1]]; c = v[idx[t * 3 + 2]]
+				else:
+					a = v[t * 3]; b = v[t * 3 + 1]; c = v[t * 3 + 2]
+				for q in [a, b, c, (a + b + c) / 3.0]:
+					q.y += lift
+					if absf(q.x) > g.limit or absf(q.z) > g.limit:
+						continue
+					checked += 1
+					var miss: float = q.y - g.height(q.x, q.z)
+					if miss > 0.5:
+						bad += 1
+						worst = maxf(worst, miss)
+		_fly_check(checked > 1000 and bad * 1000 <= checked, "%s height map covers the meshes (%d of %d points above it, worst %.2f)" % [where, bad, checked, worst])
+	# every lake pine top
+	var built := Lake.new()
+	built.build()
+	var g2: RefCounted = m.grounds[m.LAKE]
+	var low_trees := 0
+	for tr in built.trees:
+		var o: Vector3 = tr[0]
+		if Vector2(o.x, o.z).length() < g2.limit and _below(g2, o + Vector3(0, tr[1], 0), 0.2):
+			low_trees += 1
+	_fly_check(low_trees == 0, "every lake pine is solid (%d not)" % low_trees)
+
+
+func _fly_tests() -> void:
+	m.phase = m.FLY
+	m.ev = 0.0
+	_check_settings()
+	await _check_wind()
+	await _check_fly_bird()
+	await _check_fly_hawk()
+	await _check_fly_ground()
+	# speed: the full flock with a bird of yours among it
+	m.flock.set_count(Flock.MAXN)
+	for k in 30:
+		m.flock.step(1.0 / 30.0)
+	var watch := 0
+	var fly := 0
+	for round_ in 12:
+		m.stop_flying()
+		for k in 10:
+			var us := Time.get_ticks_usec()
+			m.flock.step(1.0 / 60.0)
+			watch += Time.get_ticks_usec() - us
+		m.start_flying(m.Pilot.BIRD)
+		for k in 10:
+			m._fly(1.0 / 60.0)
+			var us := Time.get_ticks_usec()
+			m.flock.step(1.0 / 60.0)
+			fly += Time.get_ticks_usec() - us
+	_p("huge flock step avg ms watching=%.2f flying=%.2f" % [watch / 120000.0, fly / 120000.0])
+	m.stop_flying()
+	m.flock.set_count(int(lerpf(1200.0, Flock.MAXN, m.count_k)))
 
 
 func _clip_check(ok: bool, label: String) -> void:

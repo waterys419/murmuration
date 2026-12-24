@@ -109,7 +109,8 @@ static func shore_radius(theta: float) -> float:
 	return 250.0 + sin(theta * 3.0 + 0.4) * 30.0 + sin(theta * 7.0 + 1.3) * 14.0 + sin(theta * 13.0) * 6.0
 
 
-static func land(rng: RandomNumberGenerator) -> ArrayMesh:
+## surface and solids, when given, get the land's vertex rings and each tree's parts for flying.
+static func land(rng: RandomNumberGenerator, surface: Array = [], solids: Array = []) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var seg := 220
@@ -142,6 +143,7 @@ static func land(rng: RandomNumberGenerator) -> ArrayMesh:
 			for q in [a, c, b, b, c, d]:
 				st.set_color(q[1])
 				st.add_vertex(q[0])
+	surface.append_array(grid)
 	# trees on the banks
 	var sph := SphereMesh.new()
 	sph.radial_segments = 8
@@ -167,11 +169,13 @@ static func land(rng: RandomNumberGenerator) -> ArrayMesh:
 		var hgt := rng.randf_range(9.0, 16.0) if not tall else rng.randf_range(16.0, 26.0)
 		var tc := Color(0.035, 0.035, 0.03)
 		_box(st, base, Vector3(0.35, hgt * 0.55, 0.35), tc)
+		solids.append([base.x, base.z, 0.5, base.y + hgt * 1.1])
 		var blobs := rng.randi_range(4, 7)
 		for bI in blobs:
 			var rad := (hgt * (0.16 if tall else 0.3)) * rng.randf_range(0.7, 1.2)
 			var bp := base + Vector3(rng.randf_range(-1, 1) * rad * 0.8, hgt * rng.randf_range(0.5, 0.95), rng.randf_range(-1, 1) * rad * 0.8)
 			var scl := Vector3(rad, rad * (1.6 if tall else 0.85), rad)
+			solids.append([bp.x, bp.z, rad, bp.y + scl.y])
 			for idx in si_:
 				st.set_color(tc)
 				st.add_vertex(bp + sv[idx] * scl * 2.0)

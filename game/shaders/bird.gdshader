@@ -12,6 +12,8 @@ uniform float flap_amp = 0.55;
 uniform float scale = 1.0;
 uniform float wave_speed = 32.0;
 uniform float ahead = 0.0;
+uniform float glide_min = 0.0;
+uniform float near_fade = 0.0;  // while you fly: birds this close to the camera shrink away
 
 varying float glint;
 
@@ -45,9 +47,12 @@ void vertex() {
 		vec3 off = vec3(UV.x, UV2.x, UV.y);
 		off += vec3(sin(clock * 0.9 + seed * 31.0), sin(clock * 1.3 + seed * 17.0) * 0.5, sin(clock * 0.7 + seed * 23.0)) * 0.35;
 		float wing = COLOR.r;
-		float glide = smoothstep(-0.2, 0.6, sin(clock * 0.8 + seed * 50.0));
+		float glide = max(smoothstep(-0.2, 0.6, sin(clock * 0.8 + seed * 50.0)), glide_min);
 		float beat = sin(clock * flap_rate * (0.85 + 0.3 * fract(seed * 7.0)) + seed * 40.0);
 		vec3 lp = VERTEX * scale;
+		if (near_fade > 0.0) {
+			lp *= smoothstep(near_fade * 0.45, near_fade, distance(o, CAMERA_POSITION_WORLD));
+		}
 		lp.y += wing * beat * flap_amp * glide * scale;
 		lp += off;
 		lp.z += sp * ahead;

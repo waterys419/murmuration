@@ -38,6 +38,10 @@ const NIGHT_SKY := {
 const ORDER := ["golden hour", "blue dusk", "storm coming", "first snow"]
 const City := preload("res://city.gd")
 const Lake := preload("res://lake.gd")
+const Ground := preload("res://ground.gd")
+const Pilot := preload("res://pilot.gd")
+const SETTINGS := "user://settings.cfg"
+const SETTINGS_VERSION := 2  # from 2 on, the cursor setting is kept; before that it was always on
 const MARSH := "the marsh"
 const CITY := "old city rooftops"
 const LAKE := "mountain lake"
@@ -88,7 +92,15 @@ var mouse := Vector2.ZERO
 var drag_vel := Vector2.ZERO
 
 const STICK_DEADZONE := 0.2
-const MOUSE_HINT := "Hold the mouse button to send a gust of wind.   Drag with the right button to walk around.   Press Esc for more."
+const MOUSE_HINT := "Click or hold the left button for wind.   Drag with the right button to walk around.   Press Esc for more."
+const FLY_HINTS := {
+	Pilot.BIRD: ["Steer with the mouse.   W faster, S slower, Space flaps up.   Esc to stop flying.",
+		"Left stick steers.   RT faster, LT slower, A flaps up.   B to stop flying."],
+	Pilot.HAWK: ["Steer with the mouse.   Click to dive.   W faster, S slower.   Esc to stop flying.",
+		"Left stick steers.   RT faster, LT slower, A dives.   B to stop flying."],
+}
+const MENU_HINT := "Scroll to come closer or step back.   Press F for full screen."
+const PUFF := 0.35  # a quick click still blows for this long
 const PAD_HINT := "Left stick to walk.   Right stick to look.   Hold A or RT for wind.   LB / RB to change sky.   Y to save a clip.   Start for more."
 var pad_id := -1
 var pad_active := false
@@ -96,6 +108,24 @@ var pad_walk := Vector2.ZERO
 var pad_look := Vector2.ZERO
 var pad_a := false
 var pad_rt := false
+var pad_rt_v := 0.0
+var pad_lt_v := 0.0
+var puff := 0.0
+var full_toggles := 0
+
+# flying yourself
+var pilot := Pilot.new()
+var grounds := {}
+var pilot_mm := MultiMesh.new()
+var pilot_inst: MultiMeshInstance3D
+var pilot_inst_m: MultiMeshInstance3D
+var pilot_mat: ShaderMaterial
+var pilot_mat_m: ShaderMaterial
+var pilot_buf := PackedFloat32Array()
+var fly_dist := {Pilot.BIRD: 7.0, Pilot.HAWK: 17.0}
+var chase_fwd := Vector3.FORWARD
+var fly_wave_cool := 0.0
+var settings_path := SETTINGS
 var pitch := 0.0
 var hint_tween: Tween
 var menu_hint: Label
@@ -108,7 +138,7 @@ var phase := FLY:
 		Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
 var phase_t := 0.0
 var auto_evening := true
-var cursor_scares := true
+var cursor_scares := false
 var preset := "golden hour"
 var pal_a: Dictionary
 var pal_b: Dictionary
@@ -131,6 +161,7 @@ var full_btn: Button
 var sound_btn: CheckButton
 var music: AudioStreamPlayer
 var falcon_btn: CheckButton
+var cursor_btn: CheckButton
 var test_mode := false
 var clip_toggle: CheckButton
 var clips: Node
@@ -140,8 +171,11 @@ func _ready() -> void:
 	Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
 	Engine.max_fps = 60
 	test_mode = "--selftest" in OS.get_cmdline_user_args()
+	if test_mode:
+		settings_path = "user://selftest_settings.cfg"
 	pal_a = SKIES[preset]
 	pal_b = SKIES[preset]
+	load_settings()
 	_build_world()
 	_build_ui()
 	Input.joy_connection_changed.connect(_pad_connection_changed)
@@ -254,7 +288,9 @@ func _build_world() -> void:
 	# land and trees
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
-	var lm := Meshes.land(rng)
+	var marsh_surface := []
+	var marsh_solids := []
+	var lm := Meshes.land(rng, marsh_surface, marsh_solids)
 	add_child(marsh)
 	mirror.add_child(marsh_mirror)
 	land_mat.shader = preload("res://shaders/marsh.gdshader")
@@ -315,7 +351,8 @@ func _build_world() -> void:
 		marsh.add_child(bank)
 
 	city_mat.shader = preload("res://shaders/city.gdshader")
-	rooftops.mesh = City.new().build()
+	var skyline := City.new()
+	rooftops.mesh = skyline.build()
 	city_mirror.mesh = rooftops.mesh
 	for instance in [rooftops, city_mirror]:
 		instance.visible = false
@@ -323,7 +360,9 @@ func _build_world() -> void:
 	city_mirror.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(rooftops)
 	mirror.add_child(city_mirror)
-	_build_lake(mirror, sheet)
+	var built_lake := _build_lake(mirror, sheet)
+	_build_grounds(marsh_surface, marsh_solids, skyline, built_lake)
+	_build_pilot(mirror)
 	sun.directional_shadow_max_distance = 260.0
 	sun.shadow_bias = 0.045
 
@@ -401,7 +440,7 @@ func _build_world() -> void:
 	clips.low_memory.connect(_clip_memory_warning)
 
 
-func _build_lake(mirror: Node3D, sheet: PlaneMesh) -> void:
+func _build_lake(mirror: Node3D, sheet: PlaneMesh) -> RefCounted:
 	var built := Lake.new()
 	built.build()
 	add_child(lake)
@@ -433,6 +472,62 @@ func _build_lake(mirror: Node3D, sheet: PlaneMesh) -> void:
 		bank.material_override = lake_mist_mat
 		bank.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		lake.add_child(bank)
+	return built
+
+
+# What you cannot fly through in each place, and how far out you may go before you are turned back.
+func _build_grounds(marsh_surface: Array, marsh_solids: Array, skyline: RefCounted, built: RefCounted) -> void:
+	var g := Ground.new(700.0, 640.0, 210.0)
+	g.add_surface(marsh_surface, Vector2.ZERO, 0.35)
+	g.water = 0.0
+	for t in marsh_solids:
+		g.add_round(t[0], t[1], t[2], t[3])
+	grounds[MARSH] = g
+	g = Ground.new(520.0, 470.0, 220.0)
+	for b in skyline.boxes:
+		g.add_box(b[0], b[1], b[2], b[3], b[4], b[5], b[6])
+	for r in skyline.rounds:
+		g.add_round(r[0], r[1], r[2], r[3])
+	grounds[CITY] = g
+	g = Ground.new(620.0, 560.0, 230.0)
+	g.add_surface(built.shore_grid)
+	g.add_surface(built.island_grid, Vector2(Lake.ISLAND.x, Lake.ISLAND.z))
+	for grid in built.range_grids:
+		g.add_surface(grid)
+	for t in built.trees:
+		var foot: Vector3 = t[0]
+		var h: float = t[1]
+		g.add_round(foot.x, foot.z, h * 0.46, foot.y + h * 1.02, h * 0.8)
+	for s_ in built.solids:
+		g.add_round(s_[0], s_[1], s_[2], s_[3], s_[4] if s_.size() > 4 else 0.0)
+	grounds[LAKE] = g
+
+
+func _build_pilot(mirror: Node3D) -> void:
+	pilot_mm.transform_format = MultiMesh.TRANSFORM_3D
+	pilot_mm.use_custom_data = true
+	pilot_mm.mesh = Meshes.bird_cluster(1)
+	pilot_mm.instance_count = 1
+	pilot_mm.custom_aabb = AABB(Vector3(-2000, -400, -2000), Vector3(4000, 800, 4000))
+	pilot_buf.resize(16)
+	pilot_buf[0] = 1.0; pilot_buf[5] = 1.0; pilot_buf[10] = 1.0
+	RenderingServer.multimesh_set_buffer(pilot_mm.get_rid(), pilot_buf)
+	pilot_mat = bird_mat.duplicate()
+	pilot_mat_m = bird_mat_m.duplicate()
+	for mat in [pilot_mat, pilot_mat_m]:
+		mat.set_shader_parameter("scale", 1.25)  # a touch bigger than the rest, so your eye finds it
+	pilot_inst = MultiMeshInstance3D.new()
+	pilot_inst.multimesh = pilot_mm
+	pilot_inst.material_override = pilot_mat
+	pilot_inst.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pilot_inst.visible = false
+	add_child(pilot_inst)
+	pilot_inst_m = MultiMeshInstance3D.new()
+	pilot_inst_m.multimesh = pilot_mm
+	pilot_inst_m.material_override = pilot_mat_m
+	pilot_inst_m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pilot_inst_m.visible = false
+	mirror.add_child(pilot_inst_m)
 
 
 func _reed_patch(spots: Array, rng: RandomNumberGenerator, c: Vector3, r: float, k: int) -> void:
@@ -492,7 +587,7 @@ func _apply_sky(dt: float) -> void:
 	env.fog_light_energy = lerpf(1.0, 0.4, night)
 	var bird: Color = p.bird
 	var glint: Color = (p.sun as Color) * 0.5 * glow
-	for mat in [bird_mat, bird_mat_m, falcon_mat, falcon_mat_m]:
+	for mat in [bird_mat, bird_mat_m, falcon_mat, falcon_mat_m, pilot_mat, pilot_mat_m]:
 		mat.set_shader_parameter("bird_col", bird)
 		mat.set_shader_parameter("glint_col", glint)
 		mat.set_shader_parameter("sun_dir", sd)
@@ -590,8 +685,19 @@ func set_place(next: String) -> void:
 	sound.loon_time = -1.0
 	flock.set_roost(City.GROVE if city else (Lake.ROOST if at_lake else Flock.REEDS))
 	falcon.perch = City.PERCH if city else (Lake.PERCH if at_lake else Vector3.ZERO)
-	falcon.state = Falcon.AWAY
-	falcon.timer = 7.0
+	if pilot.mode == Pilot.HAWK:
+		falcon.state = Falcon.CIRCLE
+	else:
+		falcon.state = Falcon.AWAY
+		falcon.timer = 7.0
+	if pilot.mode != Pilot.NONE:
+		# carry on flying in the new place, just behind the flock and clear of anything solid
+		var g: RefCounted = grounds[place]
+		var at := flock.center + Vector3(0, 6, 0) - pilot.forward() * 25.0
+		at.y = maxf(at.y, g.height(at.x, at.z) + 12.0)
+		pilot.pos = at
+		pilot.lowest = INF
+		cam.global_position = at - pilot.forward() * fly_dist[pilot.mode] + Vector3(0, 3, 0)
 	place_buttons[place].set_pressed_no_signal(true)
 	for key in place_buttons:
 		if key != place:
@@ -688,15 +794,17 @@ func _process(dt: float) -> void:
 			flash = randf_range(0.5, 1.0)
 			flash_next = randf_range(6.0, 16.0)
 
-	# cursor and wind
-	var pad_wind := pad_a or pad_rt
+	# cursor and wind: the mouse alone does nothing; a click puffs, holding blows. None while you fly.
+	var flying := pilot.mode != Pilot.NONE
+	puff = maxf(puff - dt, 0.0)
+	var pad_wind := (pad_a or pad_rt) and not flying
 	var aim := get_viewport().get_visible_rect().get_center() if pad_wind else mouse
 	var ro := cam.project_ray_origin(aim)
 	var rd := cam.project_ray_normal(aim)
 	flock.ray_o = ro
 	flock.ray_d = rd
-	flock.cursor_on = cursor_scares and not pad_active and mouse_idle < 2.0 and not menu.visible and not rdrag
-	flock.wind_on = (lhold or pad_wind) and not menu.visible
+	flock.cursor_on = cursor_scares and not flying and not pad_active and mouse_idle < 2.0 and not menu.visible and not rdrag
+	flock.wind_on = (lhold or puff > 0.0 or pad_wind) and not menu.visible and not flying
 	if flock.wind_on:
 		flock.gust = minf(flock.gust + dt * 60.0, 45.0)
 		var push := rd * 0.8 + cam.global_basis.x * drag_vel.x * 0.02 - cam.global_basis.y * drag_vel.y * 0.02
@@ -704,6 +812,9 @@ func _process(dt: float) -> void:
 	else:
 		flock.gust = maxf(flock.gust - dt * 40.0, 0.0)
 	drag_vel = drag_vel.lerp(Vector2.ZERO, minf(dt * 4.0, 1.0))
+
+	if flying:
+		_fly(dt)
 
 	# the falcon
 	falcon.step(dt, flock)
@@ -715,13 +826,16 @@ func _process(dt: float) -> void:
 	if falcon.just_struck:
 		flock.add_wave(falcon.pos)
 		wave_cool = 0.45
-	elif falcon.state == Falcon.STOOP or falcon.state == Falcon.PASS:
+	elif falcon.state == Falcon.STOOP or falcon.state == Falcon.PASS or (pilot.mode == Pilot.HAWK and (pilot.dive_t > 0.0 or pilot.speed > 24.0)):
 		if wave_cool <= 0.0 and falcon.pos.distance_to(flock.center) < 50.0:
 			flock.add_wave(falcon.pos)
 			wave_cool = 0.6
 	var stoop := falcon.state == Falcon.STOOP or falcon.state == Falcon.PASS
+	if pilot.mode == Pilot.HAWK:
+		stoop = pilot.dive_t > 0.0
 	for fm in [falcon_mat, falcon_mat_m]:
 		fm.set_shader_parameter("flap_amp", 0.08 if stoop else 0.55)
+		fm.set_shader_parameter("glide_min", pilot.flap if pilot.mode == Pilot.HAWK else 0.0)
 
 	# the flock thinks at a steady half pace; the drawing glides them forward in between
 	sim_acc += dt
@@ -744,11 +858,14 @@ func _process(dt: float) -> void:
 		sound.gust = flock.gust / 45.0
 		sound.chatter = 0.25 + (0.8 if phase == ROOST else 0.0) - (0.25 if phase == NIGHT else 0.0)
 
-	if mouse_idle > 3.0 and not menu.visible and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not test_mode:
+	if mouse_idle > 3.0 and not menu.visible and not flying and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not test_mode:
 		Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 
 
 func _place_camera(dt: float) -> void:
+	if pilot.mode != Pilot.NONE:
+		_chase_camera(dt)
+		return
 	var goal := flock.center
 	if flock.landed_count >= flock.n:
 		goal = flock.roost_c + Vector3(0, 22, 0)
@@ -774,6 +891,187 @@ func _place_camera(dt: float) -> void:
 	snow.global_position = cam.global_position + Vector3(0, 30, 0) - cam.global_basis.z * 30.0
 
 
+# ---------------------------------------------------------------- flying yourself
+
+func start_flying(kind: int) -> void:
+	if menu.visible:
+		toggle_menu()
+	if pilot.mode == kind:
+		return
+	stop_flying()
+	if kind == Pilot.BIRD:
+		# the bird nearest the middle of what you are looking at
+		var near := cam.global_position - cam.global_basis.z * cam.global_position.distance_to(flock.center)
+		if flock.take(near) < 0:
+			return
+		pilot.start(kind, flock.ctrl_pos, flock.ctrl_vel)
+	else:
+		falcon.take(flock)
+		pilot.start(kind, falcon.pos, falcon.vel)
+	var g: RefCounted = grounds[place]
+	pilot.pos.y = maxf(pilot.pos.y, g.height(pilot.pos.x, pilot.pos.z) + Pilot.TUNE[kind].radius)
+	pilot.lowest = INF
+	chase_fwd = pilot.forward()
+	lhold = false
+	puff = 0.0
+	flock.wind_on = false
+	flock.cursor_on = false
+	_write_pilot()
+	_set_pilot_draw()
+	if not test_mode:
+		Input.warp_mouse(get_viewport().get_visible_rect().get_center())
+		Input.mouse_mode = Input.MOUSE_MODE_CONFINED
+	mouse = get_viewport().get_visible_rect().get_center()
+	_show_fly_hint()
+	Presence.update_activity(place + " · " + preset, "flying as a bird" if kind == Pilot.BIRD else "flying as the hawk")
+
+
+func stop_flying() -> void:
+	if pilot.mode == Pilot.NONE:
+		return
+	if pilot.mode == Pilot.BIRD:
+		flock.ctrl_pos = pilot.pos
+		flock.ctrl_vel = pilot.vel
+		flock.release()
+		if phase == NIGHT:
+			flock.land_everyone()  # everyone else is asleep, so it settles in beside them
+	else:
+		falcon.pos = pilot.pos
+		falcon.vel = pilot.vel
+		falcon.release()
+	pilot.mode = Pilot.NONE
+	_set_pilot_draw()
+	# the watching camera carries on from where the chase camera is
+	var off := cam.global_position - flock.center
+	yaw = atan2(off.x, off.z)
+	focus = pilot.pos
+	idle = 0.0
+	if Input.mouse_mode == Input.MOUSE_MODE_CONFINED:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	if hint_tween:
+		hint_tween.kill()
+	hint.modulate.a = 0.0
+	hint.text = PAD_HINT if pad_active else MOUSE_HINT
+	Presence.update_activity(place + " · " + preset, PHASE_NAMES[phase])
+
+
+func _set_pilot_draw() -> void:
+	var bird := pilot.mode == Pilot.BIRD
+	pilot_inst.visible = bird
+	pilot_inst_m.visible = bird
+	for mat in [bird_mat, bird_mat_m]:
+		mat.set_shader_parameter("near_fade", 4.0 if pilot.mode != Pilot.NONE else 0.0)
+
+
+func _write_pilot() -> void:
+	if pilot.mode == Pilot.BIRD:
+		pilot_buf[3] = pilot.pos.x; pilot_buf[7] = pilot.pos.y; pilot_buf[11] = pilot.pos.z
+		pilot_buf[12] = pilot.vel.x; pilot_buf[13] = pilot.vel.y; pilot_buf[14] = pilot.vel.z; pilot_buf[15] = pilot.bank
+		RenderingServer.multimesh_set_buffer(pilot_mm.get_rid(), pilot_buf)
+		flock.ctrl_pos = pilot.pos
+		flock.ctrl_vel = pilot.vel
+		for mat in [pilot_mat, pilot_mat_m]:
+			mat.set_shader_parameter("flap_rate", lerpf(5.5, 9.0, pilot.flap))
+			mat.set_shader_parameter("flap_amp", lerpf(0.5, 0.72, pilot.flap))
+			mat.set_shader_parameter("glide_min", pilot.flap)
+	elif pilot.mode == Pilot.HAWK:
+		falcon.pos = pilot.pos
+		falcon.vel = pilot.vel
+		falcon.bank = pilot.bank
+
+
+func _show_fly_hint() -> void:
+	if pilot.mode == Pilot.NONE:
+		return
+	hint.text = FLY_HINTS[pilot.mode][1 if pad_active else 0]
+	if hint_tween:
+		hint_tween.kill()
+	hint.modulate.a = 0.0
+	hint_tween = create_tween()
+	hint_tween.tween_property(hint, "modulate:a", 0.8, 0.4)
+	hint_tween.tween_interval(5.0)
+	hint_tween.tween_property(hint, "modulate:a", 0.0, 2.0)
+
+
+func _soft(v: float) -> float:
+	var a := clampf((absf(v) - 0.05) / 0.95, 0.0, 1.0)
+	return signf(v) * pow(a, 1.25)
+
+
+# What the player is asking for this frame. The self test can set fly_override to fly by itself.
+var fly_override := {}
+
+func _fly(dt: float) -> void:
+	var steer := Vector2.ZERO
+	var faster := 0.0
+	var slower := 0.0
+	var up := false
+	var dive := false
+	var hawk := pilot.mode == Pilot.HAWK
+	if not fly_override.is_empty():
+		steer = fly_override.get("steer", Vector2.ZERO)
+		faster = fly_override.get("faster", 0.0)
+		slower = fly_override.get("slower", 0.0)
+		up = fly_override.get("up", false)
+		dive = fly_override.get("dive", false)
+	elif not menu.visible:
+		if pad_active:
+			var st := _stick(pad_walk)
+			steer = Vector2(st.x, -st.y)
+			faster = pad_rt_v
+			slower = pad_lt_v
+			up = pad_a and not hawk
+			dive = pad_a and hawk
+		else:
+			var rect := get_viewport().get_visible_rect()
+			var off := (mouse - rect.get_center()) / (rect.size.y * 0.42)
+			steer = Vector2(_soft(off.x), -_soft(off.y))
+			faster = 1.0 if Input.is_physical_key_pressed(KEY_W) else 0.0
+			slower = 1.0 if Input.is_physical_key_pressed(KEY_S) else 0.0
+			up = Input.is_physical_key_pressed(KEY_SPACE)
+			dive = lhold and hawk
+	pilot.step(dt, steer, faster, slower, up, dive, grounds[place])
+	_write_pilot()
+
+
+func _chase_camera(dt: float) -> void:
+	var d: float = fly_dist[pilot.mode]
+	var snap := dt >= 1.0
+	var f := pilot.forward()
+	chase_fwd = f if snap else chase_fwd.slerp(f, minf(dt * 2.4, 1.0)).normalized()
+	var back := Vector3(chase_fwd.x, chase_fwd.y * 0.45, chase_fwd.z).normalized()
+	var goal := pilot.pos - back * d + Vector3.UP * (d * 0.3 + 0.6)
+	var g: RefCounted = grounds[place]
+	goal.y = maxf(goal.y, g.height(goal.x, goal.z) + 1.6)
+	var p := goal if snap else cam.global_position.lerp(goal, minf(dt * 5.0, 1.0))
+	p.y = maxf(p.y, g.height(p.x, p.z) + 1.6)
+	cam.global_position = p
+	var look := pilot.pos + chase_fwd * d * 0.35 + Vector3.UP * 0.3
+	if look.distance_to(p) > 0.5:
+		cam.look_at(look, Vector3.UP)
+	rain.global_position = p + Vector3(-6, 32, 0) - cam.global_basis.z * 32.0
+	snow.global_position = p + Vector3(0, 30, 0) - cam.global_basis.z * 30.0
+
+
+# ---------------------------------------------------------------- settings
+
+func load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(settings_path) != OK:
+		return
+	# Before version two the cursor always frightened them. Now that is off unless chosen again.
+	if int(cfg.get_value("settings", "version", 1)) >= SETTINGS_VERSION:
+		cursor_scares = bool(cfg.get_value("settings", "cursor_avoid", false))
+
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.load(settings_path)
+	cfg.set_value("settings", "version", SETTINGS_VERSION)
+	cfg.set_value("settings", "cursor_avoid", cursor_scares)
+	cfg.save(settings_path)
+
+
 # ---------------------------------------------------------------- input
 
 func _reset_pad() -> void:
@@ -781,6 +1079,8 @@ func _reset_pad() -> void:
 	pad_look = Vector2.ZERO
 	pad_a = false
 	pad_rt = false
+	pad_rt_v = 0.0
+	pad_lt_v = 0.0
 
 
 func _pad_connection_changed(device: int, connected: bool) -> void:
@@ -795,9 +1095,11 @@ func _use_pad(active: bool) -> void:
 		return
 	pad_active = active
 	_set_menu_focus()
+	menu_hint.text = "D-pad or left stick to move.   A to choose.   B to go back." if active else MENU_HINT
+	if pilot.mode != Pilot.NONE:
+		_show_fly_hint()
+		return
 	hint.text = PAD_HINT if active else MOUSE_HINT
-	menu_hint.text = ("D-pad or left stick to move.   A to choose.   B to go back." if active
-		else "Scroll to come closer or step back.  Double-click for full screen.")
 	_show_hint(0.0)
 
 
@@ -824,7 +1126,7 @@ func _walk(delta: Vector2) -> void:
 
 
 func _move_pad(dt: float) -> void:
-	if menu.visible:
+	if menu.visible or pilot.mode != Pilot.NONE:
 		return
 	var walk := _stick(pad_walk)
 	var look := _stick(pad_look)
@@ -839,7 +1141,7 @@ func _move_pad(dt: float) -> void:
 
 
 func _release_gust(aim: Vector2) -> void:
-	if not menu.visible and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
+	if not menu.visible and pilot.mode == Pilot.NONE and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
 		var rd := cam.project_ray_normal(aim)
 		flock.add_wave(cam.global_position + rd * cam.global_position.distance_to(flock.center))
 
@@ -872,7 +1174,11 @@ func _input(e: InputEvent) -> void:
 			JOY_AXIS_LEFT_Y: pad_walk.y = e.axis_value
 			JOY_AXIS_RIGHT_X: pad_look.x = e.axis_value
 			JOY_AXIS_RIGHT_Y: pad_look.y = e.axis_value
-			JOY_AXIS_TRIGGER_RIGHT: pad_rt = e.axis_value > (0.2 if pad_rt else 0.35)
+			JOY_AXIS_TRIGGER_RIGHT:
+				pad_rt = e.axis_value > (0.2 if pad_rt else 0.35)
+				pad_rt_v = clampf((e.axis_value - 0.1) / 0.9, 0.0, 1.0)
+			JOY_AXIS_TRIGGER_LEFT:
+				pad_lt_v = clampf((e.axis_value - 0.1) / 0.9, 0.0, 1.0)
 	elif e.button_index == JOY_BUTTON_A:
 		pad_a = e.pressed
 	elif e.pressed:
@@ -881,6 +1187,8 @@ func _input(e: InputEvent) -> void:
 			JOY_BUTTON_B:
 				if menu.visible:
 					toggle_menu()
+				elif pilot.mode != Pilot.NONE:
+					stop_flying()
 			JOY_BUTTON_Y: save_clip()
 			JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
 				var step := 1 if e.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1
@@ -890,40 +1198,49 @@ func _input(e: InputEvent) -> void:
 
 
 func _unhandled_input(e: InputEvent) -> void:
+	var flying := pilot.mode != Pilot.NONE
 	if e.is_action_pressed("ui_cancel"):
-		toggle_menu()
+		if flying and not menu.visible:
+			stop_flying()
+		else:
+			toggle_menu()
 		return
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F:
-		toggle_fullscreen()
-	if e is InputEventKey and e.pressed and not e.echo and e.keycode == KEY_F9:
-		save_clip()
+	if e is InputEventKey and e.pressed and not e.echo:
+		match e.keycode:
+			KEY_F: toggle_fullscreen()
+			KEY_F9: save_clip()
+			KEY_1, KEY_KP_1: start_flying(Pilot.BIRD)
+			KEY_2, KEY_KP_2: start_flying(Pilot.HAWK)
+			KEY_0, KEY_KP_0: stop_flying()
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		mouse_idle = 0.0
 		if Input.mouse_mode == Input.MOUSE_MODE_HIDDEN:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-		if rdrag:
+		if rdrag and not flying:
 			_walk(e.relative)
 		if lhold:
 			drag_vel += e.relative
 	if e is InputEventMouseButton:
 		mouse = e.position
 		if e.button_index == MOUSE_BUTTON_LEFT:
-			if e.double_click:
-				toggle_fullscreen()
-				lhold = false
-				return
+			# one click is one puff of wind, never full screen; F and the menu do that now
 			lhold = e.pressed
+			if e.pressed and not flying and not menu.visible:
+				puff = PUFF
+				flock.gust = maxf(flock.gust, 30.0)
 			if not e.pressed:
 				_release_gust(mouse)
 		elif e.button_index == MOUSE_BUTTON_RIGHT:
 			rdrag = e.pressed
-		elif e.button_index == MOUSE_BUTTON_WHEEL_UP and e.pressed:
-			dist = clampf(dist * 0.92, 45.0, 220.0)
-			idle = 0.0
-		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN and e.pressed:
-			dist = clampf(dist * 1.08, 45.0, 220.0)
-			idle = 0.0
+		elif (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN) and e.pressed:
+			var k := 0.92 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.08
+			if flying:
+				var near := 3.0 if pilot.mode == Pilot.BIRD else 6.0
+				fly_dist[pilot.mode] = clampf(fly_dist[pilot.mode] * k, near, near * 13.0)
+			else:
+				dist = clampf(dist * k, 45.0, 220.0)
+				idle = 0.0
 
 
 func _clip_memory_warning() -> void:
@@ -955,6 +1272,7 @@ func _on_clip_saved(ok: bool, _path: String) -> void:
 
 
 func toggle_fullscreen() -> void:
+	full_toggles += 1
 	var w := get_window()
 	if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN:
 		w.mode = Window.MODE_WINDOWED
@@ -1196,7 +1514,9 @@ func _build_ui() -> void:
 	sound_btn = _check(toggles, "sound", false, func(v): sound.set_on(v))
 	_check(toggles, "music", true, func(v): music.stream_paused = not v)
 	falcon_btn = _check(toggles, "a falcon hunts on its own", true, func(v): falcon.auto = v)
-	_check(toggles, "my cursor frightens them", true, func(v): cursor_scares = v)
+	cursor_btn = _check(toggles, "birds avoid the cursor", cursor_scares, func(v):
+		cursor_scares = v
+		save_settings())
 	_check(toggles, "evening falls by itself", true, func(v): auto_evening = v)
 	clip_toggle = _check(toggles, "clip recording", clips.enabled, clips.set_recording)
 	vb.add_child(toggles)
@@ -1215,6 +1535,12 @@ func _build_ui() -> void:
 	_button(acts, "send them to roost", func(): start_roost())
 	_button(acts, "a new evening", func(): new_evening())
 	vb.add_child(acts)
+	var fly := HBoxContainer.new()
+	fly.alignment = BoxContainer.ALIGNMENT_CENTER
+	fly.add_theme_constant_override("separation", 12)
+	_button(fly, "fly as a bird", func(): start_flying(Pilot.BIRD))
+	_button(fly, "fly as the hawk", func(): start_flying(Pilot.HAWK))
+	vb.add_child(fly)
 	vb.add_child(_gap(2))
 
 	var bottom := HBoxContainer.new()
@@ -1226,7 +1552,7 @@ func _build_ui() -> void:
 	_button(bottom, "leave", func(): get_tree().quit())
 	vb.add_child(bottom)
 	menu_hint = Label.new()
-	menu_hint.text = "Scroll to come closer or step back.  Double-click for full screen."
+	menu_hint.text = MENU_HINT
 	menu_hint.add_theme_font_override("font", italic)
 	menu_hint.add_theme_font_size_override("font_size", 18)
 	menu_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
