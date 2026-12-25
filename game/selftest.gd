@@ -1915,5 +1915,47 @@ func _check_wonder() -> void:
 		var at: Vector3 = m.cam.global_position
 		lowest = minf(lowest, at.y - g.height(at.x, at.z))
 	_calm_check(lowest > 4.0, "the camera stays above the snow (%.1f)" % lowest)
+	# landing on the made places: a roof, a lamp, the big tree
+	_calm_check(g.perches.size() > 60, "plenty of places to sit (%d)" % g.perches.size())
+	m.start_flying(m.Pilot.BIRD)
+	var l: RefCounted = m.pilot.landing
+	m.fly_override = {"steer": Vector2.ZERO}
+	for want: Array in [["a roof", 0], ["a lamp", c.built_wonder.village.perches.size()], ["the big tree", 0]]:
+		var best := Vector3.INF
+		for q: Vector3 in g.perches:
+			var flat := Vector2(q.x, q.z).length()
+			var fits: bool = {"a roof": flat > 30.0 and q.y > 12.0, "a lamp": flat > 20.0 and flat < 34.0 and q.y > 7.5 and q.y < 10.0, "the big tree": flat < 9.0 and q.y > 14.0}[want[0]]
+			if fits:
+				best = q
+				break
+		var out := Vector3(best.x, 0, best.z).normalized()
+		m.pilot.start(m.Pilot.BIRD, best + out * 22.0 + Vector3.UP * 7.0, -out * 12.0)
+		m._land_button()
+		_calm_check(l.state == l.APPROACH and g.perches.has(l.target - Vector3.UP * 0.34), "heading for a perch near " + want[0])
+		for i in 1500:
+			m._fly(1.0 / 60.0)
+			if l.state == l.REST:
+				break
+		_calm_check(l.state == l.REST and m.pilot.pos.distance_to(best) < 14.0, "landed on %s (%s, %s)" % [want[0], str(m.pilot.pos), str(best)])
+		if want[0] == "the big tree":
+			var rung: int = c.bells
+			c._bell_wait = 0.0
+			c.cheer = 0.0
+			for i in 40:
+				c.step(0.05)
+			_calm_check(c.cheer > 0.9 and c.bells == rung + 1, "the big tree glows and rings once")
+	m.fly_override = {}
+	m.stop_flying()
+	for i in 100:
+		c.step(0.05)
+	_calm_check(c.cheer == 0.0, "and settles again")
+	var glow0: float = c.glow_time
+	c.less_motion = true
+	c.step(0.05)
+	_calm_check(c.glow_time - glow0 < 0.02 and m.snow.amount_ratio < 0.5, "less motion calms the lights and the snow")
+	c.less_motion = false
+	# the flock goes to roost all over the big tree
+	_calm_check(m.flock.perch_at.size() > 300, "boughs to roost on")
 	m.set_place(m.MARSH)
+	_calm_check(m.flock.perch_at.is_empty() and m.snow.amount_ratio == 1.0, "roost and snow as before")
 	_calm_check(not c.wonder.visible and not m.sun.shadow_enabled, "wonderland put away")

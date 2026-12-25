@@ -854,7 +854,7 @@ func cane(x: float, z: float, yaw: float, tall := 3.4) -> void:
 	shades.append([x, z, Vector2(0.15, 0.15), 0.0, 0.9, 0.5])
 
 
-# done 0 to 1: how much of the snowman is built (two balls when half done).
+# whole is false while the elves are still building it.
 func snowman(x: float, z: float, yaw: float, size: float, hat: Color, scarf: Color, whole := true) -> void:
 	t.xf = _stand(x, z, yaw).scaled_local(Vector3.ONE * size)
 	t.paint(SNOW, Toy.SNOW)

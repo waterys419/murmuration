@@ -145,7 +145,7 @@ func lush(tall: float, wide: float, gap: float, across: float, snowy: float) -> 
 				var c := root + fwd * len_ * 0.6 - Vector3.UP * sag * len_ * 0.3 + Vector3.UP * fat * 0.75
 				var keep := t.xf
 				t.xf = Transform3D(Basis(Vector3.UP, -a + PI * 0.5) * Basis(Vector3.RIGHT, 0.62), c)
-				t.ball(Vector3.ZERO, Vector3(len_ * rng.randf_range(0.2, 0.3), fat * rng.randf_range(0.5, 0.75), len_ * rng.randf_range(0.26, 0.36)), 9, 5)
+				t.ball(Vector3.ZERO, Vector3(len_ * rng.randf_range(0.15, 0.24), fat * rng.randf_range(0.45, 0.65), len_ * rng.randf_range(0.24, 0.34)), 12, 7)
 				t.xf = keep
 				t.mat = 3
 		y += gap * lerpf(1.0, 0.55, q)

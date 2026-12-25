@@ -296,7 +296,7 @@ func _village() -> void:
 func _big_tree() -> void:
 	var maker := Firs.new()
 	maker.rng.seed = 24
-	tree_mesh = maker.lush(TREE_H, TREE_R, 1.25, 1.9, 0.34)
+	tree_mesh = maker.lush(TREE_H, TREE_R, 1.25, 1.9, 0.4)
 	var foot := Vector3(TREE.x, height(TREE.x, TREE.z) - 0.6, TREE.z)
 	var t := Toy.new()
 	var colours := [Color(0.76, 0.1, 0.12), Color(0.95, 0.72, 0.3), Color(0.86, 0.87, 0.92), Color(0.2, 0.42, 0.66), Color(0.7, 0.16, 0.3)]
@@ -339,6 +339,11 @@ func _big_tree() -> void:
 	for k in 4:
 		var b := TAU * k / 4.0 + 0.5
 		village.lanterns.append([foot + Vector3(cos(b) * 13.5, 6.0, sin(b) * 13.5), [Color(1.0, 0.45, 0.3), Color(1.0, 0.7, 0.35), Color(0.6, 0.75, 1.0), Color(1.0, 0.5, 0.6)][k], 17.0, 1.1])
+	for k in range(4, maker.tips.size(), 9):
+		var tip: Vector3 = foot + maker.tips[k][0] - maker.tips[k][1] * 0.25 + Vector3.UP * 0.12 * float(maker.tips[k][2])
+		if tip.y > foot.y + 5.0:
+			village.perches.append(tip)
+	village.perches.append(star_at + Vector3.UP * 1.9)
 	village.shades.append([TREE.x, TREE.z, Vector2.ONE * TREE_R * 0.55, 0.0, 8.0, 0.95])
 
 
@@ -349,6 +354,33 @@ func _bell(t: RefCounted, at: Vector3, r: float) -> void:
 # A plump five-pointed star with folded faces, seen from every side: two stars, one across the other.
 func _star(t: RefCounted, at: Vector3, r: float, fat: float) -> void:
 	village.star(Transform3D(Basis(Vector3.UP, 0.4), at), r, fat, t)
+
+
+# How far the big tree's boughs reach at height y above the snow.
+static func tree_reach(y: float) -> float:
+	return TREE_R * pow(clampf(1.0 - y / TREE_H, 0.0, 1.0), 0.86)
+
+
+# What you cannot fly through in the village.
+func solid_village(g: RefCounted) -> void:
+	for s in village.solids:
+		var h: RefCounted = s[4]
+		var back := Transform3D(Basis(Vector3.UP, s[1]), s[0]).affine_inverse()
+		g.add_shape(s[0].x, s[0].z, 16.0, func(x: float, z: float) -> float:
+			var q: Vector3 = back * Vector3(x, 0, z)
+			var across := absf(q.z if h.turned else q.x)
+			var along := absf(q.x if h.turned else q.z)
+			if across > h.half_span() + 0.5 or along > h.half_run() + 0.5:
+				return -INF
+			return s[0].y + h.roof(maxf(across - 0.8, 0.0), minf(along, h.half_run())) + 0.95)
+	for r in village.rounds:
+		g.add_round(r[0], r[1], r[2] * 0.1, r[3])
+	var foot := height(TREE.x, TREE.z)
+	for k in 18:
+		var y := (k + 1) * TREE_H / 18.0
+		g.add_round(TREE.x, TREE.z, maxf(tree_reach(y - TREE_H / 18.0) - 2.2, 0.1), foot + y)
+	g.add_round(TREE.x, TREE.z, 0.1, star_at.y + 1.9)
+	g.perches = village.perches
 
 
 func _strings() -> void:
