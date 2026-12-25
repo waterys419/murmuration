@@ -25,6 +25,7 @@ vec3 sn_lin(vec3 c) { return pow(c, vec3(2.2)); }
 // Tiny points that catch the light. The grid grows with distance, so a point never gets smaller than
 // the screen can show and nothing crawls. Returns how bright, 0 to 1.
 float sn_glints(vec3 wp, vec3 wn, vec3 view, vec3 sun, float dist) {
+	if (dist > 170.0) { return 0.0; }  // too far for any of it to show
 	float lod = max(log2(dist * 0.2), 0.0);
 	float lo = floor(lod);
 	vec2 p = abs(wn.y) > 0.55 ? wp.xz : (abs(wn.x) > abs(wn.z) ? wp.zy : wp.xy);

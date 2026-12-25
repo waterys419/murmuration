@@ -50,7 +50,10 @@ void fragment() {
 	} else if (kind == 3) {
 		// a brush of needles: fine strokes that sweep out and forward from the twig
 		float a = abs(fract(UV2.y * 2.0) - 0.5) * 2.0;
-		float st = sn_noise(vec2(UV2.y * 46.0, UV2.x * 5.0 - a * 2.2)) * 0.6 + sn_noise(vec2(UV2.y * 90.0 + 7.0, UV2.x * 11.0 - a * 4.0)) * 0.4;
+		float st = 0.5;
+		if (near > 0.0) {
+			st = sn_noise(vec2(UV2.y * 46.0, UV2.x * 5.0 - a * 2.2)) * 0.6 + sn_noise(vec2(UV2.y * 90.0 + 7.0, UV2.x * 11.0 - a * 4.0)) * 0.4;
+		}
 		float rim = pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 2.0);
 		col = mix(needle_col * 0.32, needle_col * 1.25, open);
 		col = mix(col, tip_col, clamp(tip * 0.45 + rim * 0.35, 0.0, 1.0) * open);
@@ -59,7 +62,8 @@ void fragment() {
 		cover = smoothstep(0.74, 0.84, wn.y + (lump - 0.5) * 0.75 + (st - 0.5) * 0.25 * near) * open * snow * 0.92;
 		col = mix(col, snow_col, cover);
 	} else {
-		float strand = sn_noise(UV2 * vec2(3.5, 34.0)) * 0.6 + sn_noise(UV2 * vec2(9.0, 70.0)) * 0.4;
+		float strand = 0.5;
+		if (near > 0.0) { strand = sn_noise(UV2 * vec2(3.5, 34.0)) * 0.6 + sn_noise(UV2 * vec2(9.0, 70.0)) * 0.4; }
 		col = mix(needle_col * (0.35 + 0.85 * open), tip_col, tip * 0.75);
 		col *= mix(1.0, 0.62 + 0.8 * strand, near);
 		col *= tone;

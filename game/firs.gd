@@ -5,6 +5,7 @@ extends RefCounted
 const Toy := preload("res://toy.gd")
 
 var rng := RandomNumberGenerator.new()
+var plain := false  # grow the same tree with fewer sides to every twig, for seeing from further off
 var tips := []  # [end of a bough, which way it points, how long], of the last tree grown
 
 
@@ -78,6 +79,9 @@ func _brush(t: Toy, a: Vector3, dir: Vector3, length: float, fat: float, sag: fl
 	var up := side.cross(dir).normalized()
 	var first := t.v.size()
 	var rings := [[0.0, 0.5], [0.22, 0.95], [0.52, 1.0], [0.8, 0.66], [1.0, 0.06]]
+	if plain:
+		rings = [[0.0, 0.5], [0.42, 1.0], [1.0, 0.06]]
+		seg = 4
 	for q in rings:
 		var s: float = q[0]
 		var r: float = q[1] * fat
@@ -145,13 +149,23 @@ func lush(tall: float, wide: float, gap: float, across: float, snowy: float) -> 
 				var c := root + fwd * len_ * 0.6 - Vector3.UP * sag * len_ * 0.3 + Vector3.UP * fat * 0.75
 				var keep := t.xf
 				t.xf = Transform3D(Basis(Vector3.UP, -a + PI * 0.5) * Basis(Vector3.RIGHT, 0.62), c)
-				t.ball(Vector3.ZERO, Vector3(len_ * rng.randf_range(0.15, 0.24), fat * rng.randf_range(0.45, 0.65), len_ * rng.randf_range(0.24, 0.34)), 12, 7)
+				t.ball(Vector3.ZERO, Vector3(len_ * rng.randf_range(0.15, 0.24), fat * rng.randf_range(0.45, 0.65), len_ * rng.randf_range(0.24, 0.34)), 6 if plain else 12, 4 if plain else 7)
 				t.xf = keep
 				t.mat = 3
 		y += gap * lerpf(1.0, 0.55, q)
 	t.col = Color(1.0, 1.0, 0.8)
 	_brush(t, Vector3.UP * tall * 0.95, Vector3(0.02, 1, 0.01).normalized(), tall * 0.055, wide * 0.018, 0.0, 1.0, 1.0)
 	return t.mesh()
+
+
+# The same tree twice: as it is from close by, and a plainer one for further off and for shadows.
+func lush_pair(tall: float, wide: float, gap: float, across: float, snowy: float) -> Array[ArrayMesh]:
+	var start := rng.state
+	plain = true
+	var far := lush(tall, wide, gap, across, snowy)
+	plain = false
+	rng.state = start
+	return [lush(tall, wide, gap, across, snowy), far]
 
 
 # mesh is one unit tall, or tall / unit if it was grown in metres.
@@ -161,9 +175,12 @@ func scatter(list: Array, mesh: ArrayMesh, unit := 1.0) -> MultiMesh:
 	mm.use_custom_data = true
 	mm.mesh = mesh
 	mm.instance_count = list.size()
+	var stands := []  # kept beside it, so the trees can be shared out later
 	for i in list.size():
 		var h: float = list[i][1] * unit
 		var fat := rng.randf_range(0.88, 1.18)
-		mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(h * fat, h, h * fat)), list[i][0]))
-		mm.set_instance_custom_data(i, Color(rng.randf(), rng.randf() * TAU, 0.0, 0.0))
+		stands.append([Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3(h * fat, h, h * fat)), list[i][0]), Color(rng.randf(), rng.randf() * TAU, 0.0, 0.0)])
+		mm.set_instance_transform(i, stands[i][0])
+		mm.set_instance_custom_data(i, stands[i][1])
+	mm.set_meta("stands", stands)
 	return mm

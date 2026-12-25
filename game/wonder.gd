@@ -46,6 +46,9 @@ var paths := []  # [points, half width]
 var village: RefCounted
 var village_mesh: ArrayMesh
 var tree_mesh: ArrayMesh
+var tree_plain: ArrayMesh  # the same tree, for further off and for its shadow
+var own_plain: Array[ArrayMesh] = []
+var shade_fir: ArrayMesh  # the simple fir that throws the shadows of the woods
 var bauble_mesh: ArrayMesh  # everything that hangs on the big tree, and its star
 var star_at := Vector3.ZERO
 var tree_points := PackedVector3Array()  # where the starlings settle on the big tree
@@ -298,7 +301,9 @@ func _village() -> void:
 func _big_tree() -> void:
 	var maker := Firs.new()
 	maker.rng.seed = 24
-	tree_mesh = maker.lush(TREE_H, TREE_R, 1.25, 1.9, 0.4)
+	var pair := maker.lush_pair(TREE_H, TREE_R, 1.25, 1.9, 0.4)
+	tree_mesh = pair[0]
+	tree_plain = pair[1]
 	var foot := Vector3(TREE.x, height(TREE.x, TREE.z) - 0.6, TREE.z)
 	var t := Toy.new()
 	var colours := [Color(0.76, 0.1, 0.12), Color(0.95, 0.72, 0.3), Color(0.86, 0.87, 0.92), Color(0.2, 0.42, 0.66), Color(0.7, 0.16, 0.3)]
@@ -462,13 +467,15 @@ func _woods() -> void:
 		own[int(q.y) % 2].append([Vector3(q.x, height(q.x, q.z) - 0.2, q.z), q.y])
 		shade_box(q.x, q.z, Vector2.ONE * q.y * 0.12, 0.0, q.y * 0.25, 0.7)
 	for k in 2:
-		var full := maker.lush(12.0, 3.9 + k * 0.5, 1.0, 1.35, 0.55)
-		firs_own.append(maker.scatter(own[k], full, 1.0 / 12.0))
+		var pair := maker.lush_pair(12.0, 3.9 + k * 0.5, 1.0, 1.35, 0.55)
+		firs_own.append(maker.scatter(own[k], pair[0], 1.0 / 12.0))
+		own_plain.append(pair[1])
 		trees.append_array(own[k])
 	for k in 3:
 		firs_near.append(maker.scatter(near[k], maker.tree(11 + k % 2, 9, 0.29 + k * 0.025, 6, 3)))
 		trees.append_array(near[k])
 	firs_far = maker.scatter(far, maker.tree(7, 7, 0.31, 4, 1, 0.024))
+	shade_fir = maker.tree(9, 7, 0.32, 4, 1, 0.024)
 	trees.append_array(far)
 
 

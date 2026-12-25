@@ -360,10 +360,8 @@ func _build_wonder() -> void:
 	hung.mesh = b.bauble_mesh
 	hung.material_override = story_mat
 	wonder.add_child(hung)
-	var big := MultiMeshInstance3D.new()
-	big.multimesh = _many(b.tree_mesh, [[Transform3D(Basis.IDENTITY, Wonder.TREE + Vector3.UP * (b.height(0, 0) - 0.6)), Color(0.5, 1.0, 0, 0)]])
-	big.material_override = fir_mat
-	wonder.add_child(big)
+	var stands := [[Transform3D(Basis.IDENTITY, Wonder.TREE + Vector3.UP * (b.height(0, 0) - 0.6)), Color(0.5, 1.0, 0, 0)]]
+	_near_and_far(b.tree_mesh, b.tree_plain, stands, 85.0)
 	_hang_lights(b.village)
 	figure_mat.shader = preload("res://shaders/figure.gdshader")
 	folk = Folk.new()
@@ -379,13 +377,20 @@ func _build_wonder() -> void:
 		wonder.add_child(lamp)
 		lamp.position = l[0]
 		village_lights.append(lamp)
-	for mm: MultiMesh in b.firs_near + b.firs_own + [b.firs_far]:
-		var fi := MultiMeshInstance3D.new()
-		fi.multimesh = mm
-		fi.material_override = fir_mat
-		if mm == b.firs_far:
-			fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		wonder.add_child(fi)
+	for k in b.firs_own.size():
+		for list in _split(b.firs_own[k], 0):
+			_near_and_far(b.firs_own[k].mesh, b.own_plain[k], list, 45.0)
+	# the woods are cut into slices like a cake, so the ones behind you cost nothing;
+	# a simple fir throws the shadow of each one
+	for mm: MultiMesh in b.firs_near:
+		for list in _split(mm, 8):
+			_show_many(mm.mesh, list, fir_mat)
+			_show_many(b.shade_fir, list, fir_mat).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+	for list in _split(b.firs_far, 8):
+		_show_many(b.firs_far.mesh, list, fir_mat)
+	b.firs_near.clear()
+	b.firs_own.clear()
+	b.firs_far = null
 	var g := Ground.new(560.0, Wonder.LIMIT, Wonder.CEILING)
 	g.add_surface(b.surface_grid)
 	for t in b.trees:
@@ -416,6 +421,33 @@ func _many(mesh: Mesh, list: Array) -> MultiMesh:
 		mm.set_instance_transform(i, list[i][0])
 		mm.set_instance_custom_data(i, list[i][1])
 	return mm
+
+
+# The trees of one mesh as lists for _many: in so many slices round the village, or one by one.
+func _split(mm: MultiMesh, slices: int) -> Array:
+	var lists := []
+	for i in slices if slices > 0 else mm.instance_count:
+		lists.append([])
+	var stands: Array = mm.get_meta("stands")
+	for i in stands.size():
+		var at: Vector3 = stands[i][0].origin
+		var k := i if slices == 0 else int((atan2(at.z, at.x) + PI) / TAU * slices) % slices
+		lists[k].append(stands[i])
+	return lists.filter(func(l): return not l.is_empty())
+
+
+# A full tree from close by, and beyond that its plainer twin, which also throws the shadow.
+func _near_and_far(full: Mesh, plain: Mesh, list: Array, away: float) -> void:
+	for k in 3:
+		var mi := _show_many(full if k == 0 else plain, list, fir_mat)
+		if k == 2:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		if k == 0:
+			mi.visibility_range_end = away
+			mi.visibility_range_end_margin = 4.0
+		elif k == 1:
+			mi.visibility_range_begin = away
+			mi.visibility_range_begin_margin = 4.0
 
 
 func _show_many(mesh: Mesh, list: Array, mat: Material) -> MultiMeshInstance3D:
@@ -609,6 +641,9 @@ func enter(where: String) -> void:
 	wonder.visible = place == WONDER
 	if place == WONDER:
 		m.sun.shadow_enabled = true  # long blue shadows on the snow
+	# two steps of shadow are enough here, and cost half as much as the city's four
+	m.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if place == WONDER else DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	m.sun.directional_shadow_max_distance = 200.0 if place == WONDER else 260.0
 	forest.visible = place == FOREST
 	forest_mirror.visible = place == FOREST
 	m.water_mat.set_shader_parameter("ice", 1.0 if place == FOREST else 0.0)
