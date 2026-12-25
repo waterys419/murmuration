@@ -31,6 +31,10 @@ var speed := 0.0
 var santa_wave := 0.0
 var santa_at := Vector3.ZERO
 var flights := 0
+var elves := []  # what each elf is busy with
+var elf_mm: MultiMesh
+var gift_mm: MultiMesh
+const ELF_SIZE := 1.12
 var _clock := 0.0
 
 
@@ -54,6 +58,7 @@ func build(where: RefCounted, still: Material, moving: Material) -> void:
 		p.y = land.height(p.x, p.z) - (0.92 * DEER_SIZE if rest[k][2] == 50 else 0.0)
 		deer.set_instance_transform(PAIRS * 2 + k, Transform3D(Basis(Vector3.UP, rest[k][1]).scaled(Vector3.ONE * DEER_SIZE), p))
 		deer.set_instance_custom_data(PAIRS * 2 + k, Color(0, 0, 0, rest[k][2]))
+	_elves(still, moving)
 	step(0.0, Vector3(0, 1e6, 0))
 
 
@@ -130,6 +135,7 @@ func step(dt: float, bird: Vector3) -> void:
 				strolled = 0.0
 	_pose_sleigh()
 	_pose_santa(dt, bird)
+	_pose_elves(dt, bird)
 
 
 # A place on the sleigh's way, facing along it. Past either end it carries straight on.
@@ -157,6 +163,7 @@ func _pose_sleigh() -> void:
 	here.basis = here.basis * Basis(Vector3(0, 0, 1), -bend * 0.55 * up)
 	here.origin.y += 0.12 * sin(_clock * 1.1) * up
 	sleigh.transform = here
+	var team: Array[Transform3D] = []
 	var brisk := clampf(speed / 7.0, 0.0, 1.0) if state == FLY else 0.0
 	for k in PAIRS:
 		var f := _on_way(along + 5.6 + k * 3.3)
@@ -167,6 +174,7 @@ func _pose_sleigh() -> void:
 			var at := f.origin + f.basis.x * off
 			if up < 0.01:
 				at.y = land.height(at.x, at.z)
+			team.append(Transform3D(f.basis, at))
 			deer.set_instance_transform(i, Transform3D(f.basis.scaled(Vector3.ONE * DEER_SIZE), at))
 			deer.set_instance_custom_data(i, Color(fmod(along * 0.62 + i * 0.9, TAU), brisk, 0.0, i))
 			# a red trace from the sleigh, or from the deer behind
@@ -175,8 +183,7 @@ func _pose_sleigh() -> void:
 			if k == 0:
 				from = here * Vector3(off * 0.5, 1.5, 2.9)
 			else:
-				var b := deer.get_instance_transform(i - 2)
-				from = b.origin + b.basis.orthonormalized() * Vector3(-off * 0.36, 1.72, 0.2)
+				from = team[i - 2] * Vector3(-off * 0.36, 1.72, 0.2)
 			var d := to - from
 			traces.set_instance_transform(i, Transform3D(Basis.looking_at(-d, Vector3.UP).scaled_local(Vector3(0.05, 0.05, d.length())), from))
 
@@ -212,6 +219,96 @@ func seat() -> Transform3D:
 	return Transform3D(s.basis * Basis(Vector3.UP, PI), s * Vector3(0, 3.42, -1.35))
 
 
+# ---------------------------------------------------------------- the elves
+
+func _elves(still: Material, moving: Material) -> void:
+	var g := func(points: Array) -> Curve3D:
+		var on := []
+		for q: Vector2 in points:
+			on.append(Vector3(q.x, land.height(q.x, q.y), q.y))
+		var c := Curve3D.new()
+		_curve(on, false, c)
+		return c
+	# carrying presents from the workshop to the tree, to the sleigh and round the square
+	elves.append({"do": "carry", "way": g.call([Vector2(1.5, -49), Vector2(2, -36), Vector2(2.5, -22), Vector2(6, -16), Vector2(9, -13)]), "at": 4.0, "coat": 0})
+	elves.append({"do": "carry", "way": g.call([Vector2(3, -49.5), Vector2(13, -47.5), Vector2(23, -52), Vector2(28, -60), Vector2(32, -67)]), "at": 20.0, "coat": 1})
+	elves.append({"do": "carry", "way": g.call([Vector2(-1.5, -49), Vector2(-3, -34), Vector2(-7, -20), Vector2(-16.5, -8), Vector2(-17.5, 3), Vector2(-13, 8)]), "at": 50.0, "coat": 3})
+	elves.append({"do": "carry", "way": g.call([Vector2(17.5, 25), Vector2(14, 16), Vector2(18, 4), Vector2(15.5, -5), Vector2(12.5, -6)]), "at": 12.0, "coat": 2})
+	for k in 4:
+		elves.append({"do": "skate", "a": k * 1.7, "r": Vector2(6.5 + k * 2.4, 5.0 + k * 2.6), "spin": [1.0, -0.8, 0.7, -0.6][k], "coat": (k + 2) % 6})
+	var s: Vector2 = Wonder.HALF_MAN
+	elves.append({"do": "build", "spot": s + Vector2(1.75, 0.5), "look": s, "coat": 4})
+	elves.append({"do": "build", "spot": s + Vector2(-1.2, 1.6), "look": s, "coat": 0})
+	elves.append({"do": "stand", "spot": Wonder.FIRE + Vector2(2.6, -1.4), "look": Wonder.FIRE, "pose": 1, "coat": 5})
+	elves.append({"do": "stand", "spot": Vector2(-10.5, 16.5), "look": Vector2(-20, 30), "pose": 0, "coat": 1})
+	elves.append({"do": "stand", "spot": Vector2(Wonder.WORKSHOP.x + 16.2, Wonder.WORKSHOP.z + 6.4), "look": Vector2(Wonder.WORKSHOP.x + 14.5, Wonder.WORKSHOP.z + 4.6), "pose": 1, "coat": 3})
+	for e in elves:
+		e.wave = 0.0
+		e.turn = 0.0
+	elf_mm = _group(_elf(), elves.size(), moving)
+	var v: RefCounted = Wonder.Village.new()
+	v.gift(Transform3D.IDENTITY, Vector3(0.82, 0.66, 0.7), Color(0.86, 0.2, 0.2), Color(0.97, 0.86, 0.6))
+	gift_mm = _group(v.t.mesh(), 4, still)
+
+
+func _pose_elves(dt: float, bird: Vector3) -> void:
+	for i in elves.size():
+		var e: Dictionary = elves[i]
+		var at := Transform3D.IDENTITY
+		var ph := 0.0
+		var go := 0.0
+		var pose := 0
+		var holds := false
+		match e.do:
+			"carry":
+				var full: float = e.way.get_baked_length()
+				e.at = fmod(float(e.at) + dt * 2.0 * (1.0 - e.wave), full * 2.0 + 8.0)
+				var q: float = e.at
+				# there with the present, a moment's rest, back for the next one
+				var there := q < full + 4.0
+				var d := minf(q, full) if there else maxf(full * 2.0 + 4.0 - q, 0.0)
+				at = _walker(d, e.way)
+				var walking := (q < full) or (q > full + 4.0 and q < full * 2.0 + 4.0)
+				if not there:
+					at.basis = at.basis * Basis(Vector3.UP, PI)
+				holds = q < full + 2.0
+				pose = 1 if holds else 0
+				go = (1.0 if walking else 0.0) * (1.0 - e.wave)
+				ph = d * 2.3
+			"skate":
+				e.a = float(e.a) + dt * float(e.spin) * 0.42
+				var a: float = e.a
+				var r: Vector2 = e.r
+				var c: Vector3 = Wonder.POND
+				var here := Vector3(c.x + cos(a) * r.x + 2.0 * sin(a * 0.31 + i), 0.02, c.z + sin(a) * r.y)
+				var d := Vector3(-sin(a) * r.x + 0.62 * cos(a * 0.31 + i), 0, cos(a) * r.y) * signf(e.spin)
+				at = Transform3D(Basis.looking_at(-d.normalized(), Vector3.UP) * Basis(Vector3(0, 0, 1), 0.2 * signf(e.spin) + 0.07 * sin(_clock * 1.7 + i)), here)
+				pose = 3
+				ph = _clock * 1.7 + i
+			_:
+				var p: Vector2 = e.spot
+				var to: Vector2 = e.look - p
+				at = Transform3D(Basis(Vector3.UP, atan2(to.x, to.y)), Vector3(p.x, land.height(p.x, p.y), p.y))
+				pose = 2 if e.do == "build" else int(e.pose)
+				ph = i * 1.3
+		var near := bird.distance_to(at.origin) < 15.0
+		e.wave = move_toward(e.wave, 1.0 if near else 0.0, dt * 2.0)
+		if e.wave > 0.0 and e.do != "skate":
+			# turn to look at the bird
+			var to := bird - at.origin
+			var want := angle_difference(atan2(at.basis.z.x, at.basis.z.z), atan2(to.x, to.z))
+			e.turn = lerp_angle(e.turn, want, minf(dt * 4.0, 1.0)) if near else e.turn
+			at.basis = at.basis * Basis(Vector3.UP, float(e.turn) * smoothstep(0.0, 1.0, e.wave))
+		elif e.wave <= 0.0:
+			e.turn = 0.0
+		e.pos = at.origin
+		elf_mm.set_instance_transform(i, at.scaled_local(Vector3.ONE * ELF_SIZE))
+		elf_mm.set_instance_custom_data(i, Color(fmod(ph, TAU), go, e.wave, pose * 10 + int(e.coat)))
+		if i < 4:
+			var box := at * Transform3D(Basis.IDENTITY, Vector3(0, 1.12, 0.86))
+			gift_mm.set_instance_transform(i, box if holds else Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 0.001), at.origin - Vector3.UP * 3.0))
+
+
 # ---------------------------------------------------------------- the figures
 
 func _limb(k: Toy, x: float, y: float, z: float, which: int) -> void:
@@ -228,10 +325,10 @@ func _face(k: Toy, c: Vector3, r: float) -> void:
 		k.ball(c + Vector3(s * 0.52, -0.2, 0.76) * r, Vector3(0.2, 0.15, 0.1) * r, 12, 7)
 	k.paint(Color(0.09, 0.07, 0.08), Toy.GLOSS)
 	for s: float in [-1.0, 1.0]:
-		k.ball(c + Vector3(s * 0.33, 0.12, 0.88) * r, Vector3(0.115, 0.155, 0.08) * r, 12, 8)
+		k.ball(c + Vector3(s * 0.33, 0.1, 0.89) * r, Vector3(0.12, 0.165, 0.09) * r, 14, 10)
 	k.paint(Color(1, 1, 1), Toy.BULB, -0.1)
 	for s: float in [-1.0, 1.0]:
-		k.ball(c + Vector3(s * 0.33 + 0.04, 0.18, 0.955) * r, Vector3.ONE * 0.032 * r, 6, 4)
+		k.ball(c + Vector3(s * 0.33 + 0.045, 0.165, 0.968) * r, Vector3.ONE * 0.032 * r, 6, 4)
 
 
 # A soft pointed hat with a fur band that flops over to one side.
@@ -244,10 +341,73 @@ func _hat(k: Toy, c: Vector3, r: float, tint: Color, ex: float, flop: float) -> 
 	var rr := []
 	for i in 21:
 		var a := TAU * i / 20.0
-		ring.append(c + Vector3(cos(a) * 0.95, 0.36 - 0.1 * sin(a), sin(a) * 0.93) * r)
+		ring.append(c + Vector3(cos(a) * 0.95, 0.4 + 0.15 * sin(a), sin(a) * 0.9) * r)
 		rr.append(r * (0.19 + 0.012 * sin(a * 7.0)))
 	k.tube(ring, rr, 9, false)
 	k.ball(c + Vector3(1.12 * flop, 1.38, -0.52) * r, Vector3.ONE * r * 0.24, 14, 9)
+
+
+# An elf, small and round: a big head, a flared coat, striped stockings and curled boots.
+func _elf() -> ArrayMesh:
+	var k := Toy.new()
+	k.jointed = true
+	for s: float in [-1.0, 1.0]:
+		_limb(k, s * 0.2, 0.78, 0, 3 if s < 0.0 else 4)
+		k.paint(Color.WHITE, Toy.CANDY)
+		k.tube([Vector3(s * 0.2, 0.8, 0), Vector3(s * 0.21, 0.26, 0)], [0.125, 0.11], 10, true)
+		k.paint(Color(0.2, 0.36, 0.28), Toy.CLOTH, 2.0)
+		k.tube([Vector3(s * 0.21, 0.3, 0), Vector3(s * 0.21, 0.13, 0.03), Vector3(s * 0.22, 0.12, 0.26), Vector3(s * 0.22, 0.2, 0.44), Vector3(s * 0.22, 0.34, 0.47)], [0.15, 0.15, 0.13, 0.075, 0.035], 11, true)
+		k.paint(GOLD, Toy.GLOSS)
+		k.ball(Vector3(s * 0.22, 0.39, 0.46), Vector3.ONE * 0.062, 10, 7)
+	k.pivot = Vector4.ZERO
+	k.paint(Color.WHITE, Toy.CLOTH, 1.0)
+	k.lathe([Vector2(0.3, 0.64), Vector2(0.56, 0.64), Vector2(0.55, 0.76), Vector2(0.46, 1.0), Vector2(0.41, 1.2), Vector2(0.36, 1.4), Vector2(0.24, 1.55), Vector2(0.1, 1.6)], 24)
+	k.paint(FUR, Toy.SNOW)
+	k.lathe([Vector2(0.48, 0.56), Vector2(0.6, 0.58), Vector2(0.63, 0.65), Vector2(0.58, 0.72), Vector2(0.5, 0.72)], 24)
+	k.paint(BLACK, Toy.GLOSS)
+	k.lathe([Vector2(0.45, 1.0), Vector2(0.485, 1.01), Vector2(0.47, 1.11), Vector2(0.42, 1.12)], 24)
+	k.paint(GOLD, Toy.GLOSS)
+	k.box(Vector3(0, 1.06, 0.475), Vector3(0.17, 0.14, 0.05), 0.02)
+	for y in [1.24, 1.38]:
+		k.ball(Vector3(0, y, 0.41 - (y - 1.24) * 0.3), Vector3(0.05, 0.05, 0.035), 9, 6)
+	# a pointed collar, each tip with a tiny bell
+	for i in 8:
+		var a := TAU * i / 8.0
+		var d := Vector3(sin(a), 0, cos(a))
+		k.paint(Color.WHITE, Toy.CLOTH, 2.0)
+		k.tube([d * 0.16 + Vector3.UP * 1.56, d * 0.36 + Vector3.UP * 1.47, d * 0.5 + Vector3.UP * 1.33], [0.12, 0.1, 0.025], 8, true, 0.4, Vector3(cos(a), 0, -sin(a)))
+		k.paint(GOLD, Toy.GLOSS)
+		k.ball(d * 0.51 + Vector3.UP * 1.3, Vector3.ONE * 0.036, 8, 5)
+	for s: float in [-1.0, 1.0]:
+		_limb(k, s * 0.33, 1.4, 0, 1 if s < 0.0 else 2)
+		k.paint(Color.WHITE, Toy.CLOTH, 1.0)
+		k.tube([Vector3(s * 0.3, 1.41, 0), Vector3(s * 0.47, 1.2, 0.03), Vector3(s * 0.54, 0.96, 0.08)], [0.135, 0.13, 0.125], 11, true)
+		k.paint(FUR, Toy.SNOW)
+		k.ball(Vector3(s * 0.55, 0.92, 0.09), Vector3(0.155, 0.075, 0.15), 12, 7)
+		k.paint(Color.WHITE, Toy.CLOTH, 2.0)
+		k.ball(Vector3(s * 0.56, 0.79, 0.11), Vector3(0.105, 0.13, 0.115), 12, 8)
+		k.ball(Vector3(s * 0.5, 0.83, 0.19), Vector3(0.05, 0.08, 0.055), 8, 6)
+	_limb(k, 0, 1.56, 0, 5)
+	var c := Vector3(0, 2.02, 0.03)
+	var r := 0.52
+	_face(k, c, r)
+	k.paint(Color(0.72, 0.24, 0.22), Toy.CLOTH)
+	var smile := []
+	for i in 9:
+		var a := lerpf(-0.42, 0.42, i / 8.0)
+		smile.append(c + Vector3(sin(a) * 0.8, -0.32 - cos(a) * 0.3 + 0.2, sqrt(1.0 - 0.64 * sin(a) * sin(a) - 0.17) + 0.02) * r)
+	k.tube(smile, [0.01, 0.017, 0.021, 0.023, 0.024, 0.023, 0.021, 0.017, 0.01], 6, true)
+	k.paint(SKIN, Toy.CLOTH)
+	for s: float in [-1.0, 1.0]:
+		k.tube([c + Vector3(s * 0.86, 0.0, 0.0) * r, c + Vector3(s * 1.16, 0.14, -0.06) * r, c + Vector3(s * 1.52, 0.42, -0.14) * r], [0.2 * r, 0.17 * r, 0.03 * r], 9, true, 0.55, Vector3.UP)
+	k.paint(Color(0.68, 0.4, 0.2), Toy.CLOTH)
+	for i in 7:
+		var a := lerpf(-1.0, 1.0, i / 6.0)
+		k.ball(c + Vector3(sin(a) * 0.86, 0.36 - absf(a) * 0.12, cos(a) * 0.82) * r, Vector3(0.2, 0.17, 0.16) * r, 10, 7)
+	for s: float in [-1.0, 1.0]:
+		k.tube([c + Vector3(s * 0.2, 0.36, 0.94) * r, c + Vector3(s * 0.34, 0.4, 0.9) * r, c + Vector3(s * 0.46, 0.34, 0.85) * r], [0.02, 0.026, 0.014], 6, true)
+	_hat(k, c, r * 1.02, Color.WHITE, 1.0, 1.0)
+	return k.mesh()
 
 
 func _santa() -> ArrayMesh:

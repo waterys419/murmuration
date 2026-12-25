@@ -1684,14 +1684,16 @@ func _check_calm() -> void:
 		var lowest := INF
 		var furthest := 0.0
 		var fastest := 0.0
+		var went := 0.0
 		for i in 60 * 40:
 			m._fly(1.0 / 60.0)
 			var p: Vector3 = m.pilot.pos
 			lowest = minf(lowest, p.y - g.height(p.x, p.z))
 			furthest = maxf(furthest, Vector2(p.x, p.z).length())
+			went = maxf(went, p.distance_to(start))  # it may come round again to where it began
 			if i > 180:
 				fastest = maxf(fastest, m.pilot.speed)
-		_calm_check(c.drifting and m.pilot.pos.distance_to(start) > 40.0, label + "drift travels (%s to %s)" % [str(start.round()), str(m.pilot.pos.round())])
+		_calm_check(c.drifting and went > 40.0, label + "drift travels (%.0f)" % went)
 		_calm_check(lowest > 0.5 and furthest < g.limit * 0.8 and fastest < m.Pilot.TUNE[m.Pilot.BIRD].cruise, label + "drift stays slow, low and inside (%.1f, %.0f, %.1f)" % [lowest, furthest, fastest])
 		_hold(KEY_A, true)
 		m._fly(1.0 / 60.0)
@@ -1977,6 +1979,27 @@ func _check_wonder() -> void:
 			break
 	_calm_check(folk.flights == trips + 1 and folk.state == folk.ALIGHT and highest > 45.0 and fastest < 12.5, "Santa flies one slow round (%.0f, %.1f)" % [highest, fastest])
 	_calm_check(folk.sleigh.position.distance_to(home) < 1.0 and lowest_deer > -1.5, "and lands where he started (%.1f, %.1f)" % [folk.sleigh.position.distance_to(home), lowest_deer])
+	# elves: they keep moving, carry presents, stay on the ice, and wave at a low bird
+	_calm_check(folk.elves.size() >= 12, "elves at home")
+	var was := []
+	for i in folk.elves.size():
+		was.append(folk.elves[i].pos)
+	var on_ice := true
+	var moved_elves := 0
+	for k in 400:
+		folk.step(0.05, far_off)
+		for i in folk.elves.size():
+			if folk.elves[i].do == "skate":
+				var q: Vector3 = folk.elves[i].pos
+				on_ice = on_ice and c.Wonder.pond_edge(q.x, q.z) < -1.0
+	for i in folk.elves.size():
+		if folk.elves[i].pos.distance_to(was[i]) > 0.5:
+			moved_elves += 1
+		_calm_check(folk.elves[i].wave == 0.0, "no wave without a bird")
+	_calm_check(moved_elves >= 6 and on_ice, "elves carry and skate (%d)" % moved_elves)
+	for i in 30:
+		folk.step(0.05, folk.elves[8].pos + Vector3(0, 6, 3))
+	_calm_check(folk.elves[8].wave == 1.0, "an elf waves at a low bird")
 	# ride along on the sack of presents
 	folk.state = folk.FLY
 	folk.along = 250.0

@@ -70,7 +70,7 @@ vec3 bump(vec3 n, vec3 p, float h, float hx, float hy) {
 
 #ifdef FIGURE
 uniform float clock = 0.0;
-varying float who;
+varying flat float who;
 vec3 turn_x(vec3 p, float a) { float s = sin(a); float c = cos(a); return vec3(p.x, p.y * c - p.z * s, p.y * s + p.z * c); }
 vec3 turn_z(vec3 p, float a) { float s = sin(a); float c = cos(a); return vec3(p.x * c - p.y * s, p.x * s + p.y * c, p.z); }
 // INSTANCE_CUSTOM: r step phase, g how briskly, b wave, a colours + 10 * pose
@@ -116,7 +116,7 @@ void joints(inout vec3 v, inout vec3 nn, vec4 j, vec4 how) {
 	v.y += abs(cos(ph)) * 0.07 * go;
 }
 vec3 coat(float k) {
-	int i = int(mod(k, 10.0) + 0.1);
+	int i = int(mod(floor(k + 0.5), 10.0) + 0.1) % 6;
 	if (i == 0) { return vec3(0.76, 0.14, 0.16); }
 	if (i == 1) { return vec3(0.16, 0.47, 0.32); }
 	if (i == 2) { return vec3(0.2, 0.42, 0.68); }

@@ -53,6 +53,7 @@ const LAMPS := [
 	Vector2(24, 7), Vector2(-24, 6), Vector2(12, 22), Vector2(-9, 23), Vector2(23, -13), Vector2(-23, -13),
 	Vector2(6.5, -33), Vector2(-6.5, -33), Vector2(-27, 24), Vector2(19, -52),
 ]
+const HALF_MAN := Vector2(-31, 11)  # the snowman the elves are still building
 const FIRE := Vector2(20, 33)
 
 
@@ -281,6 +282,7 @@ func _village() -> void:
 	village.snowman(14.5, -23.5, -0.5, 1.15, Color(0.16, 0.17, 0.22), Color(0.2, 0.45, 0.62))
 	village.snowman(-24.5, -21.5, 0.75, 1.0, Color(0.45, 0.16, 0.2), Color(0.85, 0.6, 0.22))
 	village.snowman(-25, 52, 1.9, 1.05, Color(0.2, 0.32, 0.28), Color(0.78, 0.2, 0.2))
+	village.snowman(HALF_MAN.x, HALF_MAN.y, 1.2, 1.0, Color.BLACK, Color.RED, false)
 	village.campfire(FIRE.x, FIRE.y)
 	village.fence([Vector2(-68, 28), Vector2(-60, 22), Vector2(-50, 19.5)])
 	village.fence([Vector2(48, 25), Vector2(55, 23), Vector2(62, 24)])
