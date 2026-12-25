@@ -702,6 +702,9 @@ func set_place(next: String) -> void:
 		at.y = maxf(at.y, g.height(at.x, at.z) + 12.0)
 		pilot.landing.reset()
 		pilot.pos = at
+		if pilot.speed < pilot.TUNE[pilot.mode].slow: # it was standing
+			pilot.speed = pilot.TUNE[pilot.mode].cruise
+		pilot.vel = pilot.forward() * pilot.speed
 		pilot.lowest = INF
 		cam.global_position = at - pilot.forward() * fly_dist[pilot.mode] + Vector3(0, 3, 0)
 	place_buttons[place].set_pressed_no_signal(true)
@@ -1435,6 +1438,9 @@ func toggle_menu() -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_reset_pad()
+		# a button let go outside the window never reaches us
+		lhold = false
+		rdrag = false
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
 		get_tree().quit()
 

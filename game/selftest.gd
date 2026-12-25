@@ -1360,6 +1360,27 @@ func _check_landing() -> void:
 			_fly_check(l.state == l.AIR and not hero.legs.visible and p.pos.y > floor_y + 3.0, label + "back in flight")
 			m.fly_override = {}
 			m.stop_flying()
+	# changing place while standing goes on at flying speed
+	for kind in [m.Pilot.BIRD, m.Pilot.HAWK]:
+		m.set_place(m.LAKE)
+		m.start_flying(kind)
+		m.fly_override = {"steer": Vector2.ZERO}
+		m._land_button()
+		for i in 2400:
+			m._fly(DT)
+			if m.pilot.landing.state == m.pilot.landing.REST:
+				break
+		_fly_check(m.pilot.speed == 0.0, "standing before the place change %s" % kind)
+		m.set_place(m.MARSH)
+		var slow: float = m.pilot.TUNE[kind].slow
+		_fly_check(m.pilot.speed >= slow and m.pilot.vel.length() >= slow and m.pilot.landing.state == m.pilot.landing.AIR, "a new place from a perch goes on flying %s" % kind)
+		m.fly_override = {}
+		m.stop_flying()
+	# a mouse button let go outside the window
+	m.lhold = true
+	m.rdrag = true
+	m._notification(NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_fly_check(not m.lhold and not m.rdrag, "losing focus lets go of the mouse")
 	m.set_place(m.MARSH)
 	_p("landing checks complete")
 
