@@ -33,6 +33,7 @@ var rng := RandomNumberGenerator.new()
 var calm := ""  # which calm place we are in, or nothing
 var height := 0.0  # 0 low down, 1 high up: warm and muffled below, wide and airy above
 var hush := 0.0  # inside a cloud everything goes soft
+var emerge := 0.0  # just out of a cloud: the air opens up, like a breath
 var notes: Array = []  # [phase, freq, age, amp, kind]  kind 0 = a pond note, 1 = a far chime
 const MAX_VOICES := 4
 var _crickets: Array[PackedFloat32Array] = []
@@ -84,6 +85,7 @@ func _process(dt: float) -> void:
 	var frames := pb.get_frames_available()
 	if calm != "":
 		_process_calm_timers(dt)
+		emerge = maxf(emerge - dt / 3.0, 0.0)
 		var k := notes.size() - 1
 		while k >= 0:
 			if notes[k][2] > 6.0:
@@ -274,7 +276,7 @@ func _calm_sample(wn: float, inv: float, air: float) -> Vector2:
 		# almost silent: a thin, high wind
 		_hi += (wn - _hi) * 0.45
 		amb = air * 0.25
-		clear = (wn - _hi) * 0.012 * (0.6 + 0.4 * sin(t * 0.17)) * (1.0 - 0.7 * _cur_hush)
+		clear = (wn - _hi) * (0.012 + 0.02 * sin(PI * emerge)) * (0.6 + 0.4 * sin(t * 0.17)) * (1.0 - 0.7 * _cur_hush)
 	elif calm == "snowy forest":
 		# the muffled quiet of snow, and a soft wind in the pines
 		_p1 += (wn - _p1) * 0.13

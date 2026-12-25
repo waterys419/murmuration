@@ -5,6 +5,7 @@ extends Node
 ## Nothing hunts here and nothing flashes. The old places never call into this file.
 
 const Meadow := preload("res://meadow.gd")
+const Clouds := preload("res://clouds.gd")
 const Ground := preload("res://ground.gd")
 const MEADOW := "firefly meadow"
 const CLOUDS := "above the clouds"
@@ -54,18 +55,47 @@ const SKY_MOODS := {
 		},
 	},
 }
+const CLOUD_MOODS := {
+	"golden hour": {
+		"zenith": Color(0.3, 0.43, 0.7), "mid": Color(0.82, 0.66, 0.74), "horizon": Color(1.0, 0.74, 0.52),
+		"sun": Color(1.0, 0.78, 0.56), "cloud_lit": Color(1.0, 0.84, 0.74), "cloud_dark": Color(0.66, 0.55, 0.66),
+		"deep": Color(0.2, 0.18, 0.25), "bird": Color(0.07, 0.05, 0.07), "cover": 0.16, "elev": 4.0, "az": 110.0,
+		"glow": 1.0, "fog": 0.0011, "light": 1.25, "sun_size": 1.7,
+	},
+	"blue dusk": {
+		"zenith": Color(0.24, 0.34, 0.62), "mid": Color(0.76, 0.6, 0.76), "horizon": Color(0.98, 0.66, 0.68),
+		"sun": Color(1.0, 0.7, 0.64), "cloud_lit": Color(1.0, 0.76, 0.78), "cloud_dark": Color(0.58, 0.5, 0.66),
+		"deep": Color(0.18, 0.16, 0.25), "bird": Color(0.06, 0.045, 0.07), "cover": 0.22, "elev": 1.5, "az": 100.0,
+		"glow": 0.9, "fog": 0.0012, "light": 1.0, "sun_size": 1.9,
+	},
+	"storm coming": {
+		"zenith": Color(0.42, 0.45, 0.6), "mid": Color(0.76, 0.68, 0.72), "horizon": Color(0.95, 0.8, 0.68),
+		"sun": Color(1.0, 0.84, 0.66), "cloud_lit": Color(0.95, 0.86, 0.8), "cloud_dark": Color(0.68, 0.62, 0.68),
+		"deep": Color(0.25, 0.23, 0.28), "bird": Color(0.08, 0.065, 0.08), "cover": 0.45, "elev": 6.0, "az": 115.0,
+		"glow": 0.6, "fog": 0.0024, "light": 0.95, "sun_size": 2.2,
+	},
+	"first snow": {
+		"zenith": Color(0.4, 0.56, 0.82), "mid": Color(0.86, 0.78, 0.7), "horizon": Color(1.0, 0.86, 0.6),
+		"sun": Color(1.0, 0.88, 0.62), "cloud_lit": Color(1.0, 0.92, 0.78), "cloud_dark": Color(0.72, 0.66, 0.66),
+		"deep": Color(0.25, 0.24, 0.27), "bird": Color(0.07, 0.06, 0.06), "cover": 0.12, "elev": 10.0, "az": 120.0,
+		"glow": 1.0, "fog": 0.0009, "light": 1.4, "sun_size": 1.5,
+	},
+}
 # Later in the night everything settles a little deeper, but never goes black.
 const NIGHT := {
 	MEADOW: {"zenith": Color(0.012, 0.02, 0.06), "mid": Color(0.04, 0.055, 0.12), "horizon": Color(0.12, 0.11, 0.16),
 		"sun": Color(0.6, 0.62, 0.75), "cloud_lit": Color(0.18, 0.18, 0.24), "cloud_dark": Color(0.03, 0.035, 0.06),
 		"deep": Color(0.005, 0.008, 0.016), "bird": Color(0.008, 0.008, 0.012)},
+	CLOUDS: {"zenith": Color(0.02, 0.035, 0.09), "mid": Color(0.07, 0.09, 0.18), "horizon": Color(0.2, 0.18, 0.28),
+		"sun": Color(0.45, 0.5, 0.7), "cloud_lit": Color(0.2, 0.22, 0.32), "cloud_dark": Color(0.05, 0.06, 0.1),
+		"deep": Color(0.02, 0.025, 0.05), "bird": Color(0.01, 0.01, 0.018)},
 }
-const ROOST_SAY := {MEADOW: "down they go, into the round bushes"}
-const NIGHT_SAY := {MEADOW: "all settled. the fireflies keep watch"}
+const ROOST_SAY := {MEADOW: "down they go, into the round bushes", CLOUDS: "down they go, onto the mountain's shoulder"}
+const NIGHT_SAY := {MEADOW: "all settled. the fireflies keep watch", CLOUDS: "all settled. the stars come out over the clouds"}
 # How high the flock roams and how low it dips in each place, over its roost ground.
-const FLOCK := {MEADOW: Vector2(20.0, 5.0)}
+const FLOCK := {MEADOW: Vector2(20.0, 5.0), CLOUDS: Vector2(15.0, 5.0)}
 # Birds lower than this light up the place below them.
-const LOW := {MEADOW: 16.0}
+const LOW := {MEADOW: 16.0, CLOUDS: 12.0}
 
 var m: Node3D
 var built_meadow: RefCounted
@@ -78,6 +108,15 @@ var far_mat: ShaderMaterial
 var grass_mat := ShaderMaterial.new()
 var firefly_mat := ShaderMaterial.new()
 var fireflies: GPUParticles3D
+var built_clouds: RefCounted
+var clouds := Node3D.new()
+var sea_mat := ShaderMaterial.new()
+var far_sea_mat: ShaderMaterial
+var tower_mat: ShaderMaterial
+var peak_mat := ShaderMaterial.new()
+var far_peak_mat: ShaderMaterial
+var in_cloud := 0.0  # how far the camera is inside the cloud, 0 to 1
+var veil: ColorRect  # the soft pale light inside a cloud, over the view but under the menu
 var wake_mats: Array[ShaderMaterial] = []
 
 var place := ""
@@ -119,7 +158,7 @@ func label(where: String, preset: String) -> String:
 
 func palette(where: String, preset: String) -> Dictionary:
 	var p: Dictionary = BASE.duplicate()
-	p.merge(SKY_MOODS[where][preset], true)
+	p.merge((CLOUD_MOODS if where == CLOUDS else SKY_MOODS[where])[preset], true)
 	return p
 
 
@@ -148,6 +187,16 @@ func build(main: Node3D, mirror: Node3D) -> void:
 	wake_img = Image.create_from_data(WAKE_N, WAKE_N, false, Image.FORMAT_RGBAF, wake_data.to_byte_array())
 	wake_tex = ImageTexture.create_from_image(wake_img)
 	_build_meadow(mirror)
+	_build_clouds()
+	var layer := CanvasLayer.new()
+	layer.layer = 0
+	add_child(layer)
+	veil = ColorRect.new()
+	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
+	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	veil.color = Color(1, 1, 1, 0)
+	veil.visible = false
+	layer.add_child(veil)
 	for mat in wake_mats:
 		mat.set_shader_parameter("wake_tex", wake_tex)
 		mat.set_shader_parameter("wake_half", WAKE_HALF)
@@ -224,6 +273,38 @@ func _build_meadow(mirror: Node3D) -> void:
 	m.grounds[MEADOW] = g
 
 
+func _build_clouds() -> void:
+	var b := Clouds.new()
+	b.build()
+	built_clouds = b
+	m.add_child(clouds)
+	clouds.visible = false
+	sea_mat.shader = preload("res://shaders/cloud_sea.gdshader")
+	sea_mat.set_shader_parameter("peaks", PackedVector4Array([
+		Vector4(Clouds.PEAK.x, Clouds.PEAK.z, Clouds.PEAK_R * 0.75, 0), Vector4(Clouds.FAR_PEAK.x, Clouds.FAR_PEAK.z, Clouds.FAR_PEAK_R * 0.75, 0)]))
+	far_sea_mat = sea_mat.duplicate()
+	far_sea_mat.set_shader_parameter("kind", 1)
+	tower_mat = sea_mat.duplicate()
+	tower_mat.set_shader_parameter("kind", 2)
+	peak_mat.shader = preload("res://shaders/peak.gdshader")
+	far_peak_mat = peak_mat.duplicate()
+	far_peak_mat.set_shader_parameter("far", 1.0)
+	wake_mats.append(sea_mat)
+	for pair in [[b.sea_mesh, sea_mat], [b.far_sea_mesh, far_sea_mat], [b.tower_mesh, tower_mat], [b.peaks_mesh, peak_mat], [b.far_peaks_mesh, far_peak_mat]]:
+		var mi := MeshInstance3D.new()
+		mi.mesh = pair[0]
+		mi.material_override = pair[1]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		clouds.add_child(mi)
+	var g := Ground.new(900.0, Clouds.LIMIT, 230.0)
+	g.water = Clouds.FLOOR
+	g.perch_floor = Clouds.TOP + 1.5
+	for pg in b.peak_grids:
+		g.add_surface(pg[0], pg[1])
+	g.set_landing_mesh(b.peaks_mesh)
+	m.grounds[CLOUDS] = g
+
+
 # ---------------------------------------------------------------- entering a place
 
 func enter(where: String) -> void:
@@ -232,6 +313,11 @@ func enter(where: String) -> void:
 	meadow.visible = here
 	meadow_mirror.visible = here
 	fireflies.emitting = here
+	clouds.visible = place == CLOUDS
+	in_cloud = 0.0
+	m.env.fog_sky_affect = 0.0
+	if veil:
+		veil.visible = false
 	if place == "":
 		drifting = false
 		ripples.clear()
@@ -255,6 +341,7 @@ func mirror_visible() -> bool:
 func roost_site() -> Vector3:
 	match place:
 		MEADOW: return Meadow.ROOST
+		CLOUDS: return Clouds.ROOST
 	return Vector3.ZERO
 
 
@@ -264,6 +351,15 @@ func step(dt: float) -> void:
 	clock += dt
 	if place == "":
 		return
+	if place == CLOUDS:
+		var cp: Vector3 = m.cam.global_position
+		var depth := maxf(smoothstep(Clouds.TOP + 4.0, Clouds.TOP - 7.0, cp.y), Clouds.in_tower(cp))
+		var was := in_cloud
+		in_cloud = move_toward(in_cloud, depth, dt * 0.9)
+		m.sound.hush = in_cloud
+		# coming back out is like taking a breath: the air opens up for a moment
+		if was > 0.4 and in_cloud <= 0.4:
+			m.sound.emerge = 1.0
 	var k := breath_k()
 	breath = sin(clock * TAU / BREATH_PERIOD) * k
 	m.flock.breath = breath
@@ -420,20 +516,27 @@ func drift_steer(p: RefCounted, g: RefCounted, dt: float) -> Vector3:
 	var to := goal - Vector2(p.pos.x, p.pos.z)
 	var want_yaw := atan2(-to.x, -to.y)
 	var turn := clampf(-angle_difference(p.yaw, want_yaw) * 0.7, -0.4, 0.4)
-	var want_h := drift_height(t, p.pos)
 	var ahead: Vector3 = p.pos + p.forward() * 12.0
 	var floor_y: float = maxf(g.height(p.pos.x, p.pos.z), g.height(ahead.x, ahead.z))
-	var climb := clampf((floor_y + want_h - p.pos.y) * 0.05, -0.45, 0.45)
+	var climb := clampf((drift_target(t, p.pos, floor_y) - p.pos.y) * 0.05, -0.45, 0.45)
 	return Vector3(turn, climb, 0.55)
 
 
-func drift_height(t: float, at: Vector3) -> float:
+# How high the drifting bird wants to be, over the floor below it.
+func drift_target(t: float, at: Vector3, floor_y: float) -> float:
 	match place:
 		MEADOW:
 			if Meadow.pond_edge(at.x, at.z) < -3.0:
-				return 1.6
-			return 9.0 + 5.5 * sin(t * 1.9)
-	return 12.0
+				return floor_y + 1.6
+			return floor_y + 9.0 + 5.5 * sin(t * 1.9)
+		CLOUDS:
+			# skimming the cloud tops, and now and then a slow dip into the cloud and out again
+			var dip := smoothstep(0.9, 0.99, sin(t * 0.8))
+			var y := Clouds.TOP + 9.0 + 4.0 * sin(t * 1.9) - dip * 16.0
+			if floor_y > Clouds.TOP - 5.0:
+				y = maxf(y, floor_y + 10.0)
+			return y
+	return floor_y + 12.0
 
 
 func nowhere_to_land() -> String:
@@ -445,11 +548,17 @@ func nowhere_to_land() -> String:
 # ---------------------------------------------------------------- the watching camera
 
 func keep_camera(flat: Vector3) -> Vector3:
+	if place == CLOUDS:
+		# keep the camera out of the near mountain tip
+		var c := Vector3(Clouds.PEAK.x, 0, Clouds.PEAK.z)
+		var off := flat - c
+		if off.length() < 82.0:
+			flat = c + off.normalized() * 82.0
 	return flat
 
 
 func camera_lift() -> float:
-	return 0.0
+	return 16.0 if place == CLOUDS else 0.0
 
 
 # ---------------------------------------------------------------- light and colour
@@ -457,7 +566,7 @@ func camera_lift() -> float:
 func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float, haze_col: Color, fog: float) -> void:
 	var glow_k := 0.45 if less_motion else 1.0
 	var swell := 1.0 + breath * 0.18
-	sky_mat.set_shader_parameter("stars", float(p.stars) * lerpf(1.0, 1.15, night))
+	sky_mat.set_shader_parameter("stars", maxf(float(p.stars) * lerpf(1.0, 1.15, night), smoothstep(0.55, 1.0, m.ev)))
 	sky_mat.set_shader_parameter("sun_size", p.sun_size)
 	if place == MEADOW:
 		sky_mat.set_shader_parameter("moon", float(p.moon) * (1.0 + breath * 0.03))
@@ -474,3 +583,31 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float, haze_col: 
 			mat.set_shader_parameter("wind", wind)
 		firefly_mat.set_shader_parameter("clock", m.clock)
 		firefly_mat.set_shader_parameter("calm", glow_k)
+	elif place == CLOUDS:
+		sky_mat.set_shader_parameter("moon", 0.0)
+		sky_mat.set_shader_parameter("aurora", 0.0)
+		var lit := (p.sun as Color).lerp(p.horizon, 0.35) * lerpf(1.05, 0.5, night)
+		var shade := (p.mid as Color).lerp(p.zenith, 0.45) * 0.74
+		var top := (p.mid as Color).lerp(p.horizon, 0.4)
+		# inside the cloud: soft, pale and close
+		var inside_col := top.lerp(lit, 0.4).lerp(Color(0.92, 0.9, 0.92) * (1.0 - night * 0.8), 0.3)
+		m.env.fog_density = lerpf(m.env.fog_density, 0.04, in_cloud)
+		m.env.fog_light_color = m.env.fog_light_color.lerp(inside_col, in_cloud)
+		m.env.fog_sky_affect = in_cloud
+		veil.visible = in_cloud > 0.001
+		veil.color = Color(inside_col, in_cloud * 0.6)
+		for mat in [sea_mat, far_sea_mat, tower_mat]:
+			mat.set_shader_parameter("sun_dir", sd)
+			mat.set_shader_parameter("lit_col", lit)
+			mat.set_shader_parameter("shade_col", shade)
+			mat.set_shader_parameter("top_col", top)
+			mat.set_shader_parameter("sun_col", (p.sun as Color) * float(p.glow) * (1.0 - night))
+			mat.set_shader_parameter("haze_col", m.env.fog_light_color)
+			mat.set_shader_parameter("haze", m.env.fog_density * 0.8)
+			mat.set_shader_parameter("clock", m.clock)
+			mat.set_shader_parameter("breath", breath)
+		for mat in [peak_mat, far_peak_mat]:
+			mat.set_shader_parameter("haze_col", m.env.fog_light_color)
+			mat.set_shader_parameter("haze", m.env.fog_density)
+			mat.set_shader_parameter("glow_col", p.sun)
+			mat.set_shader_parameter("glow", (1.0 - smoothstep(2.0, 14.0, rad_to_deg(asin(clampf(sd.y, -1.0, 1.0))))) * (1.0 - night) * (1.0 + breath * 0.1))
