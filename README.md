@@ -6,6 +6,24 @@ handful of neighbours, and the whole sky moves as one. Made with Godot 4.7.
 There are three places to watch them: the marsh, the old city rooftops and a mountain lake.
 Press Esc for the menu, where you can change the place, the sky, the size of the flock and more.
 
+## Calm places
+
+The menu's second row of places is made just for resting:
+
+- **Firefly meadow:** a warm night with tall grass, round bushes, a small still pond and a big
+  soft moon. Grass and bushes glow softly where the birds pass close, and the fireflies swirl in
+  their wake. Skim low over the pond and each ring plays one quiet note.
+
+Nothing hunts in these places and nothing flashes. The light, the glow and the flock slowly
+breathe, about six times a minute. Sound is warm and muffled down low, and wide and airy up high.
+The sky buttons show a calm mood of each place instead of the usual skies.
+
+- **Just drift:** press 3, or choose "just drift" in the menu. Your bird flies itself on a slow
+  path and the hints fade away. Any steering gives you the bird back.
+- **Less motion:** a menu switch that turns down the breathing and the glow.
+- **Soft controller rumble:** a very soft pulse on each wingbeat in the calm places, when you fly
+  with a controller. On unless you turn it off.
+
 ## Watching
 
 - **Wind:** click the left mouse button for one short puff of wind, or hold it to keep blowing.

@@ -1,0 +1,476 @@
+extends Node
+## The three calm places, made purely for resting, and the quiet touches they share:
+## light, glow and flock that slowly breathe; sound that follows your height; a bird that can
+## drift by itself; a very soft rumble on wingbeats; and a "less motion" setting.
+## Nothing hunts here and nothing flashes. The old places never call into this file.
+
+const Meadow := preload("res://meadow.gd")
+const Ground := preload("res://ground.gd")
+const MEADOW := "firefly meadow"
+const CLOUDS := "above the clouds"
+const FOREST := "snowy forest"
+const PLACES := [MEADOW, CLOUDS, FOREST]
+const BREATH_PERIOD := 10.0  # six slow breaths a minute
+const WAKE_N := 128
+const WAKE_HALF := 256.0
+const WAKE_INV := WAKE_N / (2.0 * WAKE_HALF)
+# The pond notes: a major pentatonic scale over two octaves, so any of them sound well together.
+const NOTES := [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77]
+const GLOW_COL := Color(0.55, 0.85, 0.32)
+
+# Each sky button shows a calm mood of its own here. The keys stay the old sky names.
+const LABELS := {
+	MEADOW: {"golden hour": "warm night", "blue dusk": "blue night", "storm coming": "misty night", "first snow": "starry night"},
+	CLOUDS: {"golden hour": "sunrise", "blue dusk": "pink morning", "storm coming": "soft haze", "first snow": "pale gold"},
+	FOREST: {"golden hour": "green lights", "blue dusk": "violet lights", "storm coming": "falling snow", "first snow": "clear and still"},
+}
+const BASE := {
+	"cover": 0.2, "elev": 24.0, "az": 200.0, "glow": 0.6, "fog": 0.0018, "light": 0.35, "wind": 0.15,
+	"snow": false, "storm": false, "moon": 0.0, "aurora": 0.0, "stars": 0.0, "sun_size": 1.0,
+}
+const SKY_MOODS := {
+	MEADOW: {
+		"golden hour": {
+			"zenith": Color(0.03, 0.045, 0.11), "mid": Color(0.08, 0.1, 0.2), "horizon": Color(0.24, 0.2, 0.26),
+			"sun": Color(0.78, 0.8, 0.92), "light": 0.55, "cloud_lit": Color(0.32, 0.32, 0.4), "cloud_dark": Color(0.06, 0.065, 0.1),
+			"deep": Color(0.01, 0.015, 0.03), "bird": Color(0.012, 0.012, 0.018), "moon": 1.0, "stars": 0.55,
+		},
+		"blue dusk": {
+			"zenith": Color(0.02, 0.05, 0.14), "mid": Color(0.06, 0.12, 0.25), "horizon": Color(0.14, 0.2, 0.32),
+			"sun": Color(0.7, 0.78, 0.95), "cloud_lit": Color(0.25, 0.3, 0.42), "cloud_dark": Color(0.04, 0.06, 0.11),
+			"deep": Color(0.008, 0.016, 0.035), "bird": Color(0.01, 0.012, 0.02), "moon": 0.9, "stars": 0.7, "elev": 34.0, "az": 215.0,
+		},
+		"storm coming": {
+			"zenith": Color(0.05, 0.06, 0.1), "mid": Color(0.11, 0.12, 0.17), "horizon": Color(0.22, 0.22, 0.25),
+			"sun": Color(0.7, 0.72, 0.8), "cloud_lit": Color(0.28, 0.28, 0.33), "cloud_dark": Color(0.08, 0.085, 0.11),
+			"deep": Color(0.015, 0.018, 0.025), "bird": Color(0.015, 0.015, 0.02), "moon": 0.65, "stars": 0.2,
+			"cover": 0.5, "fog": 0.0042, "elev": 20.0,
+		},
+		"first snow": {
+			"zenith": Color(0.012, 0.02, 0.06), "mid": Color(0.04, 0.06, 0.13), "horizon": Color(0.13, 0.12, 0.18),
+			"sun": Color(0.75, 0.75, 0.88), "cloud_lit": Color(0.2, 0.2, 0.28), "cloud_dark": Color(0.03, 0.035, 0.06),
+			"deep": Color(0.005, 0.008, 0.018), "bird": Color(0.01, 0.01, 0.015), "moon": 0.8, "stars": 1.0,
+			"cover": 0.04, "elev": 14.0, "az": 185.0, "light": 0.28,
+		},
+	},
+}
+# Later in the night everything settles a little deeper, but never goes black.
+const NIGHT := {
+	MEADOW: {"zenith": Color(0.012, 0.02, 0.06), "mid": Color(0.04, 0.055, 0.12), "horizon": Color(0.12, 0.11, 0.16),
+		"sun": Color(0.6, 0.62, 0.75), "cloud_lit": Color(0.18, 0.18, 0.24), "cloud_dark": Color(0.03, 0.035, 0.06),
+		"deep": Color(0.005, 0.008, 0.016), "bird": Color(0.008, 0.008, 0.012)},
+}
+const ROOST_SAY := {MEADOW: "down they go, into the round bushes"}
+const NIGHT_SAY := {MEADOW: "all settled. the fireflies keep watch"}
+# How high the flock roams and how low it dips in each place, over its roost ground.
+const FLOCK := {MEADOW: Vector2(20.0, 5.0)}
+# Birds lower than this light up the place below them.
+const LOW := {MEADOW: 16.0}
+
+var m: Node3D
+var built_meadow: RefCounted
+var meadow := Node3D.new()
+var meadow_mirror := Node3D.new()
+var sky_mat := ShaderMaterial.new()
+var land_mat := ShaderMaterial.new()
+var bush_mat := ShaderMaterial.new()
+var far_mat: ShaderMaterial
+var grass_mat := ShaderMaterial.new()
+var firefly_mat := ShaderMaterial.new()
+var fireflies: GPUParticles3D
+var wake_mats: Array[ShaderMaterial] = []
+
+var place := ""
+var clock := 0.0
+var breath := 0.0
+var less_motion := false
+var rumble := true
+var rumbles := 0  # how many soft pulses were sent, for the self test
+var _beat := 0.0
+
+# the wake: one texel per 4 m, each r = last pass, g = first pass, b, a = heading
+var wake_img: Image
+var wake_tex: ImageTexture
+var wake_data := PackedFloat32Array()
+var _wake_odd := 0
+var stamps := 0
+
+# drifting: the bird flies itself on a slow path until you steer
+var drifting := false
+var drift_t := 0.0
+
+# rings on the pond, and the note each one played
+var ripples: Array[Vector4] = []
+var notes_played: Array = []  # [time, frequency]
+var _last_ring := -10.0
+var _ring_at := Vector3.INF
+var _note_i := 3
+
+
+func is_calm(where: String) -> bool:
+	return where in PLACES
+
+
+func label(where: String, preset: String) -> String:
+	if LABELS.has(where):
+		return LABELS[where].get(preset, preset)
+	return preset
+
+
+func palette(where: String, preset: String) -> Dictionary:
+	var p: Dictionary = BASE.duplicate()
+	p.merge(SKY_MOODS[where][preset], true)
+	return p
+
+
+func night_sky(where: String) -> Dictionary:
+	return NIGHT[where]
+
+
+# How dark the place is for the birds you fly: the night places keep them dark.
+func darkness() -> float:
+	return 0.85 if place == MEADOW or place == FOREST else 0.0
+
+
+func breath_k() -> float:
+	return 0.3 if less_motion else 1.0
+
+
+# ---------------------------------------------------------------- building
+
+func build(main: Node3D, mirror: Node3D) -> void:
+	m = main
+	sky_mat.shader = preload("res://shaders/calm_sky.gdshader")
+	wake_data.resize(WAKE_N * WAKE_N * 4)
+	for i in WAKE_N * WAKE_N:
+		wake_data[i * 4] = -1000.0
+		wake_data[i * 4 + 1] = -1000.0
+	wake_img = Image.create_from_data(WAKE_N, WAKE_N, false, Image.FORMAT_RGBAF, wake_data.to_byte_array())
+	wake_tex = ImageTexture.create_from_image(wake_img)
+	_build_meadow(mirror)
+	for mat in wake_mats:
+		mat.set_shader_parameter("wake_tex", wake_tex)
+		mat.set_shader_parameter("wake_half", WAKE_HALF)
+
+
+func _build_meadow(mirror: Node3D) -> void:
+	var b := Meadow.new()
+	b.build()
+	built_meadow = b
+	m.add_child(meadow)
+	mirror.add_child(meadow_mirror)
+	land_mat.shader = preload("res://shaders/meadow_land.gdshader")
+	bush_mat.shader = preload("res://shaders/bush.gdshader")
+	grass_mat.shader = preload("res://shaders/grass.gdshader")
+	far_mat = bush_mat.duplicate()
+	far_mat.set_shader_parameter("far", 1.0)
+	far_mat.set_shader_parameter("leaf_col", Color(0.012, 0.018, 0.016))
+	far_mat.set_shader_parameter("lit_col", Color(0.02, 0.03, 0.03))
+	wake_mats.append_array([land_mat, bush_mat, grass_mat, firefly_mat])
+	for parent in [meadow, meadow_mirror]:
+		parent.visible = false
+		for pair in [[b.ground_mesh, land_mat], [b.hills_mesh, land_mat]]:
+			var mi := MeshInstance3D.new()
+			mi.mesh = pair[0]
+			mi.material_override = pair[1]
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(mi)
+		for mm: MultiMesh in b.bush_mm:
+			var bi := MultiMeshInstance3D.new()
+			bi.multimesh = mm
+			bi.material_override = bush_mat
+			bi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			parent.add_child(bi)
+	var fi := MultiMeshInstance3D.new()
+	fi.multimesh = b.far_mm
+	fi.material_override = far_mat
+	fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	meadow.add_child(fi)
+	for mm: MultiMesh in b.grass:
+		var gi := MultiMeshInstance3D.new()
+		gi.multimesh = mm
+		gi.material_override = grass_mat
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		meadow.add_child(gi)
+	# fireflies
+	fireflies = GPUParticles3D.new()
+	fireflies.amount = 720
+	fireflies.lifetime = 86400.0
+	fireflies.explosiveness = 1.0
+	fireflies.fixed_fps = 30
+	fireflies.visibility_aabb = AABB(Vector3(-260, -10, -260), Vector3(520, 40, 520))
+	firefly_mat.shader = preload("res://shaders/fireflies.gdshader")
+	firefly_mat.set_shader_parameter("center", Vector3(-10, 0, 10))
+	firefly_mat.set_shader_parameter("radius", 150.0)
+	fireflies.process_material = firefly_mat
+	var dot := QuadMesh.new()
+	dot.size = Vector2(0.22, 0.22)
+	var dm := ShaderMaterial.new()
+	dm.shader = preload("res://shaders/firefly_dot.gdshader")
+	dm.render_priority = 3
+	dot.material = dm
+	fireflies.draw_pass_1 = dot
+	fireflies.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	meadow.add_child(fireflies)
+	# where you can fly, bump and land
+	var g := Ground.new(980.0, Meadow.LIMIT, 170.0)
+	g.add_surface(b.surface_grid)
+	for s_ in b.solids:
+		g.add_round(s_[0], s_[1], s_[2], s_[3], s_[4] if s_.size() > 4 else 0.0)
+	for t in b.far_trees:
+		var foot: Vector3 = t[0]
+		g.add_round(foot.x, foot.z, t[1], t[2], t[2] * 0.5)
+	g.set_landing_mesh(b.landing_mesh)
+	m.grounds[MEADOW] = g
+
+
+# ---------------------------------------------------------------- entering a place
+
+func enter(where: String) -> void:
+	place = where if is_calm(where) else ""
+	var here := place == MEADOW
+	meadow.visible = here
+	meadow_mirror.visible = here
+	fireflies.emitting = here
+	if place == "":
+		drifting = false
+		ripples.clear()
+		m.water_mat.set_shader_parameter("ripple_count", 0)
+		m.flock.breath = 0.0
+		return
+	var f: Vector2 = FLOCK[place]
+	m.flock.lift = f.x
+	m.flock.floor_h = f.y
+
+
+func water_visible() -> bool:
+	return place != CLOUDS
+
+
+# The flock's reflection is only drawn where there is water to show it.
+func mirror_visible() -> bool:
+	return place == "" or place == MEADOW
+
+
+func roost_site() -> Vector3:
+	match place:
+		MEADOW: return Meadow.ROOST
+	return Vector3.ZERO
+
+
+# ---------------------------------------------------------------- every frame
+
+func step(dt: float) -> void:
+	clock += dt
+	if place == "":
+		return
+	var k := breath_k()
+	breath = sin(clock * TAU / BREATH_PERIOD) * k
+	m.flock.breath = breath
+	for mat in wake_mats:
+		mat.set_shader_parameter("wake_now", m.clock)
+	if m.pilot.mode != m.Pilot.NONE:
+		_stamp_pilot()
+		_rumble()
+	if place == MEADOW:
+		_pond(dt)
+	_listen()
+
+
+# After each flock step: everyone flying low leaves a mark where they pass.
+func after_flock() -> void:
+	if place == "":
+		return
+	var f: Flock = m.flock
+	var top: float = f.roost_c.y + LOW[place]
+	var band: float = LOW[place]
+	var px := f.px
+	var py := f.py
+	var pz := f.pz
+	var vx := f.vx
+	var vz := f.vz
+	var landed := f.landed
+	var data := wake_data
+	var now: float = m.clock
+	var nn := f.n
+	var i := _wake_odd
+	_wake_odd = 1 - _wake_odd
+	var near_pond := Vector2.INF
+	while i < nn:
+		var y := py[i]
+		if y < top and landed[i] == 0:
+			var tx := int((px[i] + WAKE_HALF) * WAKE_INV)
+			var tz := int((pz[i] + WAKE_HALF) * WAKE_INV)
+			if tx >= 0 and tz >= 0 and tx < WAKE_N and tz < WAKE_N:
+				var c := (tz * WAKE_N + tx) * 4
+				if now - data[c] > 1.5:
+					data[c + 1] = now
+				data[c] = now
+				var close := (top - y) / band
+				data[c + 2] = vx[i] * close
+				data[c + 3] = vz[i] * close
+				stamps += 1
+				if y < 9.0 and place == MEADOW:
+					near_pond = Vector2(px[i], pz[i])
+		i += 2
+	wake_data = data
+	if place == MEADOW and near_pond.is_finite() and Meadow.pond_edge(near_pond.x, near_pond.y) < -2.0:
+		_ring(Vector3(near_pond.x, 0, near_pond.y), 0.55)
+	wake_img.set_data(WAKE_N, WAKE_N, false, Image.FORMAT_RGBAF, wake_data.to_byte_array())
+	wake_tex.update(wake_img)
+
+
+func stamp(at: Vector3, vel: Vector3, close: float) -> void:
+	var tx := int((at.x + WAKE_HALF) * WAKE_INV)
+	var tz := int((at.z + WAKE_HALF) * WAKE_INV)
+	if tx < 0 or tz < 0 or tx >= WAKE_N or tz >= WAKE_N:
+		return
+	var c := (tz * WAKE_N + tx) * 4
+	var now: float = m.clock
+	if now - wake_data[c] > 1.5:
+		wake_data[c + 1] = now
+	wake_data[c] = now
+	wake_data[c + 2] = vel.x * close
+	wake_data[c + 3] = vel.z * close
+
+
+func _stamp_pilot() -> void:
+	var p: RefCounted = m.pilot
+	var g: RefCounted = m.grounds[place]
+	var above: float = p.pos.y - g.height(p.pos.x, p.pos.z)
+	var band: float = LOW[place]
+	if above < band:
+		stamp(p.pos, p.vel, clampf(1.2 - above / band, 0.3, 1.0))
+
+
+# A very soft pulse on each downstroke, only with a controller and only if wanted.
+func _rumble() -> void:
+	var hero: Node3D = m.pilot_hawk if m.pilot.mode == m.Pilot.HAWK else m.pilot_inst
+	var ph: float = hero._phase
+	var wrapped := ph < _beat
+	_beat = ph
+	if not wrapped or not rumble or not m.pad_active or m.pilot.flap < 0.2 or m.pilot.landing.state != m.pilot.landing.AIR:
+		return
+	rumbles += 1
+	if m.pad_id >= 0:
+		Input.start_joy_vibration(m.pad_id, 0.05, 0.0, 0.06)
+
+
+# ---------------------------------------------------------------- the pond
+
+func _pond(_dt: float) -> void:
+	var p: RefCounted = m.pilot
+	if p.mode != m.Pilot.NONE and p.pos.y < 3.4 and Meadow.pond_edge(p.pos.x, p.pos.z) < -1.0:
+		if not _ring_at.is_finite() or _ring_at.distance_to(p.pos) > 3.5:
+			_ring(p.pos, 1.0)
+	var arr := PackedVector4Array()
+	var now: float = m.clock
+	var keep: Array[Vector4] = []
+	for r in ripples:
+		if now - r.z < 7.0:
+			keep.append(r)
+			arr.append(r)
+	ripples = keep
+	m.water_mat.set_shader_parameter("ripples", arr)
+	m.water_mat.set_shader_parameter("ripple_count", arr.size())
+
+
+# One widening ring, and one quiet note. Never more than one note at a time, and never a crowd.
+func _ring(at: Vector3, strength: float) -> void:
+	var now: float = m.clock
+	if now - _last_ring < 0.45 or ripples.size() >= 8:
+		return
+	_last_ring = now
+	_ring_at = at
+	ripples.append(Vector4(at.x, at.z, now, strength))
+	# step gently up or down the scale, so a skim across the pond plays a small tune
+	_note_i = clampi(_note_i + [-2, -1, 1, 1, 2][randi() % 5], 0, NOTES.size() - 1)
+	var freq: float = NOTES[_note_i]
+	notes_played.append([now, freq])
+	while notes_played.size() > 16:
+		notes_played.pop_front()
+	m.sound.note(freq, 0.6 + 0.4 * strength)
+
+
+# ---------------------------------------------------------------- sound follows height
+
+func _listen() -> void:
+	var g: RefCounted = m.grounds[place]
+	var cp: Vector3 = m.cam.global_position
+	var above: float = cp.y - g.height(cp.x, cp.z)
+	m.sound.height = smoothstep(4.0, 70.0, above)
+
+
+# ---------------------------------------------------------------- drifting
+
+func start_drift() -> void:
+	drifting = true
+	drift_t = randf() * 100.0
+
+
+# Steering for a slow, wide wander about the place: x turns, y climbs, z slows down.
+func drift_steer(p: RefCounted, g: RefCounted, dt: float) -> Vector3:
+	drift_t += dt
+	var t := drift_t * 0.035
+	var goal := Vector2(sin(t) * 150.0 + sin(t * 2.3 + 1.0) * 45.0, sin(t * 0.8 + 0.6) * 120.0 + cos(t * 1.7) * 40.0)
+	if place == MEADOW:
+		# now and then the path leads over the pond, low enough to touch it
+		var k := smoothstep(0.55, 0.9, sin(t * 0.9))
+		goal = goal.lerp(Vector2(Meadow.POND.x, Meadow.POND.z) + Vector2(cos(t * 3.0), sin(t * 3.0)) * 12.0, k)
+	var to := goal - Vector2(p.pos.x, p.pos.z)
+	var want_yaw := atan2(-to.x, -to.y)
+	var turn := clampf(-angle_difference(p.yaw, want_yaw) * 0.7, -0.4, 0.4)
+	var want_h := drift_height(t, p.pos)
+	var ahead: Vector3 = p.pos + p.forward() * 12.0
+	var floor_y: float = maxf(g.height(p.pos.x, p.pos.z), g.height(ahead.x, ahead.z))
+	var climb := clampf((floor_y + want_h - p.pos.y) * 0.05, -0.45, 0.45)
+	return Vector3(turn, climb, 0.55)
+
+
+func drift_height(t: float, at: Vector3) -> float:
+	match place:
+		MEADOW:
+			if Meadow.pond_edge(at.x, at.z) < -3.0:
+				return 1.6
+			return 9.0 + 5.5 * sin(t * 1.9)
+	return 12.0
+
+
+func nowhere_to_land() -> String:
+	match place:
+		CLOUDS: return "only the mountain tops are firm enough to land on"
+	return "no quiet spot to land just here"
+
+
+# ---------------------------------------------------------------- the watching camera
+
+func keep_camera(flat: Vector3) -> Vector3:
+	return flat
+
+
+func camera_lift() -> float:
+	return 0.0
+
+
+# ---------------------------------------------------------------- light and colour
+
+func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float, haze_col: Color, fog: float) -> void:
+	var glow_k := 0.45 if less_motion else 1.0
+	var swell := 1.0 + breath * 0.18
+	sky_mat.set_shader_parameter("stars", float(p.stars) * lerpf(1.0, 1.15, night))
+	sky_mat.set_shader_parameter("sun_size", p.sun_size)
+	if place == MEADOW:
+		sky_mat.set_shader_parameter("moon", float(p.moon) * (1.0 + breath * 0.03))
+		sky_mat.set_shader_parameter("moon_dir", sd)
+		sky_mat.set_shader_parameter("sun_glow", 0.0)
+		sky_mat.set_shader_parameter("aurora", 0.0)
+		for mat in [land_mat, bush_mat, grass_mat, far_mat]:
+			mat.set_shader_parameter("haze_col", haze_col)
+			mat.set_shader_parameter("haze", fog)
+			mat.set_shader_parameter("glow", glow_k * swell)
+			mat.set_shader_parameter("glow_col", GLOW_COL)
+		for mat in [bush_mat, grass_mat, far_mat]:
+			mat.set_shader_parameter("clock", m.clock)
+			mat.set_shader_parameter("wind", wind)
+		firefly_mat.set_shader_parameter("clock", m.clock)
+		firefly_mat.set_shader_parameter("calm", glow_k)

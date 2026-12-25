@@ -46,6 +46,10 @@ const SETTINGS_VERSION := 2  # from 2 on, the cursor setting is kept; before tha
 const MARSH := "the marsh"
 const CITY := "old city rooftops"
 const LAKE := "mountain lake"
+const Calm := preload("res://calm.gd")
+const MEADOW := Calm.MEADOW
+const CLOUDS := Calm.CLOUDS
+const FOREST := Calm.FOREST
 const LINE := "No bird leads. Each one only watches a handful of neighbours, and the whole sky moves as one."
 
 var flock: Flock
@@ -80,6 +84,17 @@ var sun: DirectionalLight3D
 var cam: Camera3D
 var snow: GPUParticles3D
 var sound: Node
+var calm: Node  # the three calm places and their quiet touches
+var water_plane: MeshInstance3D
+var mirror_flock: Array[MultiMeshInstance3D] = []
+var falcon_wanted := true  # what the menu switch says; the calm places keep the falcon away
+var fade_rect: TextureRect
+var drift_btn: Button
+var less_btn: CheckButton
+var rumble_btn: CheckButton
+var calm_less_motion := false  # read from the settings before the calm places are built
+var calm_rumble := true
+var fade_tw: Tween
 
 var yaw := 0.0
 var cam_h := 7.0
@@ -135,7 +150,8 @@ var fly_wave_cool := 0.0
 var settings_path := SETTINGS
 var edge_haze := 1.0
 # how much thicker the air gets at the edge (x) and up high (y), in each place
-const EDGE_HAZE := {MARSH: Vector2(1.0, 1.2), CITY: Vector2(3.5, 2.5), LAKE: Vector2(0.4, 0.4)}
+const EDGE_HAZE := {MARSH: Vector2(1.0, 1.2), CITY: Vector2(3.5, 2.5), LAKE: Vector2(0.4, 0.4),
+	MEADOW: Vector2(0.8, 0.8), CLOUDS: Vector2(0.6, 0.5), FOREST: Vector2(0.9, 0.7)}
 var pitch := 0.0
 var hint_tween: Tween
 var menu_hint: Label
@@ -145,7 +161,7 @@ var ev := 0.0
 var phase := FLY:
 	set(value):
 		phase = value
-		Presence.update_activity(place + " · " + preset, _presence_state())
+		Presence.update_activity(place + " · " + sky_name(), _presence_state())
 var phase_t := 0.0
 var auto_evening := true
 var cursor_scares := false
@@ -179,9 +195,9 @@ var clips: Node
 
 
 func _ready() -> void:
-	Presence.update_activity(place + " · " + preset, _presence_state())
+	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	Engine.max_fps = 60
-	test_mode = "--selftest" in OS.get_cmdline_user_args()
+	test_mode = "--selftest" in OS.get_cmdline_user_args() or "--calmtest" in OS.get_cmdline_user_args()
 	if test_mode:
 		settings_path = "user://selftest_settings.cfg"
 	pal_a = SKIES[preset]
@@ -286,6 +302,7 @@ func _build_world() -> void:
 	fim.material_override = falcon_mat_m
 	mirror.add_child(fim)
 	watching_hawks = [fi, fim]
+	mirror_flock = [bim, fim]
 
 	# water
 	water_mat.shader = load("res://shaders/water.gdshader")
@@ -296,6 +313,7 @@ func _build_world() -> void:
 	wi.material_override = water_mat
 	wi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(wi)
+	water_plane = wi
 
 	# land and trees
 	var rng := RandomNumberGenerator.new()
@@ -374,6 +392,11 @@ func _build_world() -> void:
 	mirror.add_child(city_mirror)
 	var built_lake := _build_lake(mirror, sheet)
 	_build_grounds(marsh_surface, marsh_solids, skyline, built_lake)
+	calm = Calm.new()
+	calm.less_motion = calm_less_motion
+	calm.rumble = calm_rumble
+	add_child(calm)
+	calm.build(self, mirror)
 	grounds[MARSH].set_landing_mesh(lm, 0.35)
 	grounds[CITY].set_landing_mesh(rooftops.mesh)
 	grounds[LAKE].set_landing_mesh(built_lake.shore_mesh)
@@ -551,24 +574,28 @@ func _apply_sky(dt: float) -> void:
 	var p := {}
 	for key in pal_b.keys():
 		p[key] = _lerp_pal(pal_a, pal_b, m, key)
-	for key in NIGHT_SKY.keys():
-		p[key] = (p[key] as Color).lerp(NIGHT_SKY[key], night)
+	var calm_here: bool = calm.is_calm(place)
+	var night_sky: Dictionary = calm.night_sky(place) if calm_here else NIGHT_SKY
+	for key in night_sky.keys():
+		p[key] = (p[key] as Color).lerp(night_sky[key], night)
 	var elev := deg_to_rad(float(p.elev) - ev * 12.0)
 	var az := deg_to_rad(float(p.az))
 	var sd := Vector3(cos(elev) * sin(az), sin(elev), cos(elev) * cos(az))
 	var glow: float = p.glow * (1.0 - night * 0.8)
-	sky_mat.set_shader_parameter("zenith", p.zenith)
-	sky_mat.set_shader_parameter("mid", p.mid)
-	sky_mat.set_shader_parameter("horizon", p.horizon)
-	sky_mat.set_shader_parameter("sun_col", p.sun)
-	sky_mat.set_shader_parameter("cloud_lit", p.cloud_lit)
-	sky_mat.set_shader_parameter("cloud_dark", p.cloud_dark)
-	sky_mat.set_shader_parameter("cover", p.cover)
-	sky_mat.set_shader_parameter("sun_dir", sd)
-	sky_mat.set_shader_parameter("sun_glow", glow)
-	sky_mat.set_shader_parameter("stars", smoothstep(0.55, 1.0, ev))
-	sky_mat.set_shader_parameter("clock", clock)
-	sky_mat.set_shader_parameter("flash", flash)
+	var sm: ShaderMaterial = calm.sky_mat if calm_here else sky_mat
+	sm.set_shader_parameter("zenith", p.zenith)
+	sm.set_shader_parameter("mid", p.mid)
+	sm.set_shader_parameter("horizon", p.horizon)
+	sm.set_shader_parameter("sun_col", p.sun)
+	sm.set_shader_parameter("cloud_lit", p.cloud_lit)
+	sm.set_shader_parameter("cloud_dark", p.cloud_dark)
+	sm.set_shader_parameter("cover", p.cover)
+	sm.set_shader_parameter("sun_dir", sd)
+	sm.set_shader_parameter("sun_glow", glow)
+	sm.set_shader_parameter("stars", smoothstep(0.55, 1.0, ev))
+	sm.set_shader_parameter("clock", clock)
+	if not calm_here:
+		sky_mat.set_shader_parameter("flash", flash)
 	var energy := clampf((rad_to_deg(elev) + 4.0) / 10.0, 0.0, 1.0) * float(p.light)
 	sun.light_energy = energy + flash * 1.5
 	sun.light_color = (p.sun as Color).lerp(Color(0.75,0.84,1.0),flash)
@@ -596,7 +623,12 @@ func _apply_sky(dt: float) -> void:
 		mat.set_shader_parameter("sun_dir", sd)
 		mat.set_shader_parameter("clock", clock)
 	for hero in [pilot_inst, pilot_hawk]:
-		hero.light(sd, sun.light_color, (p.mid as Color).lerp(p.horizon, 0.5), sun.light_energy, night)
+		if calm_here:
+			# the night places keep the bird you fly as dark as the flock
+			var dark: float = calm.darkness()
+			hero.light(sd, sun.light_color, (p.mid as Color).lerp(p.horizon, 0.5) * (1.0 - dark * 0.75), sun.light_energy * (1.0 - dark * 0.6), maxf(night, dark))
+		else:
+			hero.light(sd, sun.light_color, (p.mid as Color).lerp(p.horizon, 0.5), sun.light_energy, night)
 	var wv := PackedVector4Array()
 	for w in flock.waves:
 		wv.append(Vector4(w.x, w.y, w.z, w.w - flock.t + clock))
@@ -613,7 +645,7 @@ func _apply_sky(dt: float) -> void:
 	if p.storm:
 		wind += 0.35 * (0.5 + 0.5 * sin(clock * 0.7)) * (0.5 + 0.5 * sin(clock * 1.9))
 	wind += flock.gust * 0.012
-	water_mat.set_shader_parameter("wind", wind * (0.6 if at_lake else 1.0))
+	water_mat.set_shader_parameter("wind", wind * (0.6 if at_lake else (0.2 if calm_here else 1.0)))
 	water_mat.set_shader_parameter("haze", float(p.fog) * 0.8 * edge_haze)
 	reed_mat.set_shader_parameter("wind", wind)
 	reed_mat.set_shader_parameter("clock", clock)
@@ -640,6 +672,8 @@ func _apply_sky(dt: float) -> void:
 		_apply_lake(p, sd, glow, night, maxf(night, dusk), wind)
 	snow.emitting = p.snow and pal_mix > 0.3
 	flock.restless = clampf(restless + (0.25 if p.storm else 0.0), 0.0, 1.0)
+	if calm_here:
+		calm.apply_sky(p, sd, night, wind, env.fog_light_color, env.fog_density)
 
 
 func _apply_lake(p: Dictionary, sd: Vector3, glow: float, night: float, dark: float, wind: float) -> void:
@@ -676,6 +710,10 @@ func set_place(next: String) -> void:
 	var city := place == CITY
 	var at_lake := place == LAKE
 	idle = 0.0
+	var calm_here: bool = calm.is_calm(place)
+	var was_calm: bool = calm.place != ""
+	if (calm_here or was_calm) and not test_mode:
+		_crossfade()
 	rooftops.visible = city
 	city_mirror.visible = city
 	marsh.visible = place == MARSH
@@ -686,9 +724,32 @@ func set_place(next: String) -> void:
 	rain.visible = city or at_lake
 	sound.city = city
 	sound.lake = at_lake
+	sound.calm = place if calm_here else ""
+	sound.hush = 0.0
 	sound.bell_time = -1.0
 	sound.loon_time = -1.0
-	flock.set_roost(City.GROVE if city else (Lake.ROOST if at_lake else Flock.REEDS))
+	calm.enter(place)
+	env.sky.sky_material = calm.sky_mat if calm_here else sky_mat
+	water_plane.visible = calm.water_visible()
+	for instance in mirror_flock:
+		instance.visible = calm.mirror_visible()
+	if calm_here:
+		pal_a = calm.palette(place, preset)
+		pal_b = pal_a
+		pal_mix = 1.0
+	elif was_calm:
+		pal_a = SKIES[preset]
+		pal_b = pal_a
+		pal_mix = 1.0
+		flock.lift = 46.0
+		flock.floor_h = 14.0
+	_update_sky_labels()
+	falcon.auto = falcon_wanted and not calm_here
+	if falcon_btn:
+		falcon_btn.disabled = calm_here
+	if drift_btn:
+		drift_btn.visible = calm_here
+	flock.set_roost(City.GROVE if city else (Lake.ROOST if at_lake else (calm.roost_site() if calm_here else Flock.REEDS)))
 	falcon.perch = City.PERCH if city else (Lake.PERCH if at_lake else Vector3.ZERO)
 	if pilot.mode == Pilot.HAWK:
 		falcon.state = Falcon.CIRCLE
@@ -713,7 +774,34 @@ func set_place(next: String) -> void:
 			place_buttons[key].set_pressed_no_signal(false)
 	_apply_sky(0.0)
 	_place_camera(1.0)
-	Presence.update_activity(place + " · " + preset, _presence_state())
+	Presence.update_activity(place + " · " + sky_name(), _presence_state())
+
+
+# The sky button's own words: in the calm places each one is a mood of that place.
+func sky_name() -> String:
+	return calm.label(place, preset) if calm else preset
+
+
+func _update_sky_labels() -> void:
+	for k in sky_buttons.keys():
+		sky_buttons[k].text = calm.label(place, k)
+
+
+# A soft cross-fade from the last place to the new one, so the light never jumps.
+func _crossfade() -> void:
+	if fade_rect == null or DisplayServer.get_name() == "headless":
+		return
+	var img := get_viewport().get_texture().get_image()
+	if img == null or img.is_empty():
+		return
+	fade_rect.texture = ImageTexture.create_from_image(img)
+	fade_rect.modulate.a = 1.0
+	fade_rect.visible = true
+	if fade_tw:
+		fade_tw.kill()
+	fade_tw = create_tween()
+	fade_tw.tween_property(fade_rect, "modulate:a", 0.0, 1.6).set_trans(Tween.TRANS_SINE)
+	fade_tw.tween_callback(func(): fade_rect.visible = false)
 
 
 func set_sky(name: String) -> void:
@@ -724,10 +812,10 @@ func set_sky(name: String) -> void:
 	for key in pal_b.keys():
 		cur[key] = _lerp_pal(pal_a, pal_b, m, key)
 	pal_a = cur
-	pal_b = SKIES[name]
+	pal_b = calm.palette(place, name) if calm.is_calm(place) else SKIES[name]
 	pal_mix = 0.0
 	preset = name
-	Presence.update_activity(place + " · " + preset, _presence_state())
+	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	for k in sky_buttons.keys():
 		sky_buttons[k].set_pressed_no_signal(k == name)
 
@@ -742,6 +830,7 @@ func start_roost() -> void:
 	flock.roosting = true
 	flock.roost_prog = 0.0
 	var where := {CITY: "down they go, into the pines", LAKE: "down they go, into the pines on the island"}
+	where.merge(Calm.ROOST_SAY)
 	_say(where.get(place, "down they go, into the reeds for the night"), 0.0)
 
 
@@ -769,6 +858,7 @@ func _update_phase(dt: float) -> void:
 				phase = NIGHT
 				phase_t = 0.0
 				var quiet := {CITY: "all settled. the city lights come on", LAKE: "all settled. the lake goes still"}
+				quiet.merge(Calm.NIGHT_SAY)
 				_say(quiet.get(place, "all settled. the marsh goes quiet"), 0.0)
 		NIGHT:
 			ev = move_toward(ev, 1.0, dt / 20.0)
@@ -830,10 +920,14 @@ func _process(dt: float) -> void:
 	falcon.step(dt, flock)
 	if falcon.started:
 		_say("a peregrine falcon is hunting", 0.0)
-	flock.falcon_pos = falcon.pos
-	flock.falcon_vel = falcon.vel
+	var peaceful: bool = calm.is_calm(place)
+	# in the calm places nothing hunts: the flock does not fear even the hawk you fly yourself
+	flock.falcon_pos = Vector3(1e6, 1e6, 1e6) if peaceful else falcon.pos
+	flock.falcon_vel = Vector3.ZERO if peaceful else falcon.vel
 	wave_cool -= dt
-	if falcon.just_struck:
+	if peaceful:
+		pass
+	elif falcon.just_struck:
 		flock.add_wave(falcon.pos)
 		wave_cool = 0.45
 	elif falcon.state == Falcon.STOOP or falcon.state == Falcon.PASS or (pilot.mode == Pilot.HAWK and (pilot.dive_t > 0.0 or pilot.speed > 24.0)):
@@ -852,8 +946,10 @@ func _process(dt: float) -> void:
 	if sim_acc >= 1.0 / 30.0:
 		flock.step(minf(sim_acc, 1.0 / 20.0))
 		sim_acc = 0.0
+		calm.after_flock()
 	bird_mat.set_shader_parameter("ahead", sim_acc)
 	bird_mat_m.set_shader_parameter("ahead", sim_acc)
+	calm.step(dt)
 	_apply_sky(dt)
 	_place_camera(dt)
 
@@ -891,7 +987,9 @@ func _place_camera(dt: float) -> void:
 		var off := flat - Vector3(Lake.ISLAND.x, 0, Lake.ISLAND.z)
 		if off.length() < Lake.ISLAND_R + 32.0:
 			flat = Vector3(Lake.ISLAND.x, 0, Lake.ISLAND.z) + off.normalized() * (Lake.ISLAND_R + 32.0)
-	var p := flat + Vector3(0, cam_h + (29.0 if place == CITY else 0.0), 0)
+	if calm.is_calm(place):
+		flat = calm.keep_camera(flat)
+	var p := flat + Vector3(0, cam_h + (29.0 if place == CITY else calm.camera_lift()), 0)
 	cam.global_position = cam.global_position.lerp(p, minf(dt * 1.5, 1.0)) if dt < 1.0 else p
 	var look := focus - Vector3(0, 10.0, 0)
 	if look.distance_to(cam.global_position) > 1.0:
@@ -934,7 +1032,7 @@ func start_flying(kind: int) -> void:
 	look_pitch = kept.y
 	pilot.sense = steer_factor()
 	_show_fly_hint()
-	Presence.update_activity(place + " · " + preset, _presence_state())
+	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 
 
 func stop_flying() -> void:
@@ -952,6 +1050,7 @@ func stop_flying() -> void:
 		falcon.release()
 	pilot.landing.reset()
 	pilot.mode = Pilot.NONE
+	calm.drifting = false
 	_set_pilot_draw()
 	# the watching camera carries on from where the chase camera is
 	var off := cam.global_position - flock.center
@@ -964,7 +1063,7 @@ func stop_flying() -> void:
 		hint_tween.kill()
 	hint.modulate.a = 0.0
 	hint.text = PAD_HINT if pad_active else MOUSE_HINT
-	Presence.update_activity(place + " · " + preset, _presence_state())
+	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 
 
 func _presence_state() -> String:
@@ -999,7 +1098,11 @@ func _land_button() -> void:
 	if pilot.mode == Pilot.NONE or menu.visible:
 		return
 	fly_steer = Vector2.ZERO
+	calm.drifting = false
+	var was_air := pilot.landing.state == pilot.landing.AIR
 	pilot.landing.toggle(pilot, grounds[place])
+	if was_air and pilot.landing.state == pilot.landing.AIR and calm.is_calm(place):
+		_say(calm.nowhere_to_land(), 0.0)
 	_show_fly_hint()
 
 
@@ -1071,7 +1174,15 @@ func _fly(dt: float) -> void:
 				slower = 1.0 if Input.is_physical_key_pressed(KEY_CTRL) else 0.0
 				up = Input.is_physical_key_pressed(KEY_SPACE)
 				dive = lhold and hawk
-		fly_steer = Vector2(_ease_axis(fly_steer.x, want.x, dt), _ease_axis(fly_steer.y, want.y, dt))
+		if calm.drifting:
+			if not want.is_zero_approx() or faster > 0.0 or slower > 0.0 or up or dive:
+				calm.drifting = false  # any steering gives you the bird back
+			else:
+				var d: Vector3 = calm.drift_steer(pilot, grounds[place], dt)
+				fly_steer = Vector2(d.x, d.y)
+				slower = d.z
+		if not calm.drifting:
+			fly_steer = Vector2(_ease_axis(fly_steer.x, want.x, dt), _ease_axis(fly_steer.y, want.y, dt))
 		steer = fly_steer
 	pilot.sense = steer_factor()
 	pilot.step(dt, steer, faster, slower, up, dive, grounds[place])
@@ -1111,6 +1222,33 @@ func _chase_camera(dt: float) -> void:
 		cam.look_at(look, Vector3.UP)
 	rain.global_position = p + Vector3(-6, 32, 0) - cam.global_basis.z * 32.0
 	snow.global_position = p + Vector3(0, 30, 0) - cam.global_basis.z * 30.0
+
+
+# In a calm place, the bird can fly itself on a slow, pretty path. The hints fade away,
+# and any steering hands it back to you.
+func start_drift() -> void:
+	if not calm.is_calm(place):
+		return
+	if menu.visible:
+		toggle_menu()
+	if pilot.mode == Pilot.NONE:
+		start_flying(Pilot.BIRD)
+		if pilot.mode == Pilot.NONE:
+			return
+	var l: RefCounted = pilot.landing
+	if l.state == l.REST:
+		l.launch(pilot, grounds[place])
+	elif l.state == l.APPROACH:
+		l.cancel(pilot, grounds[place])
+	calm.start_drift()
+	if hint_tween:
+		hint_tween.kill()
+	hint_tween = create_tween()
+	hint_tween.tween_property(hint, "modulate:a", 0.0, 1.5)
+	if msg_tw:
+		msg_tw.kill()
+	msg_tw = create_tween()
+	msg_tw.tween_property(msg, "modulate:a", 0.0, 1.5)
 
 
 # ---------------------------------------------------------------- the chase camera after right drag
@@ -1180,6 +1318,11 @@ func load_settings() -> void:
 		cursor_scares = bool(cfg.get_value("settings", "cursor_avoid", false))
 	steer_sense = clampf(float(cfg.get_value("settings", "steer_sense", steer_sense)), 0.0, 1.0)
 	camera_stays = bool(cfg.get_value("settings", "camera_stays", true))
+	calm_less_motion = bool(cfg.get_value("settings", "less_motion", false))
+	calm_rumble = bool(cfg.get_value("settings", "rumble", true))
+	if calm:
+		calm.less_motion = calm_less_motion
+		calm.rumble = calm_rumble
 
 
 func save_settings() -> void:
@@ -1189,6 +1332,9 @@ func save_settings() -> void:
 	cfg.set_value("settings", "cursor_avoid", cursor_scares)
 	cfg.set_value("settings", "steer_sense", steer_sense)
 	cfg.set_value("settings", "camera_stays", camera_stays)
+	if calm:
+		cfg.set_value("settings", "less_motion", calm.less_motion)
+		cfg.set_value("settings", "rumble", calm.rumble)
 	cfg.save(settings_path)
 
 
@@ -1333,12 +1479,14 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_L: _land_button()
 			KEY_W, KEY_SPACE, KEY_UP, KEY_S, KEY_DOWN, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT, KEY_SHIFT, KEY_CTRL:
 				if flying and not menu.visible:
+					calm.drifting = false
 					if pilot.landing.state == pilot.landing.APPROACH:
 						pilot.landing.cancel(pilot, grounds[place])
 					elif pilot.landing.state == pilot.landing.REST and e.keycode in [KEY_W, KEY_SPACE, KEY_UP]:
 						pilot.landing.launch(pilot, grounds[place])
 			KEY_1, KEY_KP_1: start_flying(Pilot.BIRD)
 			KEY_2, KEY_KP_2: start_flying(Pilot.HAWK)
+			KEY_3, KEY_KP_3: start_drift()
 			KEY_0, KEY_KP_0: stop_flying()
 	if e is InputEventMouseMotion:
 		mouse = e.position
@@ -1550,6 +1698,13 @@ func _build_ui() -> void:
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = th
 	ui.add_child(root)
+	fade_rect = TextureRect.new()
+	fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	fade_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	fade_rect.stretch_mode = TextureRect.STRETCH_SCALE
+	fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fade_rect.visible = false
+	root.add_child(fade_rect)
 
 	msg = Label.new()
 	msg.add_theme_font_override("font", italic)
@@ -1624,6 +1779,23 @@ func _build_ui() -> void:
 		choice.button_pressed = key == place
 		place_buttons[key] = choice
 	vb.add_child(places)
+	# the three calm places, on a row of their own
+	var quiet := HBoxContainer.new()
+	quiet.alignment = BoxContainer.ALIGNMENT_CENTER
+	quiet.add_theme_constant_override("separation", 14)
+	var spacer := Label.new()
+	spacer.text = "calm"
+	spacer.add_theme_font_override("font", italic)
+	quiet.add_child(spacer)
+	for key in Calm.PLACES:
+		if not grounds.has(key):
+			continue
+		var choice := _button(quiet, key, set_place.bind(key))
+		choice.toggle_mode = true
+		choice.button_group = choices
+		choice.button_pressed = key == place
+		place_buttons[key] = choice
+	vb.add_child(quiet)
 
 	var skyrow := HBoxContainer.new()
 	skyrow.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1639,6 +1811,14 @@ func _build_ui() -> void:
 		skyrow.add_child(b)
 		sky_buttons[name] = b
 	vb.add_child(skyrow)
+	# the D-pad still goes from the first row of places straight down to the skies;
+	# the calm row is one step to the right of the mountain lake
+	for i in 3:
+		var from: Button = place_buttons[[MARSH, CITY, LAKE][i]]
+		from.focus_neighbor_bottom = from.get_path_to(sky_buttons[ORDER[i]])
+	if place_buttons.has(MEADOW):
+		place_buttons[LAKE].focus_neighbor_right = place_buttons[LAKE].get_path_to(place_buttons[MEADOW])
+		place_buttons[MEADOW].focus_neighbor_left = place_buttons[MEADOW].get_path_to(place_buttons[LAKE])
 
 	var grid := GridContainer.new()
 	grid.columns = 3
@@ -1663,12 +1843,20 @@ func _build_ui() -> void:
 	toggles.add_theme_constant_override("h_separation", 22)
 	sound_btn = _check(toggles, "sound", false, func(v): sound.set_on(v))
 	_check(toggles, "music", true, func(v): music.stream_paused = not v)
-	falcon_btn = _check(toggles, "a falcon hunts on its own", true, func(v): falcon.auto = v)
+	falcon_btn = _check(toggles, "a falcon hunts on its own", true, func(v):
+		falcon_wanted = v
+		falcon.auto = v and not calm.is_calm(place))
 	cursor_btn = _check(toggles, "birds avoid the cursor", cursor_scares, func(v):
 		cursor_scares = v
 		save_settings())
 	camera_btn = _check(toggles, "camera stays where I put it", camera_stays, set_camera_stays)
 	_check(toggles, "evening falls by itself", true, func(v): auto_evening = v)
+	less_btn = _check(toggles, "less motion", calm.less_motion, func(v):
+		calm.less_motion = v
+		save_settings())
+	rumble_btn = _check(toggles, "soft controller rumble", calm.rumble, func(v):
+		calm.rumble = v
+		save_settings())
 	clip_toggle = _check(toggles, "clip recording", clips.enabled, clips.set_recording)
 	vb.add_child(toggles)
 	# Keep every toggle reachable when the flow wraps differently across fonts.
@@ -1681,7 +1869,9 @@ func _build_ui() -> void:
 	var acts := HBoxContainer.new()
 	acts.alignment = BoxContainer.ALIGNMENT_CENTER
 	acts.add_theme_constant_override("separation", 12)
-	_button(acts, "call the falcon", func(): falcon.call_now(flock))
+	_button(acts, "call the falcon", func():
+		if not calm.is_calm(place):
+			falcon.call_now(flock))
 	_button(acts, "scatter them", func(): flock.scatter())
 	_button(acts, "send them to roost", func(): start_roost())
 	_button(acts, "a new evening", func(): new_evening())
@@ -1691,6 +1881,8 @@ func _build_ui() -> void:
 	fly.add_theme_constant_override("separation", 12)
 	_button(fly, "fly as a bird", func(): start_flying(Pilot.BIRD))
 	_button(fly, "fly as the hawk", func(): start_flying(Pilot.HAWK))
+	drift_btn = _button(fly, "just drift", func(): start_drift())
+	drift_btn.visible = false
 	vb.add_child(fly)
 	vb.add_child(_gap(2))
 

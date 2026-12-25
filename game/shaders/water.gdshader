@@ -10,6 +10,9 @@ uniform float clock = 0.0;
 uniform float rain;
 uniform float wind = 0.3;
 uniform float haze = 0.002;
+// rings on still water, each x, z, when it began and how strong
+uniform vec4 ripples[8];
+uniform int ripple_count = 0;
 
 varying vec3 wpos;
 
@@ -43,6 +46,21 @@ void fragment() {
 	float dist = distance(CAMERA_POSITION_WORLD, wpos);
 	float amp = (0.12 + wind * 0.5) / (1.0 + dist * 0.012);
 	vec3 n = normalize(vec3((h0 - hx) / e * amp, 1.0, (h0 - hz) / e * amp));
+	float shine = 0.0;
+	for (int i = 0; i < ripple_count; i++) {
+		vec4 rp = ripples[i];
+		float age = clock - rp.z;
+		if (age <= 0.0 || age > 7.0) {
+			continue;
+		}
+		vec2 to = p - rp.xy;
+		float d = length(to) + 0.001;
+		float front = d - age * 1.3;
+		float fade = rp.w * (1.0 - age / 7.0) * exp(-age * 0.25);
+		float wave = sin(front * 3.6) * exp(-front * front * 0.4) * fade;
+		n = normalize(n + vec3(to.x / d, 0.0, to.y / d) * wave * 0.35);
+		shine += max(wave, 0.0);
+	}
 	vec3 v = normalize(CAMERA_POSITION_WORLD - wpos);
 	float fres = 0.25 + 0.75 * pow(1.0 - max(dot(n, v), 0.0), 3.0);
 	vec2 off = n.xz * 0.06 / (1.0 + dist * 0.01);
@@ -52,6 +70,7 @@ void fragment() {
 	vec3 sd = normalize(sun_dir);
 	float g = pow(max(dot(rd, sd), 0.0), 220.0) * 3.5 + pow(max(dot(rd, sd), 0.0), 30.0) * 0.25;
 	col += sun_col * g * smoothstep(-0.02, 0.03, sd.y);
+	col += vec3(0.5, 0.55, 0.62) * shine * 0.03;
 	col = mix(col, haze_col, 1.0 - exp(-dist * haze));
 	if (rain > 0.0 && dist < 145.0) {
 		vec2 cell = p * 0.78;
