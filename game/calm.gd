@@ -314,7 +314,7 @@ func _build_meadow(mirror: Node3D) -> void:
 	fireflies.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	meadow.add_child(fireflies)
 	# where you can fly, bump and land
-	var g := Ground.new(980.0, Meadow.LIMIT, 170.0)
+	var g := Ground.new(640.0, Meadow.LIMIT, 170.0)
 	g.add_surface(b.surface_grid)
 	for s_ in b.solids:
 		g.add_round(s_[0], s_[1], s_[2], s_[3], s_[4] if s_.size() > 4 else 0.0)
@@ -322,6 +322,8 @@ func _build_meadow(mirror: Node3D) -> void:
 		var foot: Vector3 = t[0]
 		g.add_round(foot.x, foot.z, t[1], t[2], t[2] * 0.5)
 	g.set_landing_mesh(b.landing_mesh)
+	b.landing_mesh = null
+	b.surface_grid = []
 	m.grounds[MEADOW] = g
 
 
@@ -348,12 +350,13 @@ func _build_clouds() -> void:
 		mi.material_override = pair[1]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		clouds.add_child(mi)
-	var g := Ground.new(900.0, Clouds.LIMIT, 230.0)
+	var g := Ground.new(600.0, Clouds.LIMIT, 230.0)
 	g.water = Clouds.FLOOR
 	g.perch_floor = Clouds.TOP + 1.5
 	for pg in b.peak_grids:
 		g.add_surface(pg[0], pg[1])
 	g.set_landing_mesh(b.peaks_mesh)
+	b.peak_grids = []
 	m.grounds[CLOUDS] = g
 
 
@@ -423,13 +426,15 @@ func _build_forest(mirror: Node3D) -> void:
 		e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		forest.add_child(e)
 		puff_pool.append(e)
-	var g := Ground.new(900.0, Forest.LIMIT, 220.0)
+	var g := Ground.new(620.0, Forest.LIMIT, 220.0)
 	g.add_surface(b.surface_grid)
 	for t in b.trees:
 		var foot: Vector3 = t[0]
 		var h: float = t[1]
 		g.add_round(foot.x, foot.z, h * 0.46, foot.y + h * 1.02, h * 0.8)
-	g.set_landing_mesh(b.ground_mesh)
+	g.set_landing_mesh(b.landing_mesh)
+	b.landing_mesh = null
+	b.surface_grid = []
 	m.grounds[FOREST] = g
 
 

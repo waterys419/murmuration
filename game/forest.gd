@@ -15,6 +15,7 @@ const HALF := 700.0
 var rng := RandomNumberGenerator.new()
 var noise := FastNoiseLite.new()
 var ground_mesh: ArrayMesh
+var landing_mesh: ArrayMesh  # the ground inside the flying limit, for landing
 var surface_grid := []
 var pine_near: Array[MultiMesh] = []
 var pine_far: MultiMesh
@@ -72,11 +73,20 @@ func _ground() -> ArrayMesh:
 			row.append(p)
 		g.append(row)
 	surface_grid = g
+	var land := PackedVector3Array()
 	for ri in rings.size() - 1:
 		for si in seg:
 			for v in [g[ri][si], g[ri + 1][si], g[ri][si + 1], g[ri][si + 1], g[ri + 1][si], g[ri + 1][si + 1]]:
 				st.set_color(Color(1, 1, 1))
 				st.add_vertex(v)
+				if rings[ri + 1] <= LIMIT + 60.0:
+					land.append(v)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = land
+	landing_mesh = ArrayMesh.new()
+	landing_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	st.index()
 	st.generate_normals()
 	return st.commit()
 

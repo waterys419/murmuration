@@ -24,7 +24,7 @@ var far_trees := []
 var solids := []  # [x, z, radius, top, drop]
 var stones := []  # flat stones at the water's edge: good places to land
 var grass_count := 0
-var _landing := SurfaceTool.new()
+var _landing := PackedVector3Array()  # every triangle a bird could stand on, inside the limit
 
 
 static func pond_radius(th: float) -> float:
@@ -51,12 +51,16 @@ func build() -> void:
 	rng.seed = 2412
 	noise.seed = 57
 	noise.frequency = 0.008
-	_landing.begin(Mesh.PRIMITIVE_TRIANGLES)
 	ground_mesh = _ground()
 	hills_mesh = _hills()
 	_bushes()
 	_grass()
-	landing_mesh = _landing.commit()
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = _landing
+	landing_mesh = ArrayMesh.new()
+	landing_mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	_landing = PackedVector3Array()
 
 
 # ---------------------------------------------------------------- ground, stones and a log
@@ -93,7 +97,9 @@ func _ground() -> ArrayMesh:
 				st.set_uv(Vector2(GROUND, 0))
 				st.set_color(v[1])
 				st.add_vertex(v[0])
-				_landing.add_vertex(v[0])
+				# only what lies inside the flying limit is needed for landing
+				if rings[ri + 1] <= LIMIT + 60.0:
+					_landing.append(v[0])
 	# flat stones at the edge of the pond, and an old log half in the water
 	for th: float in [0.35, 1.9, 2.05, 3.6, 4.4, 5.6]:
 		var rr := pond_radius(th) + rng.randf_range(-0.5, 1.8)
@@ -105,6 +111,7 @@ func _ground() -> ArrayMesh:
 	var lb := POND + Vector3(cos(2.95), 0, sin(2.95)) * (pond_radius(2.95) - 3.5)
 	lb.y = -0.25
 	_tube(st, la, lb, 0.42, 0.34, Color(0.045, 0.035, 0.025), WOOD, 7)
+	st.index()
 	st.generate_normals()
 	return st.commit()
 
@@ -133,7 +140,7 @@ func _stone(st: SurfaceTool, at: Vector3, size: float) -> void:
 		st.set_uv(Vector2(ROCK, 0))
 		st.set_color(shade)
 		st.add_vertex(w)
-		_landing.add_vertex(w)
+		_landing.append(w)
 
 
 func _tube(st: SurfaceTool, a: Vector3, b: Vector3, ra: float, rb: float, col: Color, kind: int, n := 6) -> void:
@@ -228,7 +235,7 @@ func _bushes() -> void:
 			continue
 		_add_bush(lists, foot, rng.randf_range(0.9, 2.6), rng.randf_range(0.65, 0.9))
 	for v in 3:
-		bush_mm.append(_instances(lists[v], meshes[v], true))
+		bush_mm.append(_instances(lists[v], meshes[v], false))
 	# far trees on the hills: big round crowns, black against the sky
 	var crowns := []
 	tries = 0
@@ -273,7 +280,7 @@ func _instances(list: Array, mesh: ArrayMesh, landable: bool) -> MultiMesh:
 		mm.set_instance_custom_data(i, Color(rng.randf_range(0.75, 1.2), rng.randf() * TAU, rng.randf(), 0.0))
 		if landable:
 			for v in verts:
-				_landing.add_vertex(tf * v)
+				_landing.append(tf * v)
 	return mm
 
 

@@ -42,6 +42,7 @@ func build() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	_peak(st, PEAK, PEAK_R, 128.0, true)
 	_peak(st, FAR_PEAK, FAR_PEAK_R, 168.0, false)
+	st.index()
 	st.generate_normals()
 	peaks_mesh = st.commit()
 	far_peaks_mesh = _far_peaks()
@@ -180,8 +181,8 @@ func _towers() -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var sph := SphereMesh.new()
-	sph.radial_segments = 14
-	sph.rings = 8
+	sph.radial_segments = 12
+	sph.rings = 7
 	var arr: Array = sph.get_mesh_arrays()
 	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
 	var idx: PackedInt32Array = arr[Mesh.ARRAY_INDEX]
