@@ -145,7 +145,6 @@ func height(x: float, z: float) -> float:
 # triangles for feet, including the marsh mesh's small lift above the water.
 var landing_mesh: TriangleMesh
 var landing_lift := 0.0
-var perch_floor := -INF  # nowhere lower than this is a place to land (above the clouds: their tops)
 
 
 func set_landing_mesh(mesh: ArrayMesh, lift := 0.0) -> void:
@@ -166,7 +165,7 @@ func perch_height(at: Vector3, scale: float) -> float:
 	if height(at.x, at.z) <= water:
 		return -INF
 	var y := support(at)
-	if y < water + 0.12 or y < perch_floor or y > ceiling - 8.0:
+	if y < water + 0.12 or y > ceiling - 8.0:
 		return -INF
 	# Reject the edge of a roof, a sharp ridge or a steep slope. Check in
 	# every direction because the bird can turn on the spot after landing.

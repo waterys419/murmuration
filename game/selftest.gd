@@ -1749,50 +1749,8 @@ func _check_calm() -> void:
 		m.fly_override = {}
 		m.stop_flying()
 		m.sound.notes.clear()
-	# above the clouds: soft and hushed inside a cloud, landing only on the mountain tips
-	if places.has(m.CLOUDS):
-		m.set_place(m.CLOUDS)
-		var Clouds: GDScript = c.Clouds
-		_calm_check(c.clouds.visible and not m.water_plane.visible and not m.mirror_flock[0].visible and not c.meadow.visible, "clouds scenery, no water")
-		m.cam.global_position = Vector3(0, Clouds.TOP - 15.0, 0)
-		for i in 60:
-			c.step(0.05)
-			m._apply_sky(0.05)
-		_calm_check(c.in_cloud > 0.9 and m.sound.hush > 0.9 and m.env.fog_sky_affect > 0.9 and c.veil.visible, "inside a cloud it goes soft and hushed")
-		var fog_in: float = m.env.fog_density
-		m.cam.global_position = Vector3(0, Clouds.TOP + 30.0, 0)
-		c.step(0.1)
-		var after_a_moment: float = c.in_cloud
-		for i in 60:
-			c.step(0.05)
-			m._apply_sky(0.05)
-		_calm_check(after_a_moment > 0.8 and c.in_cloud == 0.0 and m.env.fog_density < fog_in * 0.2 and not c.veil.visible and m.sound.emerge > 0.0, "coming out is gentle, like a breath")
-		var g: RefCounted = m.grounds[m.CLOUDS]
-		m.start_flying(m.Pilot.BIRD)
-		var l: RefCounted = m.pilot.landing
-		m.pilot.start(m.Pilot.BIRD, Vector3(-40, Clouds.TOP + 14.0, 60), Vector3.FORWARD * 12)
-		m.fly_override = {"steer": Vector2.ZERO}
-		m._land_button()
-		var target: Vector3 = l.target
-		var on_tip: bool = Vector2(target.x - Clouds.PEAK.x, target.z - Clouds.PEAK.z).length() < Clouds.PEAK_R * 1.45 or Vector2(target.x - Clouds.FAR_PEAK.x, target.z - Clouds.FAR_PEAK.z).length() < Clouds.FAR_PEAK_R * 1.45
-		_calm_check(l.state == l.APPROACH and on_tip and target.y > Clouds.TOP + 1.5, "landing heads for a mountain tip %s" % str(target))
-		for i in 4000:
-			m._fly(1.0 / 60.0)
-			if l.state == l.REST:
-				break
-		_calm_check(l.state == l.REST and g.support(m.pilot.pos) > Clouds.TOP + 1.0, "land on the mountain")
-		m.fly_override = {}
-		m.stop_flying()
-		# with nowhere firm, a kind word instead
-		var empty: RefCounted = m.Ground.new(900.0, Clouds.LIMIT, 230.0)
-		empty.water = Clouds.FLOOR
-		m.grounds[m.CLOUDS] = empty
-		m.start_flying(m.Pilot.BIRD)
-		m._land_button()
-		_calm_check(m.pilot.landing.state == m.pilot.landing.AIR and m.msg.text == c.nowhere_to_land() and m.msg.text != "", "nowhere to land, said kindly")
-		m.stop_flying()
-		m.grounds[m.CLOUDS] = g
-		_calm_check(c.sea_mat.get_shader_parameter("wake_tex") == c.wake_tex, "cloud tops read the trail")
+	if places.has(m.WONDER):
+		_check_wonder()
 	# the snowy forest: frozen pond, slow snow, northern lights that move slowly, snow puffs
 	if places.has(m.FOREST):
 		var Forest: GDScript = c.Forest
@@ -1875,10 +1833,8 @@ func _check_calm() -> void:
 		m.stop_flying()
 		m.set_place(m.MARSH)
 		_calm_check(m.snow.lifetime == marsh_life and pm.gravity.y == marsh_fall and float(m.water_mat.get_shader_parameter("ice")) == 0.0, "marsh snow and water as before")
-	# landing works in the meadow, on firm ground
+	# landing works in every calm place, on firm ground
 	for where in places:
-		if where == m.CLOUDS:
-			continue
 		m.set_place(where)
 		m.start_flying(m.Pilot.BIRD)
 		var g: RefCounted = m.grounds[where]
@@ -1931,3 +1887,33 @@ func _check_calm() -> void:
 	m.ev = 0.0
 	m.phase = m.FLY
 	_p("calm checks complete")
+
+
+# ---------------------------------------------------------------- the winter wonderland
+
+func _check_wonder() -> void:
+	var c: Node = m.calm
+	m.set_place(m.WONDER)
+	_calm_check(c.wonder.visible and not c.meadow.visible and not c.forest.visible and not m.water_plane.visible, "wonderland scenery, with its own ice")
+	_calm_check(m.sun.shadow_enabled, "wonderland long shadows")
+	var words := []
+	for k in m.ORDER:
+		words.append(m.sky_buttons[k].text)
+	_calm_check(words == ["pink evening", "blue hour", "falling snow", "starry Christmas night"], "wonderland moods")
+	m.set_sky("storm coming")
+	m._apply_sky(5.0)
+	_calm_check(m.snow.emitting and m.snow.lifetime > 20.0, "snow falls slowly in its own mood")
+	m.set_sky(m.ORDER.front())
+	m._apply_sky(5.0)
+	_calm_check(not m.snow.emitting, "and stops in the pink evening")
+	# the watching camera stands on the snow, never under it
+	var g: RefCounted = m.grounds[m.WONDER]
+	var lowest := INF
+	for i in 24:
+		m.yaw = TAU * i / 24.0
+		m._place_camera(1.0)
+		var at: Vector3 = m.cam.global_position
+		lowest = minf(lowest, at.y - g.height(at.x, at.z))
+	_calm_check(lowest > 4.0, "the camera stays above the snow (%.1f)" % lowest)
+	m.set_place(m.MARSH)
+	_calm_check(not c.wonder.visible and not m.sun.shadow_enabled, "wonderland put away")
