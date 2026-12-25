@@ -1337,6 +1337,30 @@ func _check_songs() -> void:
 	ok = ok and m.music.stream == first
 	if not ok:
 		_p("FAIL songs do not take turns"); failures += 1
+	# a place's own song fades in and out, and the switch in the menu quiets both
+	# (a player only remembers being paused while it plays, so both play here)
+	var was: String = m.place
+	m.music.play()
+	for key in m.PLACE_SONGS:
+		ok = ResourceLoader.exists(m.PLACE_SONGS[key])
+		m.place = key
+		m._mix_music(m.MUSIC_FADE * 0.5)
+		m.place_music.play()
+		ok = ok and m.place_music.stream != null and m.place_music.stream.loop and m.place_music.stream.get_length() > 60.0
+		ok = ok and absf(m.place_mix - 0.5) < 0.01 and not m.music.stream_paused
+		m._mix_music(m.MUSIC_FADE)
+		ok = ok and m.place_mix == 1.0 and m.music.stream_paused and is_equal_approx(m.place_music.volume_db, m.MUSIC_DB)
+		m.music_on = false
+		m._mix_music(0.1)
+		ok = ok and m.music.stream_paused and m.place_music.stream_paused
+		m.music_on = true
+		m.place = m.MARSH
+		m._mix_music(m.MUSIC_FADE * 2.0)
+		ok = ok and m.place_mix == 0.0 and m.place_music.stream == null and not m.music.stream_paused and is_equal_approx(m.music.volume_db, m.MUSIC_DB)
+		m.place = was
+		if not ok:
+			_p("FAIL the song of " + key); failures += 1
+	m.music.stop()
 
 
 func _check_landing() -> void:

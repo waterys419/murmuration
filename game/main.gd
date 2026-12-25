@@ -191,6 +191,13 @@ const SONGS := ["res://music/golden-hour.mp3", "res://music/turning-flocks.mp3"]
 var music: AudioStreamPlayer
 var songs: Array[AudioStream] = []
 var song_at := 0
+# a place can have a song of its own: it fades in as you arrive, and the others carry on when you leave
+const PLACE_SONGS := {"winter wonderland": "res://music/lanterns-in-the-snow.mp3"}
+const MUSIC_DB := -8.0
+const MUSIC_FADE := 4.0
+var place_music: AudioStreamPlayer
+var place_mix := 0.0  # 0 = the songs that take turns, 1 = the place's own
+var music_on := true
 var falcon_btn: CheckButton
 var cursor_btn: CheckButton
 var test_mode := false
@@ -467,8 +474,10 @@ func _build_world() -> void:
 	add_child(sound)
 
 	music = AudioStreamPlayer.new()
-	music.volume_db = -8.0
+	music.volume_db = MUSIC_DB
 	add_child(music)
+	place_music = AudioStreamPlayer.new()
+	add_child(place_music)
 	for path in SONGS:
 		if ResourceLoader.exists(path):
 			songs.append(load(path))
@@ -709,6 +718,35 @@ func _apply_lake(p: Dictionary, sd: Vector3, glow: float, night: float, dark: fl
 	lake_mist_mat.set_shader_parameter("density", 0.26 if p.storm or p.snow else 0.08)
 
 
+func _place_song() -> AudioStream:
+	var path: String = PLACE_SONGS.get(place, "")
+	if path == "" or not ResourceLoader.exists(path):
+		return null
+	var song: AudioStreamMP3 = load(path)
+	song.loop = true
+	return song
+
+
+func _mix_music(dt: float) -> void:
+	var own := _place_song() if PLACE_SONGS.has(place) else null
+	# a different song waits until the last one has faded out
+	if own and place_music.stream != own and place_mix <= 0.0:
+		place_music.stream = own
+	var here: bool = own != null and place_music.stream == own
+	place_mix = move_toward(place_mix, 1.0 if here else 0.0, dt / MUSIC_FADE)
+	music.volume_db = MUSIC_DB + linear_to_db(maxf(cos(place_mix * PI * 0.5), 0.0001))
+	place_music.volume_db = MUSIC_DB + linear_to_db(maxf(sin(place_mix * PI * 0.5), 0.0001))
+	music.stream_paused = not music_on or place_mix >= 1.0
+	place_music.stream_paused = not music_on
+	if place_mix > 0.0:
+		if not place_music.playing and music_on and not test_mode:
+			place_music.play()
+	elif place_music.stream:
+		place_music.stop()
+		if not here:
+			place_music.stream = null
+
+
 func _next_song() -> void:
 	if songs.is_empty():
 		return
@@ -889,6 +927,7 @@ func _update_phase(dt: float) -> void:
 # ---------------------------------------------------------------- frame
 
 func _process(dt: float) -> void:
+	_mix_music(dt)
 	if not test_mode and DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_MINIMIZED:
 		Engine.max_fps = 8
 		return
@@ -1871,7 +1910,7 @@ func _build_ui() -> void:
 	toggles.alignment = FlowContainer.ALIGNMENT_CENTER
 	toggles.add_theme_constant_override("h_separation", 22)
 	sound_btn = _check(toggles, "sound", false, func(v): sound.set_on(v))
-	_check(toggles, "music", true, func(v): music.stream_paused = not v)
+	_check(toggles, "music", true, func(v): music_on = v)
 	falcon_btn = _check(toggles, "a falcon hunts on its own", true, func(v):
 		falcon_wanted = v
 		falcon.auto = v and not calm.is_calm(place))

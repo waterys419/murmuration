@@ -8,7 +8,7 @@ Press Esc for the menu, where you can change the place, the sky, the size of the
 
 ## Music
 
-"Golden Hour" and "Turning Flocks" by Waterys, made with Flow AI. They take turns. Turn the music on or off in the menu.
+"Golden Hour" and "Turning Flocks" by Waterys, made with Flow AI. They take turns. "Lanterns in the Snow" is the winter wonderland's own song. Turn the music on or off in the menu.
 
 ## Calm places
 
