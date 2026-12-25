@@ -334,7 +334,7 @@ func _face(k: Toy, c: Vector3, r: float) -> void:
 # A soft pointed hat with a fur band that flops over to one side.
 func _hat(k: Toy, c: Vector3, r: float, tint: Color, ex: float, flop: float) -> void:
 	k.paint(tint, Toy.CLOTH, ex)
-	k.tube([c + Vector3(0, 0.3, -0.03) * r, c + Vector3(0, 0.72, -0.06) * r, c + Vector3(0.08 * flop, 1.18, -0.14) * r, c + Vector3(0.34 * flop, 1.6, -0.28) * r, c + Vector3(0.78 * flop, 1.72, -0.42) * r, c + Vector3(1.08 * flop, 1.46, -0.5) * r],
+	k.tube([c + Vector3(0, 0.56, -0.06) * r, c + Vector3(0, 0.72, -0.06) * r, c + Vector3(0.08 * flop, 1.18, -0.14) * r, c + Vector3(0.34 * flop, 1.6, -0.28) * r, c + Vector3(0.78 * flop, 1.72, -0.42) * r, c + Vector3(1.08 * flop, 1.46, -0.5) * r],
 		[r * 0.98, r * 0.84, r * 0.58, r * 0.36, r * 0.2, r * 0.1], 18, true)
 	k.paint(FUR, Toy.SNOW)
 	var ring := []
@@ -395,7 +395,7 @@ func _elf() -> ArrayMesh:
 	var smile := []
 	for i in 9:
 		var a := lerpf(-0.42, 0.42, i / 8.0)
-		smile.append(c + Vector3(sin(a) * 0.8, -0.32 - cos(a) * 0.3 + 0.2, sqrt(1.0 - 0.64 * sin(a) * sin(a) - 0.17) + 0.02) * r)
+		smile.append(c + Vector3(sin(a) * 0.8, -0.24 - 0.2 * cos(a * 2.6), sqrt(1.0 - 0.64 * sin(a) * sin(a) - 0.17) + 0.02) * r)
 	k.tube(smile, [0.01, 0.017, 0.021, 0.023, 0.024, 0.023, 0.021, 0.017, 0.01], 6, true)
 	k.paint(SKIN, Toy.CLOTH)
 	for s: float in [-1.0, 1.0]:

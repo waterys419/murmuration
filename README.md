@@ -18,6 +18,7 @@ The menu's second row of places is made just for resting:
   Land on the roofs, the lamps or the tree; fly close past the tree and it glows and rings.
   Santa walks round the village, and now and then he takes his sleigh for a slow circle through the
   sky. Fly beside him, or press L close to the sleigh to ride along.
+  Elves carry presents, skate on the pond, build a snowman and wave when you fly low over them.
 - **Snowy forest:** a quiet pine forest at night around a snowy clearing with a frozen pond, slow
   snowfall and northern lights that move slowly and lean and brighten a little with the flock.
   Snow puffs off the branches when birds pass close or land.

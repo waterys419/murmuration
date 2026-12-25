@@ -816,6 +816,10 @@ func _wonder_step(dt: float) -> void:
 		# skimming low sends the snow up behind you
 		if p.landing.state == p.landing.AIR and p.pos.y - m.grounds[WONDER].height(p.pos.x, p.pos.z) < 2.2 and m.clock - _puff_last > 0.5:
 			puff(p.pos - p.forward() * 1.5 - Vector3.UP * 0.6)
+	# the sleigh's bells carry a long way; the fire only when you are near
+	var ear: Vector3 = m.cam.global_position
+	m.sound.sleigh = folk.airborne() * clampf(1.2 - ear.distance_to(folk.sleigh.position) / 230.0, 0.25, 1.0)
+	m.sound.fire = clampf(1.0 - ear.distance_to(Vector3(Wonder.FIRE.x, 2.0, Wonder.FIRE.y)) / 45.0, 0.0, 1.0)
 	if by_tree and cheer < 0.05 and _bell_wait <= 0.0:
 		_bell_wait = 7.0
 		bells += 1
