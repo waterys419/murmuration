@@ -49,6 +49,13 @@ var _cur_h := 0.0
 var _lp_l := 0.0
 var _lp_r := 0.0
 var _hi := 0.0
+var sleigh := 0.0  # Santa is in the air: how near his bells are
+var fire := 0.0  # how near the village fire is
+var _jingle := 0.0
+var _cur_sleigh := 0.0
+var _cur_fire := 0.0
+var _spark := 0.0
+var _spark_lp := 0.0
 var _p1 := 0.0
 var _p2 := 0.0
 var _wide := 0.0
@@ -272,6 +279,22 @@ func _calm_sample(wn: float, inv: float, air: float) -> Vector2:
 		_hi += (wn - _hi) * 0.45
 		amb = air * 0.3
 		clear = (wn - _hi) * 0.006 * (0.6 + 0.4 * sin(t * 0.17))
+		# faraway sleigh bells: a soft shake, over and over, that swells and fades
+		_cur_sleigh += (sleigh - _cur_sleigh) * 0.00004
+		if _cur_sleigh > 0.004:
+			_jingle = fmod(_jingle + inv, 1000.0)
+			var beat := fmod(_jingle * 4.6, 1.0)
+			var shake := minf(beat * 14.0, 1.0) * exp(-beat * 4.5) * (0.6 + 0.4 * sin(_jingle * 0.7))
+			clear += (sin(_jingle * 26640.0) + 0.7 * sin(_jingle * 32170.0) + 0.5 * sin(_jingle * 39900.0)) * shake * 0.0045 * _cur_sleigh
+		# a crackling fire: a low murmur and small soft snaps
+		_cur_fire += (fire - _cur_fire) * 0.0001
+		if _cur_fire > 0.004:
+			if rng.randf() < 0.00045:
+				_spark = rng.randf_range(0.25, 1.0)
+			_spark *= 0.9965
+			_spark_lp += (wn * _spark * _spark - _spark_lp) * 0.35
+			clear += _spark_lp * 0.05 * _cur_fire
+			amb += air * 0.6 * _cur_fire
 	elif calm == "snowy forest":
 		# the muffled quiet of snow, and a soft wind in the pines
 		_p1 += (wn - _p1) * 0.13

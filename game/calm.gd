@@ -7,6 +7,7 @@ extends Node
 const Meadow := preload("res://meadow.gd")
 const Wonder := preload("res://wonder.gd")
 const Forest := preload("res://forest.gd")
+const Folk := preload("res://wonder_folk.gd")
 const Ground := preload("res://ground.gd")
 const MEADOW := "firefly meadow"
 const WONDER := "winter wonderland"
@@ -152,6 +153,8 @@ var bulb_halo_mat := ShaderMaterial.new()
 var halo_mat := ShaderMaterial.new()
 var smoke_mat := ShaderMaterial.new()
 var flame_mat := ShaderMaterial.new()
+var figure_mat := ShaderMaterial.new()
+var folk: Node3D  # Santa, his sleigh and the elves
 var village_lights: Array[OmniLight3D] = []
 var glow_time := 0.0  # the slow clock of the coloured lights
 var bells := 0  # how often the tree's bell has rung, for the self test
@@ -362,6 +365,10 @@ func _build_wonder() -> void:
 	big.material_override = fir_mat
 	wonder.add_child(big)
 	_hang_lights(b.village)
+	figure_mat.shader = preload("res://shaders/figure.gdshader")
+	folk = Folk.new()
+	wonder.add_child(folk)
+	folk.build(b, story_mat, figure_mat)
 	for l in b.village.lanterns:
 		var lamp := OmniLight3D.new()
 		lamp.light_color = l[1]
@@ -781,11 +788,22 @@ func _forest_step(dt: float) -> void:
 
 # ---------------------------------------------------------------- the winter wonderland
 
+# Close to the sleigh, the land button takes you aboard instead.
+func board_sleigh() -> bool:
+	var p: RefCounted = m.pilot
+	if place != WONDER or p.landing.state != p.landing.AIR or p.pos.distance_to(folk.seat().origin) > 24.0:
+		return false
+	p.landing.board(p, folk.seat)
+	return true
+
+
 func _wonder_step(dt: float) -> void:
 	glow_time = fmod(glow_time + dt * (0.25 if less_motion else 1.0), 100000.0)
 	m.snow.amount_ratio = 0.4 if less_motion else 1.0
 	m.snow.speed_scale = 0.5 if less_motion else 1.0
 	_bell_wait -= dt
+	figure_mat.set_shader_parameter("clock", m.clock)
+	folk.step(dt, m.pilot.pos if m.pilot.mode != m.Pilot.NONE else Vector3(0, 1e6, 0))
 	var p: RefCounted = m.pilot
 	var by_tree := false
 	if p.mode != m.Pilot.NONE:
@@ -798,6 +816,10 @@ func _wonder_step(dt: float) -> void:
 		# skimming low sends the snow up behind you
 		if p.landing.state == p.landing.AIR and p.pos.y - m.grounds[WONDER].height(p.pos.x, p.pos.z) < 2.2 and m.clock - _puff_last > 0.5:
 			puff(p.pos - p.forward() * 1.5 - Vector3.UP * 0.6)
+	# the sleigh's bells carry a long way; the fire only when you are near
+	var ear: Vector3 = m.cam.global_position
+	m.sound.sleigh = folk.airborne() * clampf(1.2 - ear.distance_to(folk.sleigh.position) / 230.0, 0.25, 1.0)
+	m.sound.fire = clampf(1.0 - ear.distance_to(Vector3(Wonder.FIRE.x, 2.0, Wonder.FIRE.y)) / 45.0, 0.0, 1.0)
 	if by_tree and cheer < 0.05 and _bell_wait <= 0.0:
 		_bell_wait = 7.0
 		bells += 1
@@ -889,7 +911,7 @@ func drift_target(t: float, at: Vector3, floor_y: float) -> float:
 		WONDER:
 			# low over the open snow, higher over the roofs and the woods
 			var r := Vector2(at.x, at.z).length()
-			return floor_y + lerpf(6.0, 14.0, smoothstep(95.0, 140.0, r)) + 3.0 * sin(t * 1.9)
+			return maxf(floor_y + lerpf(6.0, 14.0, smoothstep(95.0, 140.0, r)), lerpf(24.0, 0.0, smoothstep(58.0, 74.0, r))) + 3.0 * sin(t * 1.9)
 		FOREST:
 			# over the clearing it glides low; over the pines it stays above the snowy crowns
 			if Vector2(at.x, at.z).length() < Forest.CLEAR_R - 20.0:
@@ -972,10 +994,11 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float, haze_col: 
 		smoke_mat.set_shader_parameter("lit_col", ((p.sun as Color) * clampf(m.sun.light_energy * 0.6, 0.0, 0.7) + high * bright * 0.7).clamp())
 		smoke_mat.set_shader_parameter("shade_col", (high * bright * 1.05).clamp())
 		flame_mat.set_shader_parameter("clock", m.clock)
-		story_mat.set_shader_parameter("haze_col", haze)
-		story_mat.set_shader_parameter("sky_col", high)
-		story_mat.set_shader_parameter("low_col", haze)
-		for mat in [land_snow_mat, fir_mat, story_mat]:
+		for mat in [story_mat, figure_mat]:
+			mat.set_shader_parameter("haze_col", haze)
+			mat.set_shader_parameter("sky_col", high)
+			mat.set_shader_parameter("low_col", haze)
+		for mat in [land_snow_mat, fir_mat, story_mat, figure_mat]:
 			mat.set_shader_parameter("sun_dir", sd)
 			mat.set_shader_parameter("haze", fog)
 		fir_mat.set_shader_parameter("haze_col", haze)
