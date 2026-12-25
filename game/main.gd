@@ -111,9 +111,9 @@ const STICK_DEADZONE := 0.2
 const MOUSE_HINT := "Click or hold the left button for wind.   Drag with the right button to walk around.   Press Esc for more."
 const FLY_HINTS := {
 	Pilot.BIRD: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space flaps.   L land / take off.   Right drag looks around.   Esc to stop.",
-		"Left stick steers.   RT faster, LT slower, A flaps up.   X land / take off.   B to stop flying."],
+		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A flaps up.   X land / take off.   B to stop flying."],
 	Pilot.HAWK: ["A and D turn, W and S climb or descend.   Click to dive.   Shift faster, Ctrl slower.   L land / take off.   Right drag looks around.   Esc to stop.",
-		"Left stick steers.   RT faster, LT slower, A dives.   X land / take off.   B to stop flying."],
+		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A dives.   X land / take off.   B to stop flying."],
 }
 const STEER_IN := 1.4  # how fast a held key builds up to a full turn or climb, per second
 const STEER_OUT := 2.2  # how fast it eases back when you let go
@@ -1287,8 +1287,21 @@ func recentre_camera() -> void:
 	recentre = true
 
 
+# The right stick looks around the bird just as a right drag does; it never changes where it flies.
+# Round and round is fine, so the angle wraps instead of stopping behind you.
+func _look_with_stick(dt: float) -> bool:
+	if not pad_active or menu.visible:
+		return false
+	var look := _stick(pad_look)
+	if look.is_zero_approx():
+		return false
+	look_yaw = wrapf(look_yaw - look.x * 2.4 * dt, -PI, PI)
+	look_pitch = clampf(look_pitch + look.y * 1.5 * dt, -0.5, 0.9)
+	return true
+
+
 func _ease_look(dt: float) -> void:
-	if rdrag:
+	if rdrag or _look_with_stick(minf(dt, 0.1)):
 		recentre = false
 		return
 	if camera_stays and not recentre:
@@ -1472,6 +1485,7 @@ func _input(e: InputEvent) -> void:
 					stop_flying()
 			JOY_BUTTON_Y: save_clip()
 			JOY_BUTTON_X: _land_button()
+			JOY_BUTTON_RIGHT_STICK: recentre_camera()
 			JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
 				var step := 1 if e.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1
 				set_sky(ORDER[posmod(ORDER.find(preset) + step, ORDER.size())])

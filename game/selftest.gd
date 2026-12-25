@@ -1049,6 +1049,35 @@ func _check_camera_modes() -> void:
 	r = _camera_steps(180, g)
 	var behind: float = (p.pos - m.cam.global_position).normalized().dot(p.forward())
 	_fly_check(is_zero_approx(m.look_yaw) and behind > 0.8 and r[1] < 1.5, "middle click centres smoothly (%.2f, biggest step %.2f)" % [behind, r[1]])
+	# the right stick looks around too, the way you push it, and never steers
+	yaw0 = p.yaw
+	_axis(JOY_AXIS_RIGHT_X, 0.9)
+	r = _camera_steps(45, g)
+	var right: Vector3 = p.forward().cross(Vector3.UP)
+	var turned: float = (-m.cam.global_basis.z).dot(right)
+	_fly_check(m.look_yaw < -0.8 and turned > 0.4 and r[1] < 1.5 and absf(angle_difference(yaw0, p.yaw)) < 0.001, "right stick looks right, the bird flies on (look %.2f, view %.2f)" % [m.look_yaw, turned])
+	_axis(JOY_AXIS_RIGHT_X, 0.0)
+	kept = m.look_yaw
+	_axis(JOY_AXIS_RIGHT_Y, -0.9)
+	_camera_steps(20, g)
+	_fly_check(m.look_pitch < -0.2 and is_equal_approx(m.look_yaw, kept), "right stick up looks up (%.2f)" % m.look_pitch)
+	_axis(JOY_AXIS_RIGHT_Y, 0.0)
+	_axis(JOY_AXIS_RIGHT_X, -0.9)
+	r = _camera_steps(240, g)
+	_axis(JOY_AXIS_RIGHT_X, 0.0)
+	_fly_check(absf(m.look_yaw) <= PI and r[0] > 1.0 and r[1] < 1.5, "right stick goes all the way round (biggest step %.2f)" % r[1])
+	kept = m.look_yaw
+	m.calm.drifting = true
+	_axis(JOY_AXIS_RIGHT_X, 0.9)
+	_camera_steps(5, g)
+	_axis(JOY_AXIS_RIGHT_X, 0.0)
+	_fly_check(m.calm.drifting and m.look_yaw != kept, "looking around does not stop the drift")
+	m.calm.drifting = false
+	_button(JOY_BUTTON_RIGHT_STICK, true)
+	_button(JOY_BUTTON_RIGHT_STICK, false)
+	_camera_steps(240, g)
+	_fly_check(is_zero_approx(m.look_yaw) and is_zero_approx(m.look_pitch), "clicking the right stick centres (%.2f)" % m.look_yaw)
+	m._use_pad(false)
 	# switching the mode while flying works at once
 	_right_drag(size, 30)
 	kept = m.look_yaw

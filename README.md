@@ -78,7 +78,8 @@ the menu makes it quicker or gentler, and it is remembered. You slide along the 
 water, trees and roofs instead of crashing, and you are turned back gently before the edge of
 each place.
 
-With a controller: left stick steers, RT faster, LT slower, A flaps up (dives as the hawk),
+With a controller: left stick steers, right stick looks around the bird (click it to go back behind),
+RT faster, LT slower, A flaps up (dives as the hawk),
 X lands or takes off, B goes back to watching. The menu buttons start flying, and Y saves a clip.
 
 ## Self test
