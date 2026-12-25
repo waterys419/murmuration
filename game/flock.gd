@@ -80,6 +80,11 @@ const REEDS := Vector3(60.0, 0.0, -40.0)
 var roost_c := REEDS
 var roost_r := 42.0
 var landed_count := 0
+# How high the flock roams above its roost ground, and how low it dips. The calm places fly lower.
+var lift := 46.0
+var floor_h := 14.0
+# A slow swell of how far apart they keep, from -1 to 1. Zero leaves them as they always were.
+var breath := 0.0
 
 # turn impulses that ripple through the flock on their own
 var imp_pos := Vector3.ZERO
@@ -337,7 +342,7 @@ func step(dt: float) -> void:
 	var ka := lerpf(2.2, 3.4, restless)
 	var amax := lerpf(28.0, 46.0, restless)
 	var jit := lerpf(1.5, 6.0, restless)
-	var dens := 4.0
+	var dens := 4.0 * (1.0 + breath * 0.14)
 	var lbx := btx
 	var lbk := bkt
 	var lbw := bw
@@ -389,6 +394,7 @@ func step(dt: float) -> void:
 	var roost := roosting
 	var rp := roost_prog
 	var ground := roost_c.y
+	var fh := floor_h
 	var rcx := roost_c.x
 	var rcz := roost_c.z
 	var rr := roost_r
@@ -547,8 +553,8 @@ func step(dt: float) -> void:
 		# soft floor and ceiling
 		if spiral:
 			pass
-		elif y < ground + 14.0:
-			ay += (ground + 14.0 - y) * 2.5
+		elif y < ground + fh:
+			ay += (ground + fh - y) * 2.5
 		elif y > 120.0:
 			ay -= (y - 120.0) * 1.5
 
@@ -693,7 +699,7 @@ func _update_target(dt: float) -> void:
 	lag = lerpf(lag, lag_goal if not roosting else 0.2, minf(dt * 0.25, 1.0))
 	var sp := lerpf(0.10, 0.2, restless)
 	path_phase += Vector3(0.83, 0.61, 1.0) * dt * sp
-	var home := HOME + Vector3.UP * roost_c.y
+	var home := Vector3(HOME.x, lift, HOME.z) + Vector3.UP * roost_c.y
 	if roosting:
 		home = roost_c + Vector3(0, 34.0 - roost_prog * 14.0, 0)
 	var reach := 70.0 if not roosting else 28.0

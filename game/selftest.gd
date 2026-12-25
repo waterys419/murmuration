@@ -54,7 +54,7 @@ func _stats(tag: String) -> void:
 
 func _check_presence(state: String) -> void:
 	var expected := {
-		"details": m.place + " · " + m.preset, "state": state, "timestamps": {"start": Presence.started_at},
+		"details": m.place + " · " + m.sky_name(), "state": state, "timestamps": {"start": Presence.started_at},
 		"assets": {"large_image": "https://raw.githubusercontent.com/waterys419/murmuration/master/art/logo-512.png", "large_text": "Murmuration"},
 	}
 	var valid := Presence.last_activity == expected
@@ -129,7 +129,11 @@ func _check_menu_routes() -> void:
 			var target := get_viewport().gui_get_focus_owner()
 			if target != null and not reached.has(target):
 				reached.append(target)
-	_pad_check(reached.size() == m.menu_controls.size(), "menu routes %d/%d" % [reached.size(), m.menu_controls.size()])
+	var shown := 0
+	for control in m.menu_controls:
+		if control.is_visible_in_tree():
+			shown += 1
+	_pad_check(reached.size() == shown, "menu routes %d/%d" % [reached.size(), shown])
 	first.grab_focus()
 
 
@@ -451,6 +455,11 @@ func _check_controller() -> void:
 func _run() -> void:
 	_check_delayed_presence()
 	await _wait(1.0)
+	if "--calmtest" in OS.get_cmdline_user_args():
+		await _check_calm()
+		_p("calm tests done; failures=%d" % failures)
+		get_tree().quit(1 if failures > 0 else 0)
+		return
 	if "--flytest" in OS.get_cmdline_user_args():
 		await _fly_tests()
 		_p("fly tests done; failures=%d" % failures)
@@ -458,6 +467,7 @@ func _run() -> void:
 		return
 	await _check_controller()
 	await _check_lake()
+	await _check_calm()
 	_stats("start")
 	_check_presence("flying")
 	for name in m.ORDER:
@@ -1544,3 +1554,394 @@ func _collect(n: Node, out: Array) -> void:
 		out.append(n.tooltip_text)
 	for c in n.get_children():
 		_collect(c, out)
+
+
+# ---------------------------------------------------------------- the calm places
+
+func _calm_check(ok: bool, label: String) -> void:
+	if not ok:
+		_p("FAIL calm " + label)
+		failures += 1
+
+
+func _calm_places() -> Array:
+	var out := []
+	for where in m.Calm.PLACES:
+		if m.grounds.has(where):
+			out.append(where)
+	return out
+
+
+func _check_calm() -> void:
+	var c: Node = m.calm
+	var f: Flock = m.flock
+	m.stop_flying()
+	m.set_place(m.MARSH)
+	m.set_sky(m.ORDER.front())
+	var old_labels := {}
+	for k in m.sky_buttons:
+		old_labels[k] = m.sky_buttons[k].text
+	var places := _calm_places()
+	_calm_check(places.size() >= 1, "at least one calm place")
+	for where: String in places:
+		var label := where + " "
+		var button: Button = m.place_buttons.get(where)
+		_calm_check(button != null and button.text == where and button.get_parent() != m.place_buttons[m.MARSH].get_parent(), label + "button on the calm row")
+		button.pressed.emit()
+		_calm_check(m.place == where and button.button_pressed and not m.place_buttons[m.MARSH].button_pressed, label + "button press")
+		_calm_check(not m.marsh.visible and not m.rooftops.visible and not m.lake.visible, label + "old scenery hidden")
+		_calm_check(m.env.sky.sky_material == c.sky_mat and c.place == where, label + "calm sky")
+		_calm_check(m.sound.calm == where and not m.sound.city and not m.sound.lake, label + "own sounds")
+		_calm_check(m.drift_btn.visible, label + "drift button shown")
+		# each sky button is a calm mood of this place
+		var moods := []
+		for k in m.ORDER:
+			moods.append(m.sky_buttons[k].text)
+			_calm_check(m.sky_buttons[k].text == c.label(where, k) and m.sky_buttons[k].text != k, label + "mood label " + k)
+		_check_presence("flying")
+		# nothing hunts, nothing storms, nothing flashes
+		m.falcon.state = Falcon.AWAY
+		_calm_check(not m.falcon.auto and m.falcon_btn.disabled, label + "falcon stays away")
+		for b in m.menu.find_children("*", "Button", true, false):
+			if b.text == "call the falcon":
+				b.pressed.emit()
+		_calm_check(m.falcon.state == Falcon.AWAY, label + "calling the falcon does nothing")
+		for k in m.ORDER:
+			m.set_sky(k)
+			var pal: Dictionary = c.palette(where, k)
+			_calm_check(not pal.storm, label + "no storm in " + k)
+		m.set_sky("storm coming")
+		var flashes := 0.0
+		for i in 400:
+			m._process(0.05)
+			flashes = maxf(flashes, m.flash)
+		_calm_check(flashes == 0.0 and not m.rain.emitting and m.sound.rain == 0.0, label + "no lightning or rain")
+		m.set_sky(m.ORDER.front())
+		# flying as the hawk stays peaceful: the flock neither flees nor ripples away from it
+		m.start_flying(m.Pilot.HAWK)
+		m.pilot.pos = f.center + Vector3(0, 0, 10)
+		m.pilot.dive_t = 1.0
+		var waves := f.waves.size()
+		for i in 20:
+			m._process(0.05)
+			m.pilot.pos = f.center + Vector3(0, 0, 10)
+			m.pilot.dive_t = 1.0
+		_calm_check(f.waves.size() == waves and f.falcon_pos.x > 1e5, label + "the hawk you fly frightens no one")
+		m.stop_flying()
+		# breathing: about six slow breaths a minute, turned down by less motion
+		c.less_motion = false
+		var lo := 1.0
+		var hi := -1.0
+		var crossings := 0
+		var last: float = c.breath
+		for i in 1200:
+			c.step(0.05)
+			lo = minf(lo, c.breath)
+			hi = maxf(hi, c.breath)
+			if signf(c.breath) != signf(last):
+				crossings += 1
+			last = c.breath
+		_calm_check(hi > 0.95 and lo < -0.95 and crossings >= 11 and crossings <= 13 and is_equal_approx(f.breath, c.breath), label + "breathing six times a minute (%d)" % crossings)
+		c.less_motion = true
+		hi = 0.0
+		for i in 220:
+			c.step(0.05)
+			hi = maxf(hi, absf(c.breath))
+		_calm_check(hi <= 0.31 and hi > 0.2, label + "less motion breathes softly")
+		c.less_motion = false
+		# low birds leave a wake; high birds do not
+		var g: RefCounted = m.grounds[where]
+		var base: float = f.roost_c.y
+		var kept_y := f.py.duplicate()
+		for i in f.n:
+			f.py[i] = base + 300.0  # everyone else high up, out of the way
+		f.px[0] = 10.0; f.pz[0] = 14.0; f.py[0] = base + 3.0; f.landed[0] = 0
+		f.vx[0] = 12.0; f.vz[0] = 0.0
+		f.px[1] = -100.0; f.pz[1] = -100.0; f.py[1] = base + 90.0; f.landed[1] = 0
+		var cell := func(x: float, z: float) -> int:
+			return (int((z + c.WAKE_HALF) * c.WAKE_INV) * c.WAKE_N + int((x + c.WAKE_HALF) * c.WAKE_INV)) * 4
+		m.clock += 1.0
+		c._wake_odd = 0
+		c.after_flock()
+		_calm_check(c.wake_data[cell.call(10.0, 14.0)] > m.clock - 0.5 and c.wake_data[cell.call(10.0, 14.0) + 2] > 0.0, label + "a low bird wakes the place below (%.2f, %.2f, %s)" % [c.wake_data[cell.call(10.0, 14.0)], m.clock, str(f.roost_c)])
+		_calm_check(c.wake_data[cell.call(-100.0, -100.0)] < m.clock - 0.5, label + "a high bird does not")
+		f.py = kept_y
+		# sound follows height
+		m.cam.global_position = Vector3(20, g.height(20, 20) + 2.0, 20)
+		c.step(0.01)
+		var low_h: float = m.sound.height
+		m.cam.global_position = Vector3(20, g.height(20, 20) + 90.0, 20)
+		c.step(0.01)
+		_calm_check(low_h < 0.1 and m.sound.height > 0.95, label + "sound opens up with height")
+		# roost and night make sense here
+		m.start_roost()
+		_calm_check(m.msg.text == c.ROOST_SAY[where], label + "roost words")
+		m.phase_t = 46.0
+		for i in 240:
+			m._update_phase(0.05)
+			f.step(0.05)
+			if f.landed_count > f.n / 2:
+				break
+		_calm_check(f.landed_count > 0 and f.roost_c == c.roost_site(), label + "roost descent")
+		m.phase_t = 101.0
+		m._update_phase(0.05)
+		_calm_check(f.landed_count == f.n and m.msg.text == c.NIGHT_SAY[where], label + "night words")
+		_check_presence("night")
+		m.new_evening()
+		m._update_phase(6.0)
+		m.ev = 0.0
+		_calm_check(f.landed_count == 0, label + "lift off at dawn")
+		# just drift: the bird flies itself, slowly and safely, until you steer
+		m.start_drift()
+		_calm_check(m.pilot.mode == m.Pilot.BIRD and c.drifting, label + "drift starts")
+		var start: Vector3 = m.pilot.pos
+		var lowest := INF
+		var furthest := 0.0
+		var fastest := 0.0
+		for i in 60 * 40:
+			m._fly(1.0 / 60.0)
+			var p: Vector3 = m.pilot.pos
+			lowest = minf(lowest, p.y - g.height(p.x, p.z))
+			furthest = maxf(furthest, Vector2(p.x, p.z).length())
+			if i > 180:
+				fastest = maxf(fastest, m.pilot.speed)
+		_calm_check(c.drifting and m.pilot.pos.distance_to(start) > 40.0, label + "drift travels")
+		_calm_check(lowest > 0.5 and furthest < g.limit * 0.8 and fastest < m.Pilot.TUNE[m.Pilot.BIRD].cruise, label + "drift stays slow, low and inside (%.1f, %.0f, %.1f)" % [lowest, furthest, fastest])
+		_hold(KEY_A, true)
+		m._fly(1.0 / 60.0)
+		_hold(KEY_A, false)
+		_calm_check(not c.drifting and m.pilot.mode == m.Pilot.BIRD, label + "steering takes the bird back")
+		# a very soft rumble on wingbeats, only when wanted
+		m.pad_active = true
+		c.rumble = true
+		var before: int = c.rumbles
+		m.fly_override = {"steer": Vector2.ZERO, "up": true}
+		for i in 120:
+			m._fly(1.0 / 60.0)
+			c.step(1.0 / 60.0)
+		var beats: int = c.rumbles - before
+		c.rumble = false
+		before = c.rumbles
+		for i in 120:
+			m._fly(1.0 / 60.0)
+			c.step(1.0 / 60.0)
+		_calm_check(beats >= 4 and beats <= 12 and c.rumbles == before, label + "rumble on wingbeats (%d), off when switched off" % beats)
+		m.pad_active = false
+		c.rumble = true
+		m.fly_override = {}
+		m.stop_flying()
+		_check_text(m.ui)
+	# the meadow: fireflies, and rings with quiet notes on the pond
+	if places.has(m.MEADOW):
+		m.set_place(m.MEADOW)
+		_calm_check(c.fireflies.emitting and c.fireflies.amount >= 500 and c.meadow.visible and c.meadow_mirror.visible, "meadow fireflies")
+		_calm_check(m.water_plane.visible and m.mirror_flock[0].visible, "meadow pond reflects")
+		m.start_flying(m.Pilot.BIRD)
+		var pond: Vector3 = c.Meadow.POND
+		m.pilot.pos = pond + Vector3(-10, 1.6, 0)
+		m.pilot.yaw = -PI / 2.0
+		m.pilot.pitch = 0.0
+		m.fly_override = {"steer": Vector2.ZERO}
+		var notes_before: int = c.notes_played.size()
+		for i in 120:
+			m.clock += 1.0 / 60.0
+			m.pilot.pos += Vector3(0.25, 0, 0)
+			c.step(1.0 / 60.0)
+		_calm_check(c.ripples.size() >= 2 and int(m.water_mat.get_shader_parameter("ripple_count")) == c.ripples.size(), "skimming the pond leaves rings (%d)" % c.ripples.size())
+		var fresh: Array = c.notes_played.slice(notes_before)
+		var in_scale := not fresh.is_empty()
+		for n in fresh:
+			in_scale = in_scale and c.NOTES.has(n[1])
+		_calm_check(in_scale and fresh.size() == c.ripples.size(), "each ring plays one note from the scale")
+		var gaps_ok := true
+		for i in range(1, fresh.size()):
+			gaps_ok = gaps_ok and fresh[i][0] - fresh[i - 1][0] >= 0.44
+		_calm_check(gaps_ok, "notes never crowd together")
+		for i in 12:
+			m.sound.note(440.0)
+		_calm_check(m.sound.notes.size() <= m.sound.MAX_VOICES, "at most a few notes ring at once")
+		m.fly_override = {}
+		m.stop_flying()
+		m.sound.notes.clear()
+	# above the clouds: soft and hushed inside a cloud, landing only on the mountain tips
+	if places.has(m.CLOUDS):
+		m.set_place(m.CLOUDS)
+		var Clouds: GDScript = c.Clouds
+		_calm_check(c.clouds.visible and not m.water_plane.visible and not m.mirror_flock[0].visible and not c.meadow.visible, "clouds scenery, no water")
+		m.cam.global_position = Vector3(0, Clouds.TOP - 15.0, 0)
+		for i in 60:
+			c.step(0.05)
+			m._apply_sky(0.05)
+		_calm_check(c.in_cloud > 0.9 and m.sound.hush > 0.9 and m.env.fog_sky_affect > 0.9 and c.veil.visible, "inside a cloud it goes soft and hushed")
+		var fog_in: float = m.env.fog_density
+		m.cam.global_position = Vector3(0, Clouds.TOP + 30.0, 0)
+		c.step(0.1)
+		var after_a_moment: float = c.in_cloud
+		for i in 60:
+			c.step(0.05)
+			m._apply_sky(0.05)
+		_calm_check(after_a_moment > 0.8 and c.in_cloud == 0.0 and m.env.fog_density < fog_in * 0.2 and not c.veil.visible and m.sound.emerge > 0.0, "coming out is gentle, like a breath")
+		var g: RefCounted = m.grounds[m.CLOUDS]
+		m.start_flying(m.Pilot.BIRD)
+		var l: RefCounted = m.pilot.landing
+		m.pilot.start(m.Pilot.BIRD, Vector3(-40, Clouds.TOP + 14.0, 60), Vector3.FORWARD * 12)
+		m.fly_override = {"steer": Vector2.ZERO}
+		m._land_button()
+		var target: Vector3 = l.target
+		var on_tip: bool = Vector2(target.x - Clouds.PEAK.x, target.z - Clouds.PEAK.z).length() < Clouds.PEAK_R * 1.45 or Vector2(target.x - Clouds.FAR_PEAK.x, target.z - Clouds.FAR_PEAK.z).length() < Clouds.FAR_PEAK_R * 1.45
+		_calm_check(l.state == l.APPROACH and on_tip and target.y > Clouds.TOP + 1.5, "landing heads for a mountain tip %s" % str(target))
+		for i in 4000:
+			m._fly(1.0 / 60.0)
+			if l.state == l.REST:
+				break
+		_calm_check(l.state == l.REST and g.support(m.pilot.pos) > Clouds.TOP + 1.0, "land on the mountain")
+		m.fly_override = {}
+		m.stop_flying()
+		# with nowhere firm, a kind word instead
+		var empty: RefCounted = m.Ground.new(900.0, Clouds.LIMIT, 230.0)
+		empty.water = Clouds.FLOOR
+		m.grounds[m.CLOUDS] = empty
+		m.start_flying(m.Pilot.BIRD)
+		m._land_button()
+		_calm_check(m.pilot.landing.state == m.pilot.landing.AIR and m.msg.text == c.nowhere_to_land() and m.msg.text != "", "nowhere to land, said kindly")
+		m.stop_flying()
+		m.grounds[m.CLOUDS] = g
+		_calm_check(c.sea_mat.get_shader_parameter("wake_tex") == c.wake_tex, "cloud tops read the trail")
+	# the snowy forest: frozen pond, slow snow, northern lights that move slowly, snow puffs
+	if places.has(m.FOREST):
+		var Forest: GDScript = c.Forest
+		var pm: ParticleProcessMaterial = m.snow.process_material
+		var marsh_life: float = m.snow.lifetime
+		var marsh_fall: float = pm.gravity.y
+		m.set_place(m.FOREST)
+		m.set_sky(m.ORDER.front())
+		m._apply_sky(1.0)
+		_calm_check(c.forest.visible and m.water_plane.visible and float(m.water_mat.get_shader_parameter("ice")) == 1.0, "frozen pond")
+		_calm_check(m.snow.emitting and pm.gravity.y > marsh_fall * 0.7 and m.snow.lifetime > marsh_life, "slow snowfall")
+		_calm_check(float(c.sky_mat.get_shader_parameter("aurora")) > 0.5, "northern lights")
+		c.less_motion = false
+		var t0: float = c.aurora_time
+		for i in 100:
+			c.step(0.05)
+		var moved: float = c.aurora_time - t0
+		c.less_motion = true
+		t0 = c.aurora_time
+		for i in 100:
+			c.step(0.05)
+		var moved_less: float = c.aurora_time - t0
+		c.less_motion = false
+		_calm_check(moved > 4.9 and moved < 5.1 and moved_less < moved * 0.35, "northern lights move slowly, slower with less motion")
+		# a hard sideways rush of the flock only leans the lights a little, and slowly
+		var lean0: float = c.aurora_lean
+		f.center += Vector3(40, 0, 0)
+		c.step(0.05)
+		_calm_check(absf(c.aurora_lean - lean0) < 0.02, "the lights lean slowly")
+		for i in 200:
+			f.center += Vector3(0.6, 0, 0)
+			c.step(0.05)
+		_calm_check(c.aurora_lean > 0.3 and c.aurora_lean <= 1.0, "the lights lean with the flock")
+		# snow falls from a pine when a bird passes close
+		var b: RefCounted = c.built_forest
+		var tree: int = c._roost_trees[0]
+		var foot: Vector3 = b.trees[tree][0]
+		var top: float = foot.y + float(b.trees[tree][1])
+		var puffs0: int = c.puffs
+		# the crown nearest that spot may belong to a taller neighbour: that one lets its snow go
+		var near_tree: int = b.tree_near(Vector3(foot.x, top + 1.0, foot.z))
+		_calm_check(near_tree >= 0, "a crown found under the bird")
+		tree = maxi(near_tree, 0)
+		c._tree_puffed[tree] = -100.0
+		c._puff_last = -100.0
+		var kept_forest_y := f.py.duplicate()
+		for i in f.n:
+			f.py[i] = 400.0
+		f.px[0] = foot.x; f.pz[0] = foot.z; f.py[0] = top + 1.0; f.landed[0] = 0
+		m.clock += 1.0
+		c._wake_odd = 0
+		c.after_flock()
+		_calm_check(c.puffs > puffs0 and absf(c._tree_puffed[tree] - m.clock) < 0.5, "a pine lets its snow go (%d, %.2f, %.2f)" % [c.puffs - puffs0, c._tree_puffed[tree], m.clock])
+		var first: float = c._tree_puffed[tree]
+		m.clock += 1.0
+		c._wake_odd = 0
+		c.after_flock()
+		_calm_check(c._tree_puffed[tree] == first, "not again straight away")
+		f.py = kept_forest_y
+		_calm_check(b.tree_near(Vector3(foot.x, top + 40.0, foot.z)) == -1, "high birds pass without a puff")
+		# the clearing is open snow you can land on, and landing sends up a little snow
+		m.start_flying(m.Pilot.BIRD)
+		var l: RefCounted = m.pilot.landing
+		var g: RefCounted = m.grounds[m.FOREST]
+		m.pilot.start(m.Pilot.BIRD, Vector3(60, g.height(60, 60) + 20.0, 60), Vector3.FORWARD * 12)
+		m.fly_override = {"steer": Vector2.ZERO}
+		m._land_button()
+		var landed_puff := false
+		var before_land: int = c.puffs
+		for i in 2400:
+			m.clock += 1.0 / 60.0
+			m._fly(1.0 / 60.0)
+			c.step(1.0 / 60.0)
+			if l.state == l.REST:
+				c.step(1.0 / 60.0)
+				landed_puff = c.puffs > before_land
+				break
+		_calm_check(l.state == l.REST and landed_puff, "landing in the snow sends up a puff")
+		m.fly_override = {}
+		m.stop_flying()
+		m.set_place(m.MARSH)
+		_calm_check(m.snow.lifetime == marsh_life and pm.gravity.y == marsh_fall and float(m.water_mat.get_shader_parameter("ice")) == 0.0, "marsh snow and water as before")
+	# landing works in the meadow, on firm ground
+	for where in places:
+		if where == m.CLOUDS:
+			continue
+		m.set_place(where)
+		m.start_flying(m.Pilot.BIRD)
+		var g: RefCounted = m.grounds[where]
+		var l: RefCounted = m.pilot.landing
+		m.pilot.start(m.Pilot.BIRD, Vector3(30, g.height(30, -20) + 25.0, -20), Vector3.FORWARD * 12)
+		m.fly_override = {"steer": Vector2.ZERO}
+		m._land_button()
+		for i in 2400:
+			m._fly(1.0 / 60.0)
+			if l.state == l.REST:
+				break
+		var at: Vector3 = m.pilot.pos
+		_calm_check(l.state == l.REST and g.support(at) > g.water, where + " land and perch")
+		m.fly_override = {}
+		m.stop_flying()
+	# settings are kept
+	m.less_btn.button_pressed = true
+	m.rumble_btn.button_pressed = false
+	var cfg := ConfigFile.new()
+	cfg.load(m.settings_path)
+	_calm_check(cfg.get_value("settings", "less_motion") == true and cfg.get_value("settings", "rumble") == false, "less motion and rumble saved")
+	m.less_btn.button_pressed = false
+	m.rumble_btn.button_pressed = true
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.settings_path))
+	# the old places are just as they were
+	m.set_place(m.MARSH)
+	var labels_back := true
+	for k in m.sky_buttons:
+		labels_back = labels_back and m.sky_buttons[k].text == old_labels[k]
+	_calm_check(labels_back and m.env.sky.sky_material == m.sky_mat and f.lift == 46.0 and f.floor_h == 14.0 and is_zero_approx(f.breath), "marsh as before")
+	_calm_check(m.water_plane.visible and m.mirror_flock[0].visible and not m.drift_btn.visible and m.falcon.auto and not m.falcon_btn.disabled, "marsh water, reflection and falcon as before")
+	_calm_check(int(m.water_mat.get_shader_parameter("ripple_count")) == 0 and m.sound.calm == "", "marsh pond and sound as before")
+	# memory stays flat while all six places swap many times
+	var all := [m.MARSH, m.CITY, m.LAKE] + places
+	for k in all.size() * 2:
+		m.set_place(all[k % all.size()])
+		await get_tree().process_frame
+	var mem_before := _memory()
+	for k in 120:
+		m.set_place(all[k % all.size()])
+		m._apply_sky(0.1)
+		m.calm.step(0.05)
+		await get_tree().process_frame
+	await _wait(0.3)
+	var mem_after := _memory()
+	_p("calm memory before %s after %s" % [str(mem_before), str(mem_after)])
+	_calm_check(mem_after[0] - mem_before[0] < 512 * 1024 and mem_after[1] <= mem_before[1] + 2 and mem_after[2] <= mem_before[2] and mem_after[3] == mem_before[3], "memory flat over many switches")
+	m.set_place(m.MARSH)
+	m.set_sky(m.ORDER.front())
+	m.ev = 0.0
+	m.phase = m.FLY
+	_p("calm checks complete")

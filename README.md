@@ -10,6 +10,30 @@ Press Esc for the menu, where you can change the place, the sky, the size of the
 
 "Golden Hour" and "Turning Flocks" by Waterys, made with Flow AI. They take turns. Turn the music on or off in the menu.
 
+## Calm places
+
+The menu's second row of places is made just for resting:
+
+- **Firefly meadow:** a warm night with tall grass, round bushes, a small still pond and a big
+  soft moon. Grass and bushes glow softly where the birds pass close, and the fireflies swirl in
+  their wake. Skim low over the pond and each ring plays one quiet note.
+- **Above the clouds:** an endless soft sea of cloud at sunrise, with tall cloud towers and two
+  mountain tips. The flock carves trails through the cloud tops that slowly close again. Dip into
+  the cloud and everything goes soft, pale and hushed. You can land only on the mountain tips.
+- **Snowy forest:** a quiet pine forest at night around a snowy clearing with a frozen pond, slow
+  snowfall and northern lights that move slowly and lean and brighten a little with the flock.
+  Snow puffs off the branches when birds pass close or land.
+
+Nothing hunts in these places and nothing flashes. The light, the glow and the flock slowly
+breathe, about six times a minute. Sound is warm and muffled down low, and wide and airy up high.
+The sky buttons show a calm mood of each place instead of the usual skies.
+
+- **Just drift:** press 3, or choose "just drift" in the menu. Your bird flies itself on a slow
+  path and the hints fade away. Any steering gives you the bird back.
+- **Less motion:** a menu switch that turns down the breathing, the glow and the northern lights.
+- **Soft controller rumble:** a very soft pulse on each wingbeat in the calm places, when you fly
+  with a controller. On unless you turn it off.
+
 ## Watching
 
 - **Wind:** click the left mouse button for one short puff of wind, or hold it to keep blowing.
