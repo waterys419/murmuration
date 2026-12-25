@@ -1287,6 +1287,19 @@ func _check_ground_matches() -> void:
 	_fly_check(low_trees == 0, "every lake pine is solid (%d not)" % low_trees)
 
 
+func _check_songs() -> void:
+	var first: AudioStream = m.music.stream
+	var ok: bool = m.songs.size() == m.SONGS.size() and first == m.songs[0]
+	for song in m.songs:
+		ok = ok and song.get_length() > 60.0 and not song.loop
+	m._next_song()
+	ok = ok and m.music.stream == m.songs[1]
+	m._next_song()
+	ok = ok and m.music.stream == first
+	if not ok:
+		_p("FAIL songs do not take turns"); failures += 1
+
+
 func _check_landing() -> void:
 	const DT := 1.0 / 60.0
 	for where in [m.MARSH, m.CITY, m.LAKE]:
@@ -1400,6 +1413,7 @@ func _fly_tests() -> void:
 	await _check_fly_hawk()
 	_fly_check(cluster == m.flock.mm.mesh and cluster.get_faces() == Meshes.bird_cluster(Flock.CLUSTER).get_faces(), "flock keeps original mesh")
 	await _check_fly_ground()
+	_check_songs()
 	_check_landing()
 	# speed: the full flock with a bird of yours among it
 	m.flock.set_count(Flock.MAXN)

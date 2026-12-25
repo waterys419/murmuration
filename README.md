@@ -6,6 +6,10 @@ handful of neighbours, and the whole sky moves as one. Made with Godot 4.7.
 There are three places to watch them: the marsh, the old city rooftops and a mountain lake.
 Press Esc for the menu, where you can change the place, the sky, the size of the flock and more.
 
+## Music
+
+"Golden Hour" and "Turning Flocks" by Waterys, made with Flow AI. They take turns. Turn the music on or off in the menu.
+
 ## Watching
 
 - **Wind:** click the left mouse button for one short puff of wind, or hold it to keep blowing.

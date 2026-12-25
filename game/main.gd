@@ -170,7 +170,11 @@ var msg_tw: Tween
 var sky_buttons := {}
 var full_btn: Button
 var sound_btn: CheckButton
+# by Waterys; they play one after the other, round and round
+const SONGS := ["res://music/golden-hour.mp3", "res://music/turning-flocks.mp3"]
 var music: AudioStreamPlayer
+var songs: Array[AudioStream] = []
+var song_at := 0
 var falcon_btn: CheckButton
 var cursor_btn: CheckButton
 var test_mode := false
@@ -440,12 +444,14 @@ func _build_world() -> void:
 	add_child(sound)
 
 	music = AudioStreamPlayer.new()
-	if ResourceLoader.exists("res://music/turning-flocks.mp3"):
-		var song: AudioStreamMP3 = load("res://music/turning-flocks.mp3")
-		song.loop = true
-		music.stream = song
-		music.volume_db = -8.0
-		add_child(music)
+	music.volume_db = -8.0
+	add_child(music)
+	for path in SONGS:
+		if ResourceLoader.exists(path):
+			songs.append(load(path))
+	music.finished.connect(_next_song)
+	if not songs.is_empty():
+		music.stream = songs[0]
 		if not test_mode:
 			music.play()
 
@@ -667,6 +673,15 @@ func _apply_lake(p: Dictionary, sd: Vector3, glow: float, night: float, dark: fl
 	lake_mist_mat.set_shader_parameter("tint", mist_mat.get_shader_parameter("tint"))
 	lake_mist_mat.set_shader_parameter("clock", clock)
 	lake_mist_mat.set_shader_parameter("density", 0.26 if p.storm or p.snow else 0.08)
+
+
+func _next_song() -> void:
+	if songs.is_empty():
+		return
+	song_at = (song_at + 1) % songs.size()
+	music.stream = songs[song_at]
+	if not test_mode:
+		music.play()
 
 
 func set_place(next: String) -> void:
