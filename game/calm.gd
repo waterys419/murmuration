@@ -5,13 +5,13 @@ extends Node
 ## Nothing hunts here and nothing flashes. The old places never call into this file.
 
 const Meadow := preload("res://meadow.gd")
-const Clouds := preload("res://clouds.gd")
+const Wonder := preload("res://wonder.gd")
 const Forest := preload("res://forest.gd")
 const Ground := preload("res://ground.gd")
 const MEADOW := "firefly meadow"
-const CLOUDS := "above the clouds"
+const WONDER := "winter wonderland"
 const FOREST := "snowy forest"
-const PLACES := [MEADOW, CLOUDS, FOREST]
+const PLACES := [MEADOW, WONDER, FOREST]
 const BREATH_PERIOD := 10.0  # six slow breaths a minute
 const WAKE_N := 128
 const WAKE_HALF := 256.0
@@ -23,12 +23,13 @@ const GLOW_COL := Color(0.55, 0.85, 0.32)
 # Each sky button shows a calm mood of its own here. The keys stay the old sky names.
 const LABELS := {
 	MEADOW: {"golden hour": "warm night", "blue dusk": "blue night", "storm coming": "misty night", "first snow": "starry night"},
-	CLOUDS: {"golden hour": "sunrise", "blue dusk": "pink morning", "storm coming": "soft haze", "first snow": "pale gold"},
+	WONDER: {"golden hour": "pink evening", "blue dusk": "blue hour", "storm coming": "falling snow", "first snow": "starry Christmas night"},
 	FOREST: {"golden hour": "green lights", "blue dusk": "violet lights", "storm coming": "falling snow", "first snow": "clear and still"},
 }
 const BASE := {
 	"cover": 0.2, "elev": 24.0, "az": 200.0, "glow": 0.6, "fog": 0.0018, "light": 0.35, "wind": 0.15,
 	"snow": false, "storm": false, "moon": 0.0, "aurora": 0.0, "aurora_violet": 0.0, "stars": 0.0, "sun_size": 1.0,
+	"lamps": 1.0,  # how brightly the village lights burn
 }
 const SKY_MOODS := {
 	MEADOW: {
@@ -56,30 +57,30 @@ const SKY_MOODS := {
 		},
 	},
 }
-const CLOUD_MOODS := {
+const WONDER_MOODS := {
 	"golden hour": {
-		"zenith": Color(0.3, 0.43, 0.7), "mid": Color(0.82, 0.66, 0.74), "horizon": Color(1.0, 0.74, 0.52),
-		"sun": Color(1.0, 0.78, 0.56), "cloud_lit": Color(1.0, 0.84, 0.74), "cloud_dark": Color(0.66, 0.55, 0.66),
-		"deep": Color(0.2, 0.18, 0.25), "bird": Color(0.07, 0.05, 0.07), "cover": 0.16, "elev": 4.0, "az": 110.0,
-		"glow": 1.0, "fog": 0.0011, "light": 1.25, "sun_size": 1.7,
+		"zenith": Color(0.36, 0.42, 0.7), "mid": Color(0.86, 0.62, 0.74), "horizon": Color(1.0, 0.74, 0.55),
+		"sun": Color(1.0, 0.76, 0.52), "cloud_lit": Color(1.0, 0.78, 0.74), "cloud_dark": Color(0.66, 0.5, 0.68),
+		"deep": Color(0.2, 0.3, 0.44), "bird": Color(0.09, 0.055, 0.08), "cover": 0.3, "elev": 15.0, "az": 118.0,
+		"glow": 0.9, "fog": 0.0009, "light": 1.35, "sun_size": 1.5, "lamps": 0.7,
 	},
 	"blue dusk": {
-		"zenith": Color(0.24, 0.34, 0.62), "mid": Color(0.76, 0.6, 0.76), "horizon": Color(0.98, 0.66, 0.68),
-		"sun": Color(1.0, 0.7, 0.64), "cloud_lit": Color(1.0, 0.76, 0.78), "cloud_dark": Color(0.58, 0.5, 0.66),
-		"deep": Color(0.18, 0.16, 0.25), "bird": Color(0.06, 0.045, 0.07), "cover": 0.22, "elev": 1.5, "az": 100.0,
-		"glow": 0.9, "fog": 0.0012, "light": 1.0, "sun_size": 1.9,
+		"zenith": Color(0.13, 0.2, 0.44), "mid": Color(0.32, 0.4, 0.68), "horizon": Color(0.66, 0.56, 0.74),
+		"sun": Color(0.62, 0.68, 0.95), "cloud_lit": Color(0.55, 0.52, 0.74), "cloud_dark": Color(0.24, 0.28, 0.5),
+		"deep": Color(0.1, 0.17, 0.32), "bird": Color(0.03, 0.035, 0.065), "cover": 0.24, "elev": 32.0, "az": 140.0,
+		"glow": 0.0, "fog": 0.001, "light": 0.42, "stars": 0.35, "lamps": 1.0,
 	},
 	"storm coming": {
-		"zenith": Color(0.42, 0.45, 0.6), "mid": Color(0.76, 0.68, 0.72), "horizon": Color(0.95, 0.8, 0.68),
-		"sun": Color(1.0, 0.84, 0.66), "cloud_lit": Color(0.95, 0.86, 0.8), "cloud_dark": Color(0.68, 0.62, 0.68),
-		"deep": Color(0.25, 0.23, 0.28), "bird": Color(0.08, 0.065, 0.08), "cover": 0.45, "elev": 6.0, "az": 115.0,
-		"glow": 0.6, "fog": 0.0024, "light": 0.95, "sun_size": 2.2,
+		"zenith": Color(0.42, 0.46, 0.62), "mid": Color(0.66, 0.62, 0.74), "horizon": Color(0.88, 0.76, 0.78),
+		"sun": Color(1.0, 0.86, 0.78), "cloud_lit": Color(0.84, 0.76, 0.82), "cloud_dark": Color(0.56, 0.56, 0.68),
+		"deep": Color(0.22, 0.3, 0.42), "bird": Color(0.08, 0.07, 0.09), "cover": 0.62, "elev": 26.0, "az": 130.0,
+		"glow": 0.12, "fog": 0.0026, "light": 0.6, "sun_size": 2.0, "snow": true, "lamps": 0.9,
 	},
 	"first snow": {
-		"zenith": Color(0.4, 0.56, 0.82), "mid": Color(0.86, 0.78, 0.7), "horizon": Color(1.0, 0.86, 0.6),
-		"sun": Color(1.0, 0.88, 0.62), "cloud_lit": Color(1.0, 0.92, 0.78), "cloud_dark": Color(0.72, 0.66, 0.66),
-		"deep": Color(0.25, 0.24, 0.27), "bird": Color(0.07, 0.06, 0.06), "cover": 0.12, "elev": 10.0, "az": 120.0,
-		"glow": 1.0, "fog": 0.0009, "light": 1.4, "sun_size": 1.5,
+		"zenith": Color(0.03, 0.055, 0.17), "mid": Color(0.08, 0.13, 0.31), "horizon": Color(0.2, 0.23, 0.42),
+		"sun": Color(0.66, 0.76, 1.0), "cloud_lit": Color(0.3, 0.34, 0.5), "cloud_dark": Color(0.06, 0.08, 0.17),
+		"deep": Color(0.05, 0.09, 0.2), "bird": Color(0.012, 0.015, 0.03), "cover": 0.08, "elev": 38.0, "az": 150.0,
+		"glow": 0.0, "fog": 0.0009, "light": 0.5, "stars": 1.0, "moon": 1.0, "lamps": 1.0,
 	},
 }
 const FOREST_MOODS := {
@@ -116,18 +117,18 @@ const NIGHT := {
 	FOREST: {"zenith": Color(0.005, 0.01, 0.03), "mid": Color(0.02, 0.04, 0.07), "horizon": Color(0.05, 0.08, 0.11),
 		"sun": Color(0.5, 0.6, 0.75), "cloud_lit": Color(0.08, 0.1, 0.14), "cloud_dark": Color(0.015, 0.02, 0.035),
 		"deep": Color(0.03, 0.035, 0.05), "bird": Color(0.008, 0.01, 0.013)},
-	CLOUDS: {"zenith": Color(0.02, 0.035, 0.09), "mid": Color(0.07, 0.09, 0.18), "horizon": Color(0.2, 0.18, 0.28),
-		"sun": Color(0.45, 0.5, 0.7), "cloud_lit": Color(0.2, 0.22, 0.32), "cloud_dark": Color(0.05, 0.06, 0.1),
-		"deep": Color(0.02, 0.025, 0.05), "bird": Color(0.01, 0.01, 0.018)},
+	WONDER: {"zenith": Color(0.03, 0.05, 0.15), "mid": Color(0.08, 0.12, 0.28), "horizon": Color(0.2, 0.2, 0.36),
+		"sun": Color(0.5, 0.58, 0.85), "cloud_lit": Color(0.24, 0.26, 0.4), "cloud_dark": Color(0.06, 0.08, 0.16),
+		"deep": Color(0.05, 0.08, 0.17), "bird": Color(0.012, 0.014, 0.026)},
 }
-const ROOST_SAY := {MEADOW: "down they go, into the round bushes", CLOUDS: "down they go, onto the mountain's shoulder",
+const ROOST_SAY := {MEADOW: "down they go, into the round bushes", WONDER: "down they go, into the big Christmas tree",
 	FOREST: "down they go, into the snowy pines"}
-const NIGHT_SAY := {MEADOW: "all settled. the fireflies keep watch", CLOUDS: "all settled. the stars come out over the clouds",
+const NIGHT_SAY := {MEADOW: "all settled. the fireflies keep watch", WONDER: "all settled. the village lights stay on",
 	FOREST: "all settled. the northern lights keep moving"}
 # How high the flock roams and how low it dips in each place, over its roost ground.
-const FLOCK := {MEADOW: Vector2(20.0, 5.0), CLOUDS: Vector2(15.0, 5.0), FOREST: Vector2(22.0, 9.0)}
+const FLOCK := {MEADOW: Vector2(20.0, 5.0), WONDER: Vector2(36.0, 14.0), FOREST: Vector2(22.0, 9.0)}
 # Birds lower than this light up the place below them.
-const LOW := {MEADOW: 16.0, CLOUDS: 12.0, FOREST: 18.0}
+const LOW := {MEADOW: 16.0, WONDER: 14.0, FOREST: 18.0}
 
 var m: Node3D
 var built_meadow: RefCounted
@@ -140,14 +141,21 @@ var far_mat: ShaderMaterial
 var grass_mat := ShaderMaterial.new()
 var firefly_mat := ShaderMaterial.new()
 var fireflies: GPUParticles3D
-var built_clouds: RefCounted
-var clouds := Node3D.new()
-var sea_mat := ShaderMaterial.new()
-var far_sea_mat: ShaderMaterial
-var tower_mat: ShaderMaterial
-var peak_mat := ShaderMaterial.new()
-var far_peak_mat: ShaderMaterial
-var in_cloud := 0.0  # how far the camera is inside the cloud, 0 to 1
+var built_wonder: RefCounted
+var wonder := Node3D.new()
+var land_snow_mat := ShaderMaterial.new()
+var ice_mat := ShaderMaterial.new()
+var fir_mat := ShaderMaterial.new()
+var story_mat := ShaderMaterial.new()
+var bulb_mat := ShaderMaterial.new()
+var bulb_halo_mat := ShaderMaterial.new()
+var halo_mat := ShaderMaterial.new()
+var smoke_mat := ShaderMaterial.new()
+var flame_mat := ShaderMaterial.new()
+var village_lights: Array[OmniLight3D] = []
+var glow_time := 0.0  # the slow clock of the coloured lights
+var cheer := 0.0  # how much brighter the big tree burns just now
+var _cam_flat := Vector3.ZERO  # where the watching camera wants to stand
 var built_forest: RefCounted
 var forest := Node3D.new()
 var forest_mirror := Node3D.new()
@@ -166,7 +174,6 @@ var aurora_lean := 0.0
 var aurora_bright := 1.0
 var _flock_was := Vector3.ZERO
 var _snow_defaults := {}
-var veil: ColorRect  # the soft pale light inside a cloud, over the view but under the menu
 var wake_mats: Array[ShaderMaterial] = []
 
 var place := ""
@@ -208,7 +215,7 @@ func label(where: String, preset: String) -> String:
 
 func palette(where: String, preset: String) -> Dictionary:
 	var p: Dictionary = BASE.duplicate()
-	var moods: Dictionary = CLOUD_MOODS if where == CLOUDS else (FOREST_MOODS if where == FOREST else SKY_MOODS[where])
+	var moods: Dictionary = WONDER_MOODS if where == WONDER else (FOREST_MOODS if where == FOREST else SKY_MOODS[where])
 	p.merge(moods[preset], true)
 	return p
 
@@ -238,17 +245,8 @@ func build(main: Node3D, mirror: Node3D) -> void:
 	wake_img = Image.create_from_data(WAKE_N, WAKE_N, false, Image.FORMAT_RGBAF, wake_data.to_byte_array())
 	wake_tex = ImageTexture.create_from_image(wake_img)
 	_build_meadow(mirror)
-	_build_clouds()
+	_build_wonder()
 	_build_forest(mirror)
-	var layer := CanvasLayer.new()
-	layer.layer = 0
-	add_child(layer)
-	veil = ColorRect.new()
-	veil.set_anchors_preset(Control.PRESET_FULL_RECT)
-	veil.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	veil.color = Color(1, 1, 1, 0)
-	veil.visible = false
-	layer.add_child(veil)
 	for mat in wake_mats:
 		mat.set_shader_parameter("wake_tex", wake_tex)
 		mat.set_shader_parameter("wake_half", WAKE_HALF)
@@ -327,37 +325,136 @@ func _build_meadow(mirror: Node3D) -> void:
 	m.grounds[MEADOW] = g
 
 
-func _build_clouds() -> void:
-	var b := Clouds.new()
+func _build_wonder() -> void:
+	var b := Wonder.new()
 	b.build()
-	built_clouds = b
-	m.add_child(clouds)
-	clouds.visible = false
-	sea_mat.shader = preload("res://shaders/cloud_sea.gdshader")
-	sea_mat.set_shader_parameter("peaks", PackedVector4Array([
-		Vector4(Clouds.PEAK.x, Clouds.PEAK.z, Clouds.PEAK_R * 0.75, 0), Vector4(Clouds.FAR_PEAK.x, Clouds.FAR_PEAK.z, Clouds.FAR_PEAK_R * 0.75, 0)]))
-	far_sea_mat = sea_mat.duplicate()
-	far_sea_mat.set_shader_parameter("kind", 1)
-	tower_mat = sea_mat.duplicate()
-	tower_mat.set_shader_parameter("kind", 2)
-	peak_mat.shader = preload("res://shaders/peak.gdshader")
-	far_peak_mat = peak_mat.duplicate()
-	far_peak_mat.set_shader_parameter("far", 1.0)
-	wake_mats.append(sea_mat)
-	for pair in [[b.sea_mesh, sea_mat], [b.far_sea_mesh, far_sea_mat], [b.tower_mesh, tower_mat], [b.peaks_mesh, peak_mat], [b.far_peaks_mesh, far_peak_mat]]:
+	built_wonder = b
+	m.add_child(wonder)
+	wonder.visible = false
+	land_snow_mat.shader = preload("res://shaders/winter_land.gdshader")
+	ice_mat.shader = preload("res://shaders/pond_ice.gdshader")
+	fir_mat.shader = preload("res://shaders/fir.gdshader")
+	story_mat.shader = preload("res://shaders/story.gdshader")
+	b.finish_plan()
+	land_snow_mat.set_shader_parameter("plan", b.plan)
+	land_snow_mat.set_shader_parameter("plan_half", Wonder.PLAN_HALF)
+	ice_mat.set_shader_parameter("middle", Vector2(Wonder.POND.x, Wonder.POND.z))
+	wake_mats.append(land_snow_mat)
+	for pair in [[b.ground_mesh, land_snow_mat], [b.pond_mesh, ice_mat]]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = pair[0]
 		mi.material_override = pair[1]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		clouds.add_child(mi)
-	var g := Ground.new(600.0, Clouds.LIMIT, 230.0)
-	g.water = Clouds.FLOOR
-	g.perch_floor = Clouds.TOP + 1.5
-	for pg in b.peak_grids:
-		g.add_surface(pg[0], pg[1])
-	g.set_landing_mesh(b.peaks_mesh)
-	b.peak_grids = []
-	m.grounds[CLOUDS] = g
+		wonder.add_child(mi)
+	var houses := MeshInstance3D.new()
+	houses.mesh = b.village_mesh
+	houses.material_override = story_mat
+	wonder.add_child(houses)
+	var hung := MeshInstance3D.new()
+	hung.mesh = b.bauble_mesh
+	hung.material_override = story_mat
+	wonder.add_child(hung)
+	var big := MultiMeshInstance3D.new()
+	big.multimesh = _many(b.tree_mesh, [[Transform3D(Basis.IDENTITY, Wonder.TREE + Vector3.UP * (b.height(0, 0) - 0.6)), Color(0.5, 1.0, 0, 0)]])
+	big.material_override = fir_mat
+	wonder.add_child(big)
+	_hang_lights(b.village)
+	for l in b.village.lanterns:
+		var lamp := OmniLight3D.new()
+		lamp.light_color = l[1]
+		lamp.omni_range = l[2]
+		lamp.light_energy = l[3]
+		lamp.omni_attenuation = 1.4
+		lamp.set_meta("full", l[3])
+		wonder.add_child(lamp)
+		lamp.position = l[0]
+		village_lights.append(lamp)
+	for mm: MultiMesh in b.firs_near + b.firs_own + [b.firs_far]:
+		var fi := MultiMeshInstance3D.new()
+		fi.multimesh = mm
+		fi.material_override = fir_mat
+		if mm == b.firs_far:
+			fi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		wonder.add_child(fi)
+	var g := Ground.new(560.0, Wonder.LIMIT, Wonder.CEILING)
+	g.add_surface(b.surface_grid)
+	for t in b.trees:
+		var foot: Vector3 = t[0]
+		var h: float = t[1]
+		g.add_round(foot.x, foot.z, h * 0.3, foot.y + h * 1.02, h * 0.8)
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = b.land_tris
+	var firm := ArrayMesh.new()
+	firm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	g.set_landing_mesh(firm)
+	b.land_tris = PackedVector3Array()
+	b.surface_grid = []
+	m.grounds[WONDER] = g
+
+
+# Many copies of one mesh, each with its own place and four numbers for the shader.
+func _many(mesh: Mesh, list: Array) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = list.size()
+	for i in list.size():
+		mm.set_instance_transform(i, list[i][0])
+		mm.set_instance_custom_data(i, list[i][1])
+	return mm
+
+
+func _show_many(mesh: Mesh, list: Array, mat: Material) -> MultiMeshInstance3D:
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = _many(mesh, list)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wonder.add_child(mi)
+	return mi
+
+
+# The coloured bulbs, the glow round every light, the chimney smoke and the fire.
+func _hang_lights(v: RefCounted) -> void:
+	bulb_mat.shader = preload("res://shaders/bulb.gdshader")
+	bulb_halo_mat.shader = preload("res://shaders/halo.gdshader")
+	bulb_halo_mat.set_shader_parameter("fairy", 1.0)
+	halo_mat.shader = bulb_halo_mat.shader
+	smoke_mat.shader = preload("res://shaders/smoke.gdshader")
+	flame_mat.shader = preload("res://shaders/flame.gdshader")
+	for mat in [bulb_halo_mat, halo_mat, smoke_mat, flame_mat]:
+		mat.render_priority = 3
+	var r := RandomNumberGenerator.new()
+	r.seed = 8
+	var bulbs := []
+	var glows := []
+	for q in v.bulbs:
+		var who := Color(q[1], r.randf() * 5.0, q[2], 1.0)
+		bulbs.append([Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * float(q[3]) * 1.25), q[0]), who])
+		who.a = 0.62
+		glows.append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 1.7 * float(q[3])), q[0] + Vector3.DOWN * 0.25 * float(q[3])), who])
+	_show_many(v.bulb_mesh(), bulbs, bulb_mat)
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	_show_many(quad, glows, bulb_halo_mat).custom_aabb = AABB(Vector3(-100, -5, -100), Vector3(200, 70, 200))
+	var soft := []
+	for q in v.halos:
+		soft.append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * float(q[1])), q[0]), q[2]])
+	_show_many(quad, soft, halo_mat).custom_aabb = AABB(Vector3(-100, -5, -100), Vector3(200, 70, 200))
+	var puffs_ := []
+	for c in v.chimneys:
+		var life := r.randf_range(11.0, 15.0)
+		for i in 18:
+			puffs_.append([Transform3D(Basis.IDENTITY, c), Color((i + r.randf() * 0.6) / 18.0, r.randf(), r.randf_range(1.0, 1.5), life)])
+	_show_many(quad, puffs_, smoke_mat).custom_aabb = AABB(Vector3(-100, -5, -100), Vector3(200, 70, 200))
+	var fire := MeshInstance3D.new()
+	fire.mesh = quad
+	fire.material_override = flame_mat
+	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fire.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 6, 6))
+	wonder.add_child(fire)
+	fire.position = Vector3(Wonder.FIRE.x, built_wonder.height(Wonder.FIRE.x, Wonder.FIRE.y) + 0.1, Wonder.FIRE.y)
 
 
 func _build_forest(mirror: Node3D) -> void:
@@ -496,16 +593,14 @@ func enter(where: String) -> void:
 	meadow.visible = here
 	meadow_mirror.visible = here
 	fireflies.emitting = here
-	clouds.visible = place == CLOUDS
+	wonder.visible = place == WONDER
+	if place == WONDER:
+		m.sun.shadow_enabled = true  # long blue shadows on the snow
 	forest.visible = place == FOREST
 	forest_mirror.visible = place == FOREST
 	m.water_mat.set_shader_parameter("ice", 1.0 if place == FOREST else 0.0)
-	_snow_for(place == FOREST)
+	_snow_for(place == FOREST or place == WONDER)
 	_landed_seen = m.flock.landed_count
-	in_cloud = 0.0
-	m.env.fog_sky_affect = 0.0
-	if veil:
-		veil.visible = false
 	if place == "":
 		drifting = false
 		ripples.clear()
@@ -518,7 +613,7 @@ func enter(where: String) -> void:
 
 
 func water_visible() -> bool:
-	return place != CLOUDS
+	return place != WONDER  # the skating pond has ice of its own
 
 
 # The flock's reflection is only drawn where there is water to show it.
@@ -529,7 +624,7 @@ func mirror_visible() -> bool:
 func roost_site() -> Vector3:
 	match place:
 		MEADOW: return Meadow.ROOST
-		CLOUDS: return Clouds.ROOST
+		WONDER: return Wonder.ROOST
 		FOREST: return Forest.ROOST
 	return Vector3.ZERO
 
@@ -540,15 +635,6 @@ func step(dt: float) -> void:
 	clock += dt
 	if place == "":
 		return
-	if place == CLOUDS:
-		var cp: Vector3 = m.cam.global_position
-		var depth := maxf(smoothstep(Clouds.TOP + 4.0, Clouds.TOP - 7.0, cp.y), Clouds.in_tower(cp))
-		var was := in_cloud
-		in_cloud = move_toward(in_cloud, depth, dt * 0.9)
-		m.sound.hush = in_cloud
-		# coming back out is like taking a breath: the air opens up for a moment
-		if was > 0.4 and in_cloud <= 0.4:
-			m.sound.emerge = 1.0
 	var k := breath_k()
 	breath = sin(clock * TAU / BREATH_PERIOD) * k
 	m.flock.breath = breath
@@ -561,6 +647,8 @@ func step(dt: float) -> void:
 		_pond(dt)
 	if place == FOREST:
 		_forest_step(dt)
+	if place == WONDER:
+		_wonder_step(dt)
 	_listen()
 
 
@@ -679,6 +767,12 @@ func _forest_step(dt: float) -> void:
 		_landed_seen = f.landed_count
 
 
+# ---------------------------------------------------------------- the winter wonderland
+
+func _wonder_step(dt: float) -> void:
+	glow_time = fmod(glow_time + dt * (0.25 if less_motion else 1.0), 100000.0)
+
+
 # ---------------------------------------------------------------- the pond
 
 func _pond(_dt: float) -> void:
@@ -756,13 +850,10 @@ func drift_target(t: float, at: Vector3, floor_y: float) -> float:
 			if Meadow.pond_edge(at.x, at.z) < -3.0:
 				return floor_y + 1.6
 			return floor_y + 9.0 + 5.5 * sin(t * 1.9)
-		CLOUDS:
-			# skimming the cloud tops, and now and then a slow dip into the cloud and out again
-			var dip := smoothstep(0.9, 0.99, sin(t * 0.8))
-			var y := Clouds.TOP + 9.0 + 4.0 * sin(t * 1.9) - dip * 16.0
-			if floor_y > Clouds.TOP - 5.0:
-				y = maxf(y, floor_y + 10.0)
-			return y
+		WONDER:
+			# low over the open snow, higher over the roofs and the woods
+			var r := Vector2(at.x, at.z).length()
+			return floor_y + lerpf(6.0, 14.0, smoothstep(95.0, 140.0, r)) + 3.0 * sin(t * 1.9)
 		FOREST:
 			# over the clearing it glides low; over the pines it stays above the snowy crowns
 			if Vector2(at.x, at.z).length() < Forest.CLEAR_R - 20.0:
@@ -772,8 +863,6 @@ func drift_target(t: float, at: Vector3, floor_y: float) -> float:
 
 
 func nowhere_to_land() -> String:
-	match place:
-		CLOUDS: return "only the mountain tops are firm enough to land on"
 	return "no quiet spot to land just here"
 
 
@@ -784,17 +873,17 @@ func keep_camera(flat: Vector3) -> Vector3:
 		# stay in the clearing, so the pines never stand in the way
 		if flat.length() > Forest.CLEAR_R - 26.0:
 			flat = flat.normalized() * (Forest.CLEAR_R - 26.0)
-	if place == CLOUDS:
-		# keep the camera out of the near mountain tip
-		var c := Vector3(Clouds.PEAK.x, 0, Clouds.PEAK.z)
-		var off := flat - c
-		if off.length() < 82.0:
-			flat = c + off.normalized() * 82.0
+	if place == WONDER:
+		# stay on the open snow round the village, in front of the woods
+		var r := clampf(flat.length(), 88.0, Wonder.CLEAR_R - 12.0)
+		flat = (flat.normalized() if flat.length() > 0.1 else Vector3.BACK) * r
+		_cam_flat = flat
 	return flat
 
 
 func camera_lift() -> float:
-	return 16.0 if place == CLOUDS else 0.0
+	# in the wonderland the snow rolls, so the camera stands on it rather than at one height
+	return 7.0 + m.grounds[WONDER].height(_cam_flat.x, _cam_flat.z) if place == WONDER else 0.0
 
 
 # ---------------------------------------------------------------- light and colour
@@ -819,34 +908,50 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float, haze_col: 
 			mat.set_shader_parameter("wind", wind)
 		firefly_mat.set_shader_parameter("clock", m.clock)
 		firefly_mat.set_shader_parameter("calm", glow_k)
-	elif place == CLOUDS:
-		sky_mat.set_shader_parameter("moon", 0.0)
+	elif place == WONDER:
+		sky_mat.set_shader_parameter("moon", float(p.moon) * (1.0 + breath * 0.03))
+		sky_mat.set_shader_parameter("moon_dir", sd)
 		sky_mat.set_shader_parameter("aurora", 0.0)
-		var lit := (p.sun as Color).lerp(p.horizon, 0.35) * lerpf(1.05, 0.5, night)
-		var shade := (p.mid as Color).lerp(p.zenith, 0.45) * 0.74
-		var top := (p.mid as Color).lerp(p.horizon, 0.4)
-		# inside the cloud: soft, pale and close
-		var inside_col := top.lerp(lit, 0.4).lerp(Color(0.92, 0.9, 0.92) * (1.0 - night * 0.8), 0.3)
-		m.env.fog_density = lerpf(m.env.fog_density, 0.04, in_cloud)
-		m.env.fog_light_color = m.env.fog_light_color.lerp(inside_col, in_cloud)
-		m.env.fog_sky_affect = in_cloud
-		veil.visible = in_cloud > 0.001
-		veil.color = Color(inside_col, in_cloud * 0.6)
-		for mat in [sea_mat, far_sea_mat, tower_mat]:
+		m.env.fog_light_energy = 1.0
+		var haze := (p.horizon as Color).lerp(p.mid, 0.45)
+		var high := (p.mid as Color).lerp(p.zenith, 0.35)
+		land_snow_mat.set_shader_parameter("haze_col", haze)
+		land_snow_mat.set_shader_parameter("haze_high", high)
+		var lamps := lerpf(float(p.lamps), 1.0, night) * (1.0 + breath * 0.04)
+		for l in village_lights:
+			l.light_energy = float(l.get_meta("full")) * lamps
+		story_mat.set_shader_parameter("cheer", cheer)
+		for mat in [story_mat, bulb_mat, bulb_halo_mat, halo_mat]:
+			mat.set_shader_parameter("lamps", lamps)
+		for mat in [bulb_mat, bulb_halo_mat]:
+			mat.set_shader_parameter("glow_clock", glow_time)
+			mat.set_shader_parameter("cheer", cheer)
+		halo_mat.set_shader_parameter("strength", lerpf(0.55, 1.0, maxf(night, 1.0 - clampf(m.sun.light_energy, 0.0, 1.0))))
+		bulb_mat.set_shader_parameter("haze_col", haze)
+		bulb_mat.set_shader_parameter("haze", fog)
+		smoke_mat.set_shader_parameter("clock", m.clock)
+		smoke_mat.set_shader_parameter("wind", wind)
+		smoke_mat.set_shader_parameter("sun_dir", sd)
+		var bright := m.env.ambient_light_energy as float
+		smoke_mat.set_shader_parameter("lit_col", ((p.sun as Color) * clampf(m.sun.light_energy * 0.6, 0.0, 0.7) + high * bright * 0.7).clamp())
+		smoke_mat.set_shader_parameter("shade_col", (high * bright * 1.05).clamp())
+		flame_mat.set_shader_parameter("clock", m.clock)
+		story_mat.set_shader_parameter("haze_col", haze)
+		story_mat.set_shader_parameter("sky_col", high)
+		story_mat.set_shader_parameter("low_col", haze)
+		for mat in [land_snow_mat, fir_mat, story_mat]:
 			mat.set_shader_parameter("sun_dir", sd)
-			mat.set_shader_parameter("lit_col", lit)
-			mat.set_shader_parameter("shade_col", shade)
-			mat.set_shader_parameter("top_col", top)
-			mat.set_shader_parameter("sun_col", (p.sun as Color) * float(p.glow) * (1.0 - night))
-			mat.set_shader_parameter("haze_col", m.env.fog_light_color)
-			mat.set_shader_parameter("haze", m.env.fog_density * 0.8)
-			mat.set_shader_parameter("clock", m.clock)
-			mat.set_shader_parameter("breath", breath)
-		for mat in [peak_mat, far_peak_mat]:
-			mat.set_shader_parameter("haze_col", m.env.fog_light_color)
-			mat.set_shader_parameter("haze", m.env.fog_density)
-			mat.set_shader_parameter("glow_col", p.sun)
-			mat.set_shader_parameter("glow", (1.0 - smoothstep(2.0, 14.0, rad_to_deg(asin(clampf(sd.y, -1.0, 1.0))))) * (1.0 - night) * (1.0 + breath * 0.1))
+			mat.set_shader_parameter("haze", fog)
+		fir_mat.set_shader_parameter("haze_col", haze)
+		fir_mat.set_shader_parameter("clock", m.clock)
+		fir_mat.set_shader_parameter("wind", wind * (0.4 if less_motion else 1.0))
+		ice_mat.set_shader_parameter("deep_col", p.deep)
+		ice_mat.set_shader_parameter("haze_col", haze)
+		ice_mat.set_shader_parameter("haze", fog)
+		ice_mat.set_shader_parameter("night", night)
+		# snow lying on the ice, in the same light as the banks
+		var day: float = m.sun.light_energy * maxf(sd.y, 0.05) * 0.8
+		ice_mat.set_shader_parameter("snow_lit", (high.lerp(p.zenith, 0.3) * m.env.ambient_light_energy * 0.95 + m.sun.light_color * day).clamp())
 	elif place == FOREST:
 		var aur := float(p.aurora) * aurora_bright * (1.0 + breath * 0.06)
 		sky_mat.set_shader_parameter("moon", 0.0)

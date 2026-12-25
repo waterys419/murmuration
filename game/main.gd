@@ -48,7 +48,7 @@ const CITY := "old city rooftops"
 const LAKE := "mountain lake"
 const Calm := preload("res://calm.gd")
 const MEADOW := Calm.MEADOW
-const CLOUDS := Calm.CLOUDS
+const WONDER := Calm.WONDER
 const FOREST := Calm.FOREST
 const LINE := "No bird leads. Each one only watches a handful of neighbours, and the whole sky moves as one."
 
@@ -151,7 +151,7 @@ var settings_path := SETTINGS
 var edge_haze := 1.0
 # how much thicker the air gets at the edge (x) and up high (y), in each place
 const EDGE_HAZE := {MARSH: Vector2(1.0, 1.2), CITY: Vector2(3.5, 2.5), LAKE: Vector2(0.4, 0.4),
-	MEADOW: Vector2(0.8, 0.8), CLOUDS: Vector2(0.6, 0.5), FOREST: Vector2(0.9, 0.7)}
+	MEADOW: Vector2(0.8, 0.8), WONDER: Vector2(0.7, 0.6), FOREST: Vector2(0.9, 0.7)}
 var pitch := 0.0
 var hint_tween: Tween
 var menu_hint: Label
@@ -778,7 +778,6 @@ func set_place(next: String) -> void:
 	sound.city = city
 	sound.lake = at_lake
 	sound.calm = place if calm_here else ""
-	sound.hush = 0.0
 	sound.bell_time = -1.0
 	sound.loon_time = -1.0
 	calm.enter(place)

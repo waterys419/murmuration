@@ -17,9 +17,8 @@ The menu's second row of places is made just for resting:
 - **Firefly meadow:** a warm night with tall grass, round bushes, a small still pond and a big
   soft moon. Grass and bushes glow softly where the birds pass close, and the fireflies swirl in
   their wake. Skim low over the pond and each ring plays one quiet note.
-- **Above the clouds:** an endless soft sea of cloud at sunrise, with tall cloud towers and two
-  mountain tips. The flock carves trails through the cloud tops that slowly close again. Dip into
-  the cloud and everything goes soft, pale and hushed. You can land only on the mountain tips.
+- **Winter wonderland:** a snowy bowl among the mountains on a pink and gold winter evening, with
+  soft rolling hills, long blue shadows, snowy firs and a frozen pond.
 - **Snowy forest:** a quiet pine forest at night around a snowy clearing with a frozen pond, slow
   snowfall and northern lights that move slowly and lean and brighten a little with the flock.
   Snow puffs off the branches when birds pass close or land.

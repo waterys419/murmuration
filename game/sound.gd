@@ -32,8 +32,6 @@ var rng := RandomNumberGenerator.new()
 # The calm places. Their sounds are all quiet and slow, and nothing in them is sudden.
 var calm := ""  # which calm place we are in, or nothing
 var height := 0.0  # 0 low down, 1 high up: warm and muffled below, wide and airy above
-var hush := 0.0  # inside a cloud everything goes soft
-var emerge := 0.0  # just out of a cloud: the air opens up, like a breath
 var notes: Array = []  # [phase, freq, age, amp, kind]  kind 0 = a pond note, 1 = a far chime
 const MAX_VOICES := 4
 var _crickets: Array[PackedFloat32Array] = []
@@ -48,7 +46,6 @@ var _creak_wait := 14.0
 var _chime_wait := 6.0
 var _calm_t := 0.0
 var _cur_h := 0.0
-var _cur_hush := 0.0
 var _lp_l := 0.0
 var _lp_r := 0.0
 var _hi := 0.0
@@ -85,7 +82,6 @@ func _process(dt: float) -> void:
 	var frames := pb.get_frames_available()
 	if calm != "":
 		_process_calm_timers(dt)
-		emerge = maxf(emerge - dt / 3.0, 0.0)
 		var k := notes.size() - 1
 		while k >= 0:
 			if notes[k][2] > 6.0:
@@ -234,7 +230,7 @@ func _process_calm_timers(dt: float) -> void:
 		if _frog_wait <= 0.0:
 			_frog_wait = rng.randf_range(18.0, 38.0)
 			_frog_pos = 0
-	elif calm == "above the clouds":
+	elif calm == "winter wonderland":
 		_chime_wait -= dt
 		if _chime_wait <= 0.0:
 			_chime_wait = rng.randf_range(7.0, 15.0)
@@ -250,7 +246,6 @@ func _process_calm_timers(dt: float) -> void:
 # filter that opens as you climb; small clear sounds (crickets, notes, a creak) sit on top.
 func _calm_sample(wn: float, inv: float, air: float) -> Vector2:
 	_cur_h += (height - _cur_h) * 0.00008
-	_cur_hush += (hush - _cur_hush) * 0.00015
 	var t := _calm_t
 	var amb := 0.0
 	var clear := 0.0
@@ -272,11 +267,11 @@ func _calm_sample(wn: float, inv: float, air: float) -> Vector2:
 			_frog_pos += 1
 			if _frog_pos >= _frog.size():
 				_frog_pos = -1
-	elif calm == "above the clouds":
-		# almost silent: a thin, high wind
+	elif calm == "winter wonderland":
+		# quiet snow air
 		_hi += (wn - _hi) * 0.45
-		amb = air * 0.25
-		clear = (wn - _hi) * (0.012 + 0.02 * sin(PI * emerge)) * (0.6 + 0.4 * sin(t * 0.17)) * (1.0 - 0.7 * _cur_hush)
+		amb = air * 0.3
+		clear = (wn - _hi) * 0.006 * (0.6 + 0.4 * sin(t * 0.17))
 	elif calm == "snowy forest":
 		# the muffled quiet of snow, and a soft wind in the pines
 		_p1 += (wn - _p1) * 0.13
@@ -301,11 +296,10 @@ func _calm_sample(wn: float, inv: float, air: float) -> Vector2:
 		else:
 			var env := minf(age / 0.01, 1.0) * exp(-age * 0.6)
 			clear += (sin(ph) + 0.35 * sin(ph * 2.76) * exp(-age * 1.2) + 0.2 * sin(ph * 5.4) * exp(-age * 2.0)) * env * 0.008 * v[3]
-	# warm and muffled down low, wide and airy up high; hushed in a cloud
-	var open := lerpf(0.09, 0.5, _cur_h) * (1.0 - 0.7 * _cur_hush)
+	# warm and muffled down low, wide and airy up high
+	var open := lerpf(0.09, 0.5, _cur_h)
 	_wide += (wn - _wide) * 0.3
 	var w := (wn - _wide) * 0.01 * _cur_h
 	_lp_l += (amb + w - _lp_l) * open
 	_lp_r += (amb - w - _lp_r) * open
-	var quiet := 1.0 - 0.55 * _cur_hush
-	return Vector2(_lp_l + clear + spread, _lp_r + clear - spread) * quiet * 1.5
+	return Vector2(_lp_l + clear + spread, _lp_r + clear - spread) * 1.5
