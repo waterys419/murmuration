@@ -48,7 +48,7 @@ The sky buttons show a calm mood of each place instead of the usual skies.
 
 ## Flying
 
-Press 1, or choose "fly as a bird" in the menu, to take one starling from the flock and fly it
+Press 1, or choose "fly as the brightest star" in the menu, to take one starling from the flock and fly it
 yourself. Press 2, or choose "fly as the hawk", to fly the falcon. The flock reacts to the hawk,
 but no bird gets hurt. Press 0 or Esc to go back to watching; your bird joins the flock again.
 

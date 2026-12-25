@@ -2,7 +2,6 @@ extends Node3D
 ## Murmuration: an evening over a marsh, and a sky full of starlings.
 
 enum { FLY, ROOST, NIGHT, DAWN }
-const PHASE_NAMES := {FLY: "flying", ROOST: "roosting", NIGHT: "night", DAWN: "dawn"}
 
 const SKIES := {
 	"golden hour": {
@@ -1121,9 +1120,9 @@ func stop_flying() -> void:
 
 func _presence_state() -> String:
 	match pilot.mode:
-		Pilot.BIRD: return "flying as a bird"
+		Pilot.BIRD: return "flying as the brightest star"
 		Pilot.HAWK: return "flying as the hawk"
-	return PHASE_NAMES[phase]
+	return "flying as the wind"
 
 
 func _set_pilot_draw() -> void:
@@ -1949,7 +1948,7 @@ func _build_ui() -> void:
 	var fly := HBoxContainer.new()
 	fly.alignment = BoxContainer.ALIGNMENT_CENTER
 	fly.add_theme_constant_override("separation", 12)
-	_button(fly, "fly as a bird", func(): start_flying(Pilot.BIRD))
+	_button(fly, "fly as the brightest star", func(): start_flying(Pilot.BIRD))
 	_button(fly, "fly as the hawk", func(): start_flying(Pilot.HAWK))
 	drift_btn = _button(fly, "just drift", func(): start_drift())
 	drift_btn.visible = false
