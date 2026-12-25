@@ -1098,6 +1098,9 @@ func _land_button() -> void:
 		return
 	fly_steer = Vector2.ZERO
 	calm.drifting = false
+	if calm.board_sleigh():
+		_show_fly_hint()
+		return
 	var was_air := pilot.landing.state == pilot.landing.AIR
 	pilot.landing.toggle(pilot, grounds[place])
 	if was_air and pilot.landing.state == pilot.landing.AIR and calm.is_calm(place):

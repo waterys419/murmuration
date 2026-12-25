@@ -1691,7 +1691,7 @@ func _check_calm() -> void:
 			furthest = maxf(furthest, Vector2(p.x, p.z).length())
 			if i > 180:
 				fastest = maxf(fastest, m.pilot.speed)
-		_calm_check(c.drifting and m.pilot.pos.distance_to(start) > 40.0, label + "drift travels")
+		_calm_check(c.drifting and m.pilot.pos.distance_to(start) > 40.0, label + "drift travels (%s to %s)" % [str(start.round()), str(m.pilot.pos.round())])
 		_calm_check(lowest > 0.5 and furthest < g.limit * 0.8 and fastest < m.Pilot.TUNE[m.Pilot.BIRD].cruise, label + "drift stays slow, low and inside (%.1f, %.0f, %.1f)" % [lowest, furthest, fastest])
 		_hold(KEY_A, true)
 		m._fly(1.0 / 60.0)
@@ -1954,6 +1954,44 @@ func _check_wonder() -> void:
 	c.step(0.05)
 	_calm_check(c.glow_time - glow0 < 0.02 and m.snow.amount_ratio < 0.5, "less motion calms the lights and the snow")
 	c.less_motion = false
+	# Santa walks, then flies one slow round and comes back to the same place
+	var folk: Node3D = c.folk
+	var far_off := Vector3(0, 1e6, 0)
+	folk.state = folk.WALK
+	folk.strolled = 0.0
+	folk.along = 0.0
+	folk.step(0.0, far_off)
+	var trips: int = folk.flights
+	var highest := 0.0
+	var fastest := 0.0
+	var home: Vector3 = folk.sleigh.position
+	var lowest_deer := INF
+	for i in 5000:
+		folk.step(0.05, far_off)
+		var at: Vector3 = folk.sleigh.position
+		highest = maxf(highest, at.y)
+		fastest = maxf(fastest, folk.speed)
+		if folk.state == folk.FLY:
+			lowest_deer = minf(lowest_deer, at.y - g.height(at.x, at.z))
+		if folk.flights > trips and folk.state == folk.ALIGHT:
+			break
+	_calm_check(folk.flights == trips + 1 and folk.state == folk.ALIGHT and highest > 45.0 and fastest < 12.5, "Santa flies one slow round (%.0f, %.1f)" % [highest, fastest])
+	_calm_check(folk.sleigh.position.distance_to(home) < 1.0 and lowest_deer > -1.5, "and lands where he started (%.1f, %.1f)" % [folk.sleigh.position.distance_to(home), lowest_deer])
+	# ride along on the sack of presents
+	folk.state = folk.FLY
+	folk.along = 250.0
+	folk.speed = 11.0
+	folk.step(0.05, far_off)
+	m.start_flying(m.Pilot.BIRD)
+	m.pilot.start(m.Pilot.BIRD, folk.seat().origin + Vector3(6, 5, 6), Vector3.FORWARD * 12.0)
+	m._land_button()
+	for i in 200:
+		folk.step(1.0 / 60.0, far_off)
+		m._fly(1.0 / 60.0)
+	_calm_check(l.state == l.REST and m.pilot.pos.distance_to(folk.seat().origin) < 1.0 and folk.airborne() > 0.9, "riding on the sleigh")
+	m._land_button()
+	_calm_check(l.state == l.LAUNCH and not l.seat.is_valid(), "and off again")
+	m.stop_flying()
 	# the flock goes to roost all over the big tree
 	_calm_check(m.flock.perch_at.size() > 300, "boughs to roost on")
 	m.set_place(m.MARSH)

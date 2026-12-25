@@ -14,6 +14,8 @@ var _index := 0
 var _remaining := 0.0
 var _elapsed := 0.0
 var _exit_yaw := 0.0
+var seat := Callable()  # something moving to sit on: gives the place and heading, as a Transform3D
+var _from := Vector3.ZERO
 
 
 func reset() -> void:
@@ -21,6 +23,7 @@ func reset() -> void:
 	flare = 0.0
 	folded = 0.0
 	idle = 0.0
+	seat = Callable()
 	_path.clear()
 
 
@@ -39,8 +42,46 @@ func toggle(p: RefCounted, g: RefCounted) -> void:
 		REST: launch(p, g)
 
 
+# Glide over to a seat that moves, and ride there until you take off again.
+func board(p: RefCounted, where: Callable) -> void:
+	scale = 2.22 if p.mode == p.HAWK else 1.0
+	seat = where
+	_from = p.pos
+	_elapsed = 0.0
+	state = APPROACH
+
+
+func _ride(p: RefCounted, dt: float) -> void:
+	var there: Transform3D = seat.call()
+	var at := there.origin + Vector3.UP * scale * (0.44 if p.mode == p.HAWK else 0.34)
+	var heading := atan2(-there.basis.z.x, -there.basis.z.z)
+	if state == APPROACH:
+		_elapsed += dt
+		var t := smoothstep(0.0, 1.0, _elapsed / 2.0)
+		var old: Vector3 = p.pos
+		p.pos = _from.lerp(at, t) + Vector3.UP * sin(t * PI) * 1.6
+		p.vel = (p.pos - old) / maxf(dt, 0.0001)
+		p.yaw = lerp_angle(p.yaw, heading, minf(dt * 3.0, 1.0))
+		p.pitch = lerpf(p.pitch, 0.0, minf(dt * 4.0, 1.0))
+		p.bank = lerpf(p.bank, 0.0, minf(dt * 4.0, 1.0))
+		p.flap = 1.0 - t
+		flare = smoothstep(0.7, 1.0, t)
+		if _elapsed >= 2.0:
+			state = REST
+			p.speed = 0.0
+			p.flap = 0.0
+			p.turn_vel = 0.0
+	else:
+		p.pos = at
+		p.vel = Vector3.ZERO
+		p.yaw = heading
+
+
 func cancel(p: RefCounted, g: RefCounted) -> void:
 	if state != APPROACH:
+		return
+	if seat.is_valid():
+		reset()
 		return
 	if flare > 0.4 or p.pos.y < g.height(p.pos.x, p.pos.z) + p.TUNE[p.mode].radius:
 		launch(p, g)
@@ -205,15 +246,22 @@ func launch(p: RefCounted, g: RefCounted) -> void:
 			best = cost
 			_exit_yaw = yaw
 	state = LAUNCH
+	seat = Callable()
 	_elapsed = 0.0
 
 
 func step(p: RefCounted, dt: float, steer: Vector2, g: RefCounted) -> void:
 	match state:
 		APPROACH:
-			_approach(p, dt)
+			if seat.is_valid():
+				_ride(p, dt)
+			else:
+				_approach(p, dt)
 		REST:
-			p.yaw -= steer.x * dt * 1.2
+			if seat.is_valid():
+				_ride(p, dt)
+			else:
+				p.yaw -= steer.x * dt * 1.2
 			folded = move_toward(folded, 1.0, dt * 2.8)
 			idle += dt
 		LAUNCH:
