@@ -20,6 +20,7 @@ var mat := PAINT
 var extra := 0.0
 var pivot := Vector4.ZERO  # joint (x, y, z) and which limb it belongs to
 var jointed := false
+var plain := false  # fewer points at the ends of tubes, for very small things
 
 
 func paint(color: Color, material := PAINT, ex := 0.0) -> void:
@@ -155,6 +156,13 @@ func lathe(profile: Array, seg := 20, wobble := Callable()) -> void:
 	_weave(first, k, seg + 1)
 
 
+func lathe_at(at: Vector3, profile: Array, seg := 20) -> void:
+	var keep := xf
+	xf = keep * Transform3D(Basis.IDENTITY, at)
+	lathe(profile, seg)
+	xf = keep
+
+
 func ball(c0: Vector3, r: Vector3, seg := 16, rings := 10) -> void:
 	var first := v.size()
 	for j in rings + 1:
@@ -171,7 +179,7 @@ func tube(path: Array, radii: Array, seg := 10, caps := true, flat := 1.0, side 
 	var pts: Array[Vector3] = []
 	var rad: Array[float] = []
 	var k := path.size()
-	var steps: Array = [0.0, 0.38, 0.71, 0.92] if caps else []
+	var steps: Array = ([0.0, 0.7] if plain else [0.0, 0.38, 0.71, 0.92]) if caps else []
 	var t0: Vector3 = (path[1] - path[0]).normalized()
 	var t1: Vector3 = (path[k - 1] - path[k - 2]).normalized()
 	for s: float in steps:

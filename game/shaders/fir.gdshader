@@ -35,7 +35,7 @@ void fragment() {
 	vec3 view = normalize(CAMERA_POSITION_WORLD - wpos);
 	vec3 n = normalize(wn);
 	// boughs are thin: light the side we see, but keep them facing up so they read as soft
-	if (dot(n, view) < 0.0) { n = normalize(n - 2.0 * dot(n, view) * view * 0.6); }
+	if (dot(n, view) < 0.0 && UV.x < 0.5) { n = normalize(n - 2.0 * dot(n, view) * view * 0.6); }
 	int kind = int(UV.x + 0.5);
 	float open = COLOR.r;
 	float tip = COLOR.b;
@@ -47,6 +47,17 @@ void fragment() {
 	} else if (kind == 2) {
 		col = snow_col;
 		cover = 1.0;
+	} else if (kind == 3) {
+		// a brush of needles: fine strokes that sweep out and forward from the twig
+		float a = abs(fract(UV2.y * 2.0) - 0.5) * 2.0;
+		float st = sn_noise(vec2(UV2.y * 46.0, UV2.x * 5.0 - a * 2.2)) * 0.6 + sn_noise(vec2(UV2.y * 90.0 + 7.0, UV2.x * 11.0 - a * 4.0)) * 0.4;
+		float rim = pow(1.0 - clamp(dot(n, view), 0.0, 1.0), 2.0);
+		col = mix(needle_col * 0.32, needle_col * 1.25, open);
+		col = mix(col, tip_col, clamp(tip * 0.45 + rim * 0.35, 0.0, 1.0) * open);
+		col *= mix(1.0, 0.45 + 1.1 * st, near * 0.85);
+		float lump = sn_noise(wpos.xz * 2.3 + wpos.y * 1.7) * 0.65 + sn_noise(wpos.xz * 7.0 + wpos.y * 3.0) * 0.35;
+		cover = smoothstep(0.74, 0.84, wn.y + (lump - 0.5) * 0.75 + (st - 0.5) * 0.25 * near) * open * snow * 0.92;
+		col = mix(col, snow_col, cover);
 	} else {
 		float strand = sn_noise(UV2 * vec2(3.5, 34.0)) * 0.6 + sn_noise(UV2 * vec2(9.0, 70.0)) * 0.4;
 		col = mix(needle_col * (0.35 + 0.85 * open), tip_col, tip * 0.75);

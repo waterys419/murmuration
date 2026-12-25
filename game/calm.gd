@@ -146,6 +146,15 @@ var wonder := Node3D.new()
 var land_snow_mat := ShaderMaterial.new()
 var ice_mat := ShaderMaterial.new()
 var fir_mat := ShaderMaterial.new()
+var story_mat := ShaderMaterial.new()
+var bulb_mat := ShaderMaterial.new()
+var bulb_halo_mat := ShaderMaterial.new()
+var halo_mat := ShaderMaterial.new()
+var smoke_mat := ShaderMaterial.new()
+var flame_mat := ShaderMaterial.new()
+var village_lights: Array[OmniLight3D] = []
+var glow_time := 0.0  # the slow clock of the coloured lights
+var cheer := 0.0  # how much brighter the big tree burns just now
 var _cam_flat := Vector3.ZERO  # where the watching camera wants to stand
 var built_forest: RefCounted
 var forest := Node3D.new()
@@ -325,6 +334,7 @@ func _build_wonder() -> void:
 	land_snow_mat.shader = preload("res://shaders/winter_land.gdshader")
 	ice_mat.shader = preload("res://shaders/pond_ice.gdshader")
 	fir_mat.shader = preload("res://shaders/fir.gdshader")
+	story_mat.shader = preload("res://shaders/story.gdshader")
 	b.finish_plan()
 	land_snow_mat.set_shader_parameter("plan", b.plan)
 	land_snow_mat.set_shader_parameter("plan_half", Wonder.PLAN_HALF)
@@ -336,7 +346,30 @@ func _build_wonder() -> void:
 		mi.material_override = pair[1]
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		wonder.add_child(mi)
-	for mm: MultiMesh in b.firs_near + [b.firs_far]:
+	var houses := MeshInstance3D.new()
+	houses.mesh = b.village_mesh
+	houses.material_override = story_mat
+	wonder.add_child(houses)
+	var hung := MeshInstance3D.new()
+	hung.mesh = b.bauble_mesh
+	hung.material_override = story_mat
+	wonder.add_child(hung)
+	var big := MultiMeshInstance3D.new()
+	big.multimesh = _many(b.tree_mesh, [[Transform3D(Basis.IDENTITY, Wonder.TREE + Vector3.UP * (b.height(0, 0) - 0.6)), Color(0.5, 1.0, 0, 0)]])
+	big.material_override = fir_mat
+	wonder.add_child(big)
+	_hang_lights(b.village)
+	for l in b.village.lanterns:
+		var lamp := OmniLight3D.new()
+		lamp.light_color = l[1]
+		lamp.omni_range = l[2]
+		lamp.light_energy = l[3]
+		lamp.omni_attenuation = 1.4
+		lamp.set_meta("full", l[3])
+		wonder.add_child(lamp)
+		lamp.position = l[0]
+		village_lights.append(lamp)
+	for mm: MultiMesh in b.firs_near + b.firs_own + [b.firs_far]:
 		var fi := MultiMeshInstance3D.new()
 		fi.multimesh = mm
 		fi.material_override = fir_mat
@@ -358,6 +391,70 @@ func _build_wonder() -> void:
 	b.land_tris = PackedVector3Array()
 	b.surface_grid = []
 	m.grounds[WONDER] = g
+
+
+# Many copies of one mesh, each with its own place and four numbers for the shader.
+func _many(mesh: Mesh, list: Array) -> MultiMesh:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = list.size()
+	for i in list.size():
+		mm.set_instance_transform(i, list[i][0])
+		mm.set_instance_custom_data(i, list[i][1])
+	return mm
+
+
+func _show_many(mesh: Mesh, list: Array, mat: Material) -> MultiMeshInstance3D:
+	var mi := MultiMeshInstance3D.new()
+	mi.multimesh = _many(mesh, list)
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	wonder.add_child(mi)
+	return mi
+
+
+# The coloured bulbs, the glow round every light, the chimney smoke and the fire.
+func _hang_lights(v: RefCounted) -> void:
+	bulb_mat.shader = preload("res://shaders/bulb.gdshader")
+	bulb_halo_mat.shader = preload("res://shaders/halo.gdshader")
+	bulb_halo_mat.set_shader_parameter("fairy", 1.0)
+	halo_mat.shader = bulb_halo_mat.shader
+	smoke_mat.shader = preload("res://shaders/smoke.gdshader")
+	flame_mat.shader = preload("res://shaders/flame.gdshader")
+	for mat in [bulb_halo_mat, halo_mat, smoke_mat, flame_mat]:
+		mat.render_priority = 3
+	var r := RandomNumberGenerator.new()
+	r.seed = 8
+	var bulbs := []
+	var glows := []
+	for q in v.bulbs:
+		var who := Color(q[1], r.randf() * 5.0, q[2], 1.0)
+		bulbs.append([Transform3D(Basis(Vector3.UP, r.randf() * TAU).scaled(Vector3.ONE * float(q[3]) * 1.25), q[0]), who])
+		who.a = 0.62
+		glows.append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * 1.7 * float(q[3])), q[0] + Vector3.DOWN * 0.25 * float(q[3])), who])
+	_show_many(v.bulb_mesh(), bulbs, bulb_mat)
+	var quad := QuadMesh.new()
+	quad.size = Vector2.ONE
+	_show_many(quad, glows, bulb_halo_mat).custom_aabb = AABB(Vector3(-100, -5, -100), Vector3(200, 70, 200))
+	var soft := []
+	for q in v.halos:
+		soft.append([Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * float(q[1])), q[0]), q[2]])
+	_show_many(quad, soft, halo_mat).custom_aabb = AABB(Vector3(-100, -5, -100), Vector3(200, 70, 200))
+	var puffs_ := []
+	for c in v.chimneys:
+		var life := r.randf_range(11.0, 15.0)
+		for i in 18:
+			puffs_.append([Transform3D(Basis.IDENTITY, c), Color((i + r.randf() * 0.6) / 18.0, r.randf(), r.randf_range(1.0, 1.5), life)])
+	_show_many(quad, puffs_, smoke_mat).custom_aabb = AABB(Vector3(-100, -5, -100), Vector3(200, 70, 200))
+	var fire := MeshInstance3D.new()
+	fire.mesh = quad
+	fire.material_override = flame_mat
+	fire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	fire.custom_aabb = AABB(Vector3(-3, -1, -3), Vector3(6, 6, 6))
+	wonder.add_child(fire)
+	fire.position = Vector3(Wonder.FIRE.x, built_wonder.height(Wonder.FIRE.x, Wonder.FIRE.y) + 0.1, Wonder.FIRE.y)
 
 
 func _build_forest(mirror: Node3D) -> void:
@@ -550,6 +647,8 @@ func step(dt: float) -> void:
 		_pond(dt)
 	if place == FOREST:
 		_forest_step(dt)
+	if place == WONDER:
+		_wonder_step(dt)
 	_listen()
 
 
@@ -666,6 +765,12 @@ func _forest_step(dt: float) -> void:
 		_puff_tree(_roost_trees[randi() % _roost_trees.size()])
 	elif f.landed_count < _landed_seen:
 		_landed_seen = f.landed_count
+
+
+# ---------------------------------------------------------------- the winter wonderland
+
+func _wonder_step(dt: float) -> void:
+	glow_time = fmod(glow_time + dt * (0.25 if less_motion else 1.0), 100000.0)
 
 
 # ---------------------------------------------------------------- the pond
@@ -812,7 +917,29 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float, haze_col: 
 		var high := (p.mid as Color).lerp(p.zenith, 0.35)
 		land_snow_mat.set_shader_parameter("haze_col", haze)
 		land_snow_mat.set_shader_parameter("haze_high", high)
-		for mat in [land_snow_mat, fir_mat]:
+		var lamps := lerpf(float(p.lamps), 1.0, night) * (1.0 + breath * 0.04)
+		for l in village_lights:
+			l.light_energy = float(l.get_meta("full")) * lamps
+		story_mat.set_shader_parameter("cheer", cheer)
+		for mat in [story_mat, bulb_mat, bulb_halo_mat, halo_mat]:
+			mat.set_shader_parameter("lamps", lamps)
+		for mat in [bulb_mat, bulb_halo_mat]:
+			mat.set_shader_parameter("glow_clock", glow_time)
+			mat.set_shader_parameter("cheer", cheer)
+		halo_mat.set_shader_parameter("strength", lerpf(0.55, 1.0, maxf(night, 1.0 - clampf(m.sun.light_energy, 0.0, 1.0))))
+		bulb_mat.set_shader_parameter("haze_col", haze)
+		bulb_mat.set_shader_parameter("haze", fog)
+		smoke_mat.set_shader_parameter("clock", m.clock)
+		smoke_mat.set_shader_parameter("wind", wind)
+		smoke_mat.set_shader_parameter("sun_dir", sd)
+		var bright := m.env.ambient_light_energy as float
+		smoke_mat.set_shader_parameter("lit_col", ((p.sun as Color) * clampf(m.sun.light_energy * 0.6, 0.0, 0.7) + high * bright * 0.7).clamp())
+		smoke_mat.set_shader_parameter("shade_col", (high * bright * 1.05).clamp())
+		flame_mat.set_shader_parameter("clock", m.clock)
+		story_mat.set_shader_parameter("haze_col", haze)
+		story_mat.set_shader_parameter("sky_col", high)
+		story_mat.set_shader_parameter("low_col", haze)
+		for mat in [land_snow_mat, fir_mat, story_mat]:
 			mat.set_shader_parameter("sun_dir", sd)
 			mat.set_shader_parameter("haze", fog)
 		fir_mat.set_shader_parameter("haze_col", haze)

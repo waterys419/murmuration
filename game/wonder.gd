@@ -4,6 +4,7 @@ extends RefCounted
 
 const Toy := preload("res://toy.gd")
 const Firs := preload("res://firs.gd")
+const Village := preload("res://village.gd")
 
 const TREE := Vector3(0, 0, 0)  # the big tree, in the middle of everything
 const TREE_H := 38.0
@@ -12,18 +13,18 @@ const ROOST := Vector3(0, 8.0, 0)
 const ROOST_R := 23.0
 const LIMIT := 470.0
 const CEILING := 220.0
-const POND := Vector3(-47, 0, 45)
+const POND := Vector3(-45, 0, 42)
 const POND_R := 21.0
-const WORKSHOP := Vector3(0, 0, -68)
+const WORKSHOP := Vector3(0, 0, -62)
 const PLAN_HALF := 128.0
 const PLAN_N := 512
 # cottages: x, z, and which way the front door looks (towards the tree, more or less)
 const HOMES := [
-	Vector3(45, 0, -37), Vector3(59, 0, 7), Vector3(40, 0, 48),
-	Vector3(-4, 0, 62), Vector3(-60, 0, -2), Vector3(-43, 0, -44),
+	Vector3(39, 0, -31), Vector3(52, 0, 7), Vector3(35, 0, 42),
+	Vector3(-3, 0, 55), Vector3(-53, 0, -5), Vector3(-38, 0, -38),
 ]
 const STRIP_A := Vector3(-78, 0, -102)  # the sleigh comes in over here...
-const PARK := Vector3(34, 0, -76)  # ...stops here by the workshop...
+const PARK := Vector3(34, 0, -72)  # ...stops here by the workshop...
 const STRIP_B := Vector3(112, 0, -58)  # ...and leaves the snow here
 const CLEAR_R := 132.0  # the woods begin out here
 
@@ -39,8 +40,20 @@ var plan_path := PackedFloat32Array()
 var plan_shade := PackedFloat32Array()
 var firs_near: Array[MultiMesh] = []
 var firs_far: MultiMesh
+var firs_own: Array[MultiMesh] = []  # the fuller ones among the houses
 var trees := []  # [foot, height] of every fir
 var paths := []  # [points, half width]
+var village: RefCounted
+var village_mesh: ArrayMesh
+var tree_mesh: ArrayMesh
+var bauble_mesh: ArrayMesh  # everything that hangs on the big tree, and its star
+var star_at := Vector3.ZERO
+var tree_points := PackedVector3Array()  # where the starlings settle on the big tree
+const LAMPS := [
+	Vector2(24, 7), Vector2(-24, 6), Vector2(12, 22), Vector2(-9, 23), Vector2(23, -13), Vector2(-23, -13),
+	Vector2(6.5, -33), Vector2(-6.5, -33), Vector2(-27, 24), Vector2(19, -52),
+]
+const FIRE := Vector2(20, 33)
 
 
 static func pond_radius(th: float) -> float:
@@ -93,6 +106,7 @@ func build() -> void:
 	_lay_paths()
 	_ground()
 	_pond()
+	_village()
 	_woods()
 
 
@@ -192,7 +206,7 @@ func _lay_paths() -> void:
 		paths.append([line, 1.9 if k < 6 else 3.0])
 	# down to the pond, along to the sleigh
 	paths.append([[Vector2(-13, 12), Vector2(-20, 21), Vector2(-26, 27), Vector2(-31, 31)], 1.9])
-	paths.append([[Vector2(5, -56), Vector2(15, -53), Vector2(24, -58), Vector2(30, -68), Vector2(PARK.x, PARK.z)], 2.2])
+	paths.append([[Vector2(5, -50), Vector2(15, -48), Vector2(24, -53), Vector2(30, -63), Vector2(PARK.x, PARK.z)], 2.2])
 	for path in paths:
 		_wear(path[0], path[1])
 
@@ -251,6 +265,126 @@ func finish_plan() -> void:
 	plan_shade = PackedFloat32Array()
 
 
+# ---------------------------------------------------------------- the village
+
+func _village() -> void:
+	village = Village.new()
+	village.build(height, HOMES, WORKSHOP)
+	for l: Vector2 in LAMPS:
+		village.lamp(l.x, l.y, atan2(-l.x, -l.y))
+	# candy canes along the way to the workshop and by the pond
+	for k in 4:
+		for side in [-1.0, 1.0]:
+			village.cane(side * 5.0, -24.0 - k * 7.0 if k > 0 else -26.0, PI if side > 0.0 else 0.0)
+	for q in [Vector3(-34, 27, 0.6), Vector3(-29, 33.5, 2.4), Vector3(16, -51.5, 0.3), Vector3(26.5, -56, 2.8)]:
+		village.cane(q.x, q.y, q.z, 3.0)
+	village.snowman(14.5, -23.5, -0.5, 1.15, Color(0.16, 0.17, 0.22), Color(0.2, 0.45, 0.62))
+	village.snowman(-24.5, -21.5, 0.75, 1.0, Color(0.45, 0.16, 0.2), Color(0.85, 0.6, 0.22))
+	village.snowman(-25, 52, 1.9, 1.05, Color(0.2, 0.32, 0.28), Color(0.78, 0.2, 0.2))
+	village.campfire(FIRE.x, FIRE.y)
+	village.fence([Vector2(-68, 28), Vector2(-60, 22), Vector2(-50, 19.5)])
+	village.fence([Vector2(48, 25), Vector2(55, 23), Vector2(62, 24)])
+	_presents()
+	_big_tree()
+	_strings()
+	village_mesh = village.t.mesh()
+	for q in village.shades:
+		shade_box(q[0], q[1], q[2], q[3], q[4], q[5])
+
+
+# The big tree: long layered boughs, baubles at their tips, a spiral of lights and a star.
+func _big_tree() -> void:
+	var maker := Firs.new()
+	maker.rng.seed = 24
+	tree_mesh = maker.lush(TREE_H, TREE_R, 1.25, 1.9, 0.34)
+	var foot := Vector3(TREE.x, height(TREE.x, TREE.z) - 0.6, TREE.z)
+	var t := Toy.new()
+	var colours := [Color(0.76, 0.1, 0.12), Color(0.95, 0.72, 0.3), Color(0.86, 0.87, 0.92), Color(0.2, 0.42, 0.66), Color(0.7, 0.16, 0.3)]
+	for k in maker.tips.size():
+		var tip: Vector3 = foot + maker.tips[k][0]
+		var dir: Vector3 = maker.tips[k][1]
+		tree_points.append(tip - dir * 0.7 + Vector3.UP * 0.35)
+		if k % 5 != 0 or tip.y < foot.y + 2.5:
+			continue
+		var r := rng.randf_range(0.34, 0.56) * lerpf(1.0, 0.62, (tip.y - foot.y) / TREE_H)
+		var at := tip - Vector3.UP * (r + 0.2) - dir * 0.25
+		t.paint(colours[(k / 5) % colours.size()], Toy.GLOSS)
+		if k % 35 == 0:
+			_bell(t, at, r * 1.25)
+		else:
+			t.ball(at, Vector3.ONE * r, 18, 12)
+		t.paint(Color(0.96, 0.74, 0.32), Toy.GLOSS)
+		t.lathe_at(at + Vector3.UP * r * 0.94, [Vector2(r * 0.26, 0.0), Vector2(r * 0.26, r * 0.2), Vector2(0.0, r * 0.22)], 8)
+	# lights wind round and round, sitting just out on the boughs
+	var turns := 9.5
+	var a := 0.0
+	var count := 0
+	while a < TAU * turns:
+		var q := a / (TAU * turns)
+		var y := lerpf(0.075, 0.93, q)
+		var r := TREE_R * (pow(maxf(1.0 - (y - 0.004), 0.0), 0.86) * 0.96 + 0.015)
+		var wave := 0.35 * sin(a * 7.0)
+		village.bulbs.append([foot + Vector3(cos(a) * r, y * TREE_H + wave, sin(a) * r), count % 5, 1.0, 1.35])
+		count += 1
+		a += 1.0 / maxf(r, 1.6)
+	# the star
+	star_at = foot + Vector3.UP * (TREE_H + 1.1)
+	t.paint(Color(1.0, 0.78, 0.34), Toy.BULB, 0.25)
+	_star(t, star_at, 1.9, 0.55)
+	t.paint(Color(0.96, 0.74, 0.32), Toy.GLOSS)
+	t.lathe_at(star_at - Vector3.UP * 2.1, [Vector2(0.3, 0.0), Vector2(0.16, 0.5), Vector2(0.22, 0.75), Vector2(0.1, 0.95)], 12)
+	bauble_mesh = t.mesh()
+	village.halos.append([star_at, 11.0, Color(1.0, 0.74, 0.36, 0.8)])
+	village.lanterns.append([star_at + Vector3(0, -1.0, 0), Color(1.0, 0.75, 0.42), 20.0, 1.6])
+	for k in 4:
+		var b := TAU * k / 4.0 + 0.5
+		village.lanterns.append([foot + Vector3(cos(b) * 13.5, 6.0, sin(b) * 13.5), [Color(1.0, 0.45, 0.3), Color(1.0, 0.7, 0.35), Color(0.6, 0.75, 1.0), Color(1.0, 0.5, 0.6)][k], 17.0, 1.1])
+	village.shades.append([TREE.x, TREE.z, Vector2.ONE * TREE_R * 0.55, 0.0, 8.0, 0.95])
+
+
+func _bell(t: RefCounted, at: Vector3, r: float) -> void:
+	t.lathe_at(at, [Vector2(0.0, -r * 0.9), Vector2(r * 0.18, -r * 0.82), Vector2(r * 0.16, -r * 0.62), Vector2(r * 0.9, -r * 0.62), Vector2(r * 0.94, -r * 0.5), Vector2(r * 0.7, -r * 0.1), Vector2(r * 0.6, r * 0.4), Vector2(r * 0.36, r * 0.8), Vector2(0.0, r * 0.9)], 18)
+
+
+# A plump five-pointed star with folded faces, seen from every side: two stars, one across the other.
+func _star(t: RefCounted, at: Vector3, r: float, fat: float) -> void:
+	village.star(Transform3D(Basis(Vector3.UP, 0.4), at), r, fat, t)
+
+
+func _strings() -> void:
+	# hooks: three a house (front of the ridge, both eaves), in the order they were built
+	var h: Array = village.hooks
+	var ridge := []
+	for k in 6:
+		ridge.append(h[k * 3])
+	var shop: Vector3 = h[18]
+	village.string(ridge[0], ridge[1], 3.2)
+	village.string(ridge[1], ridge[2], 3.2)
+	village.string(ridge[2], ridge[3], 3.4)
+	village.string(ridge[4], ridge[5], 3.2)
+	village.string(ridge[5], shop, 3.6)
+	village.string(shop, ridge[0], 3.6)
+	# round the square, from lamp to lamp
+	for pair in [[0, 2], [2, 3], [3, 1], [1, 5], [4, 0], [5, 7], [7, 6], [6, 4], [3, 8]]:
+		var a: Vector2 = LAMPS[pair[0]]
+		var b: Vector2 = LAMPS[pair[1]]
+		village.string(Vector3(a.x, height(a.x, a.y) + 5.75, a.y), Vector3(b.x, height(b.x, b.y) + 5.75, b.y), 1.3, 1.15)
+	village.eaves()
+
+
+# A heap of presents under the tree.
+func _presents() -> void:
+	var papers := [Color(0.78, 0.16, 0.18), Color(0.18, 0.4, 0.32), Color(0.93, 0.88, 0.78), Color(0.24, 0.42, 0.64), Color(0.62, 0.36, 0.56), Color(0.92, 0.66, 0.28)]
+	for k in 26:
+		var a := TAU * k / 26.0 + rng.randf_range(-0.1, 0.1)
+		var r := TREE_R * rng.randf_range(0.78, 1.0)
+		var size := Vector3(rng.randf_range(0.9, 1.9), rng.randf_range(0.7, 1.7), rng.randf_range(0.9, 1.8))
+		var x := cos(a) * r
+		var z := sin(a) * r
+		var p := k % papers.size()
+		village.gift(Transform3D(Basis(Vector3.UP, rng.randf() * TAU), Vector3(x, height(x, z) - 0.05, z)), size, papers[p], papers[(p + 2 + k % 2) % papers.size()] if k % 3 else Color(0.96, 0.78, 0.36))
+
+
 # ---------------------------------------------------------------- the woods
 
 func _woods() -> void:
@@ -286,6 +420,17 @@ func _woods() -> void:
 			near[rng.randi() % 3].append([p, h])
 		else:
 			far.append([p, h])
+	# a few firs of the village's own, behind and between the houses
+	var own: Array = [[], []]
+	for q in [Vector3(50, 13, -43), Vector3(56, 9, -36), Vector3(27, 11, -46), Vector3(66, 14, 14), Vector3(65, 9, 21), Vector3(48, 12, 54), Vector3(20, 10, 56),
+			Vector3(12, 14, 68), Vector3(-15, 9, 66), Vector3(-67, 14, -12), Vector3(-65, 9, 6), Vector3(-50, 13, -50), Vector3(-26, 11, -50), Vector3(-20, 15, -74),
+			Vector3(-32, 8, -55), Vector3(-72, 12, 50), Vector3(-66, 16, 62), Vector3(-74, 9, 40)]:
+		own[int(q.y) % 2].append([Vector3(q.x, height(q.x, q.z) - 0.2, q.z), q.y])
+		shade_box(q.x, q.z, Vector2.ONE * q.y * 0.12, 0.0, q.y * 0.25, 0.7)
+	for k in 2:
+		var full := maker.lush(12.0, 3.9 + k * 0.5, 1.0, 1.35, 0.55)
+		firs_own.append(maker.scatter(own[k], full, 1.0 / 12.0))
+		trees.append_array(own[k])
 	for k in 3:
 		firs_near.append(maker.scatter(near[k], maker.tree(11 + k % 2, 9, 0.29 + k * 0.025, 6, 3)))
 		trees.append_array(near[k])
