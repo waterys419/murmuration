@@ -1750,15 +1750,17 @@ func _check_calm() -> void:
 		var start: Vector3 = m.pilot.pos
 		var lowest := INF
 		var furthest := 0.0
+		var away := 0.0  # a drift may come round to where it began, so ask how far it ever got
 		var fastest := 0.0
 		for i in 60 * 40:
 			m._fly(1.0 / 60.0)
 			var p: Vector3 = m.pilot.pos
 			lowest = minf(lowest, p.y - g.height(p.x, p.z))
 			furthest = maxf(furthest, Vector2(p.x, p.z).length())
+			away = maxf(away, p.distance_to(start))
 			if i > 180:
 				fastest = maxf(fastest, m.pilot.speed)
-		_calm_check(c.drifting and m.pilot.pos.distance_to(start) > 40.0, label + "drift travels")
+		_calm_check(c.drifting and away > 40.0, label + "drift travels")
 		_calm_check(lowest > 0.5 and furthest < g.limit * 0.8 and fastest < m.Pilot.TUNE[m.Pilot.BIRD].cruise, label + "drift stays slow, low and inside (%.1f, %.0f, %.1f)" % [lowest, furthest, fastest])
 		_hold(KEY_A, true)
 		m._fly(1.0 / 60.0)
