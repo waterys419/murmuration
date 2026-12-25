@@ -6,6 +6,7 @@ extends Node
 
 const Meadow := preload("res://meadow.gd")
 const Clouds := preload("res://clouds.gd")
+const Forest := preload("res://forest.gd")
 const Ground := preload("res://ground.gd")
 const MEADOW := "firefly meadow"
 const CLOUDS := "above the clouds"
@@ -27,7 +28,7 @@ const LABELS := {
 }
 const BASE := {
 	"cover": 0.2, "elev": 24.0, "az": 200.0, "glow": 0.6, "fog": 0.0018, "light": 0.35, "wind": 0.15,
-	"snow": false, "storm": false, "moon": 0.0, "aurora": 0.0, "stars": 0.0, "sun_size": 1.0,
+	"snow": false, "storm": false, "moon": 0.0, "aurora": 0.0, "aurora_violet": 0.0, "stars": 0.0, "sun_size": 1.0,
 }
 const SKY_MOODS := {
 	MEADOW: {
@@ -81,21 +82,52 @@ const CLOUD_MOODS := {
 		"glow": 1.0, "fog": 0.0009, "light": 1.4, "sun_size": 1.5,
 	},
 }
+const FOREST_MOODS := {
+	"golden hour": {
+		"zenith": Color(0.01, 0.02, 0.05), "mid": Color(0.03, 0.06, 0.1), "horizon": Color(0.08, 0.13, 0.16),
+		"sun": Color(0.62, 0.72, 0.88), "cloud_lit": Color(0.12, 0.16, 0.2), "cloud_dark": Color(0.02, 0.03, 0.05),
+		"deep": Color(0.04, 0.05, 0.07), "bird": Color(0.01, 0.012, 0.016), "aurora": 1.0, "stars": 0.8,
+		"snow": true, "cover": 0.05, "elev": 22.0, "az": 160.0, "light": 0.32, "glow": 0.3, "fog": 0.0017,
+	},
+	"blue dusk": {
+		"zenith": Color(0.02, 0.015, 0.06), "mid": Color(0.06, 0.04, 0.12), "horizon": Color(0.13, 0.1, 0.2),
+		"sun": Color(0.7, 0.68, 0.9), "cloud_lit": Color(0.15, 0.13, 0.22), "cloud_dark": Color(0.03, 0.02, 0.06),
+		"deep": Color(0.05, 0.04, 0.08), "bird": Color(0.012, 0.01, 0.018), "aurora": 0.9, "aurora_violet": 0.6, "stars": 0.8,
+		"snow": true, "cover": 0.05, "elev": 26.0, "az": 150.0, "light": 0.3, "glow": 0.3, "fog": 0.0017,
+	},
+	"storm coming": {
+		"zenith": Color(0.03, 0.04, 0.07), "mid": Color(0.07, 0.09, 0.13), "horizon": Color(0.14, 0.17, 0.21),
+		"sun": Color(0.6, 0.68, 0.8), "cloud_lit": Color(0.15, 0.18, 0.22), "cloud_dark": Color(0.04, 0.05, 0.07),
+		"deep": Color(0.05, 0.06, 0.08), "bird": Color(0.012, 0.014, 0.018), "aurora": 0.45, "stars": 0.25,
+		"snow": true, "cover": 0.4, "elev": 20.0, "az": 170.0, "light": 0.26, "glow": 0.2, "fog": 0.0034,
+	},
+	"first snow": {
+		"zenith": Color(0.005, 0.012, 0.035), "mid": Color(0.02, 0.045, 0.085), "horizon": Color(0.06, 0.11, 0.14),
+		"sun": Color(0.62, 0.72, 0.9), "cloud_lit": Color(0.1, 0.13, 0.18), "cloud_dark": Color(0.02, 0.025, 0.04),
+		"deep": Color(0.04, 0.05, 0.07), "bird": Color(0.01, 0.012, 0.016), "aurora": 1.1, "stars": 1.0,
+		"snow": false, "cover": 0.0, "elev": 18.0, "az": 165.0, "light": 0.3, "glow": 0.3, "fog": 0.0012,
+	},
+}
 # Later in the night everything settles a little deeper, but never goes black.
 const NIGHT := {
 	MEADOW: {"zenith": Color(0.012, 0.02, 0.06), "mid": Color(0.04, 0.055, 0.12), "horizon": Color(0.12, 0.11, 0.16),
 		"sun": Color(0.6, 0.62, 0.75), "cloud_lit": Color(0.18, 0.18, 0.24), "cloud_dark": Color(0.03, 0.035, 0.06),
 		"deep": Color(0.005, 0.008, 0.016), "bird": Color(0.008, 0.008, 0.012)},
+	FOREST: {"zenith": Color(0.005, 0.01, 0.03), "mid": Color(0.02, 0.04, 0.07), "horizon": Color(0.05, 0.08, 0.11),
+		"sun": Color(0.5, 0.6, 0.75), "cloud_lit": Color(0.08, 0.1, 0.14), "cloud_dark": Color(0.015, 0.02, 0.035),
+		"deep": Color(0.03, 0.035, 0.05), "bird": Color(0.008, 0.01, 0.013)},
 	CLOUDS: {"zenith": Color(0.02, 0.035, 0.09), "mid": Color(0.07, 0.09, 0.18), "horizon": Color(0.2, 0.18, 0.28),
 		"sun": Color(0.45, 0.5, 0.7), "cloud_lit": Color(0.2, 0.22, 0.32), "cloud_dark": Color(0.05, 0.06, 0.1),
 		"deep": Color(0.02, 0.025, 0.05), "bird": Color(0.01, 0.01, 0.018)},
 }
-const ROOST_SAY := {MEADOW: "down they go, into the round bushes", CLOUDS: "down they go, onto the mountain's shoulder"}
-const NIGHT_SAY := {MEADOW: "all settled. the fireflies keep watch", CLOUDS: "all settled. the stars come out over the clouds"}
+const ROOST_SAY := {MEADOW: "down they go, into the round bushes", CLOUDS: "down they go, onto the mountain's shoulder",
+	FOREST: "down they go, into the snowy pines"}
+const NIGHT_SAY := {MEADOW: "all settled. the fireflies keep watch", CLOUDS: "all settled. the stars come out over the clouds",
+	FOREST: "all settled. the northern lights keep moving"}
 # How high the flock roams and how low it dips in each place, over its roost ground.
-const FLOCK := {MEADOW: Vector2(20.0, 5.0), CLOUDS: Vector2(15.0, 5.0)}
+const FLOCK := {MEADOW: Vector2(20.0, 5.0), CLOUDS: Vector2(15.0, 5.0), FOREST: Vector2(22.0, 9.0)}
 # Birds lower than this light up the place below them.
-const LOW := {MEADOW: 16.0, CLOUDS: 12.0}
+const LOW := {MEADOW: 16.0, CLOUDS: 12.0, FOREST: 18.0}
 
 var m: Node3D
 var built_meadow: RefCounted
@@ -116,6 +148,24 @@ var tower_mat: ShaderMaterial
 var peak_mat := ShaderMaterial.new()
 var far_peak_mat: ShaderMaterial
 var in_cloud := 0.0  # how far the camera is inside the cloud, 0 to 1
+var built_forest: RefCounted
+var forest := Node3D.new()
+var forest_mirror := Node3D.new()
+var snow_mat := ShaderMaterial.new()
+var forest_pine_mat := ShaderMaterial.new()
+var puff_pool: Array[GPUParticles3D] = []
+var _puff_next := 0
+var _puff_last := -10.0
+var _tree_puffed := PackedFloat32Array()
+var _roost_trees := PackedInt32Array()
+var _landed_seen := 0
+var _was_resting := false
+var puffs := 0  # how many snow puffs fell, for the self test
+var aurora_time := 0.0
+var aurora_lean := 0.0
+var aurora_bright := 1.0
+var _flock_was := Vector3.ZERO
+var _snow_defaults := {}
 var veil: ColorRect  # the soft pale light inside a cloud, over the view but under the menu
 var wake_mats: Array[ShaderMaterial] = []
 
@@ -158,7 +208,8 @@ func label(where: String, preset: String) -> String:
 
 func palette(where: String, preset: String) -> Dictionary:
 	var p: Dictionary = BASE.duplicate()
-	p.merge((CLOUD_MOODS if where == CLOUDS else SKY_MOODS[where])[preset], true)
+	var moods: Dictionary = CLOUD_MOODS if where == CLOUDS else (FOREST_MOODS if where == FOREST else SKY_MOODS[where])
+	p.merge(moods[preset], true)
 	return p
 
 
@@ -188,6 +239,7 @@ func build(main: Node3D, mirror: Node3D) -> void:
 	wake_tex = ImageTexture.create_from_image(wake_img)
 	_build_meadow(mirror)
 	_build_clouds()
+	_build_forest(mirror)
 	var layer := CanvasLayer.new()
 	layer.layer = 0
 	add_child(layer)
@@ -305,6 +357,132 @@ func _build_clouds() -> void:
 	m.grounds[CLOUDS] = g
 
 
+func _build_forest(mirror: Node3D) -> void:
+	var b := Forest.new()
+	b.build()
+	built_forest = b
+	m.add_child(forest)
+	mirror.add_child(forest_mirror)
+	snow_mat.shader = preload("res://shaders/snow_land.gdshader")
+	forest_pine_mat.shader = preload("res://shaders/pine.gdshader")
+	forest_pine_mat.set_shader_parameter("snow", 1.0)
+	for parent in [forest, forest_mirror]:
+		parent.visible = false
+		var gi := MeshInstance3D.new()
+		gi.mesh = b.ground_mesh
+		gi.material_override = snow_mat
+		gi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		parent.add_child(gi)
+	for mm: MultiMesh in b.pine_near + [b.pine_far]:
+		var pi := MultiMeshInstance3D.new()
+		pi.multimesh = mm
+		pi.material_override = forest_pine_mat
+		pi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		forest.add_child(pi)
+	_tree_puffed.resize(b.trees.size())
+	_tree_puffed.fill(-100.0)
+	for i in b.trees.size():
+		var foot: Vector3 = b.trees[i][0]
+		if Vector2(foot.x - Forest.ROOST.x, foot.z - Forest.ROOST.z).length() < Forest.ROOST_R:
+			_roost_trees.append(i)
+	# snow puffs: a few small one-shot falls of snow, used in turn
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = 1.4
+	pm.direction = Vector3(0, -1, 0)
+	pm.spread = 70.0
+	pm.initial_velocity_min = 0.4
+	pm.initial_velocity_max = 1.4
+	pm.gravity = Vector3(0.1, -0.7, 0.05)
+	pm.damping_min = 0.6
+	pm.damping_max = 1.2
+	pm.scale_min = 0.6
+	pm.scale_max = 1.4
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(1, 1, 1, 1))
+	ramp.set_color(1, Color(1, 1, 1, 0))
+	var rt := GradientTexture1D.new()
+	rt.gradient = ramp
+	pm.color_ramp = rt
+	var flake := QuadMesh.new()
+	flake.size = Vector2(0.35, 0.35)
+	var fm := ShaderMaterial.new()
+	fm.shader = preload("res://shaders/snow_puff.gdshader")
+	fm.render_priority = 3
+	flake.material = fm
+	for k in 8:
+		var e := GPUParticles3D.new()
+		e.one_shot = true
+		e.emitting = false
+		e.amount = 36
+		e.lifetime = 3.5
+		e.explosiveness = 0.85
+		e.process_material = pm
+		e.draw_pass_1 = flake
+		e.visibility_aabb = AABB(Vector3(-8, -12, -8), Vector3(16, 16, 16))
+		e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		forest.add_child(e)
+		puff_pool.append(e)
+	var g := Ground.new(900.0, Forest.LIMIT, 220.0)
+	g.add_surface(b.surface_grid)
+	for t in b.trees:
+		var foot: Vector3 = t[0]
+		var h: float = t[1]
+		g.add_round(foot.x, foot.z, h * 0.46, foot.y + h * 1.02, h * 0.8)
+	g.set_landing_mesh(b.ground_mesh)
+	m.grounds[FOREST] = g
+
+
+# A soft fall of snow from a pine's crown, or wherever a bird lands.
+func puff(at: Vector3) -> void:
+	if m.clock - _puff_last < 0.25:
+		return
+	_puff_last = m.clock
+	var e := puff_pool[_puff_next]
+	_puff_next = (_puff_next + 1) % puff_pool.size()
+	e.global_position = at
+	e.restart()
+	puffs += 1
+
+
+func _puff_tree(i: int) -> void:
+	if m.clock - _tree_puffed[i] < 8.0:
+		return
+	_tree_puffed[i] = m.clock
+	var foot: Vector3 = built_forest.trees[i][0]
+	var h: float = built_forest.trees[i][1]
+	puff(foot + Vector3(0, h * 0.82, 0))
+
+
+func _snow_for(here: bool) -> void:
+	var sn: GPUParticles3D = m.snow
+	var pm: ParticleProcessMaterial = sn.process_material
+	if _snow_defaults.is_empty():
+		_snow_defaults = {"lifetime": sn.lifetime, "pre": sn.preprocess, "box": pm.emission_box_extents,
+			"vmin": pm.initial_velocity_min, "vmax": pm.initial_velocity_max, "grav": pm.gravity, "turb": pm.turbulence_noise_strength, "aabb": sn.visibility_aabb, "size": (sn.draw_pass_1 as QuadMesh).size}
+	if here:
+		# slow, quiet snowfall
+		sn.lifetime = 30.0
+		sn.preprocess = 30.0
+		pm.emission_box_extents = Vector3(70, 20, 70)
+		pm.initial_velocity_min = 0.2
+		pm.initial_velocity_max = 0.5
+		pm.gravity = Vector3(0.05, -0.35, 0.03)
+		pm.turbulence_noise_strength = 0.25
+		sn.visibility_aabb = AABB(Vector3(-80, -60, -80), Vector3(160, 110, 160))
+		(sn.draw_pass_1 as QuadMesh).size = Vector2(0.14, 0.14)
+	elif sn.lifetime != _snow_defaults.lifetime:
+		sn.lifetime = _snow_defaults.lifetime
+		sn.preprocess = _snow_defaults.pre
+		pm.emission_box_extents = _snow_defaults.box
+		pm.initial_velocity_min = _snow_defaults.vmin
+		pm.initial_velocity_max = _snow_defaults.vmax
+		pm.gravity = _snow_defaults.grav
+		pm.turbulence_noise_strength = _snow_defaults.turb
+		sn.visibility_aabb = _snow_defaults.aabb
+		(sn.draw_pass_1 as QuadMesh).size = _snow_defaults.size
+
+
 # ---------------------------------------------------------------- entering a place
 
 func enter(where: String) -> void:
@@ -314,6 +492,11 @@ func enter(where: String) -> void:
 	meadow_mirror.visible = here
 	fireflies.emitting = here
 	clouds.visible = place == CLOUDS
+	forest.visible = place == FOREST
+	forest_mirror.visible = place == FOREST
+	m.water_mat.set_shader_parameter("ice", 1.0 if place == FOREST else 0.0)
+	_snow_for(place == FOREST)
+	_landed_seen = m.flock.landed_count
 	in_cloud = 0.0
 	m.env.fog_sky_affect = 0.0
 	if veil:
@@ -342,6 +525,7 @@ func roost_site() -> Vector3:
 	match place:
 		MEADOW: return Meadow.ROOST
 		CLOUDS: return Clouds.ROOST
+		FOREST: return Forest.ROOST
 	return Vector3.ZERO
 
 
@@ -370,6 +554,8 @@ func step(dt: float) -> void:
 		_rumble()
 	if place == MEADOW:
 		_pond(dt)
+	if place == FOREST:
+		_forest_step(dt)
 	_listen()
 
 
@@ -392,6 +578,8 @@ func after_flock() -> void:
 	var i := _wake_odd
 	_wake_odd = 1 - _wake_odd
 	var near_pond := Vector2.INF
+	var checks := 14 if place == FOREST else 0
+	var forest_b: RefCounted = built_forest
 	while i < nn:
 		var y := py[i]
 		if y < top and landed[i] == 0:
@@ -408,6 +596,11 @@ func after_flock() -> void:
 				stamps += 1
 				if y < 9.0 and place == MEADOW:
 					near_pond = Vector2(px[i], pz[i])
+				elif checks > 0:
+					checks -= 1
+					var ti: int = forest_b.tree_near(Vector3(px[i], y, pz[i]))
+					if ti >= 0:
+						_puff_tree(ti)
 		i += 2
 	wake_data = data
 	if place == MEADOW and near_pond.is_finite() and Meadow.pond_edge(near_pond.x, near_pond.y) < -2.0:
@@ -450,6 +643,35 @@ func _rumble() -> void:
 	rumbles += 1
 	if m.pad_id >= 0:
 		Input.start_joy_vibration(m.pad_id, 0.05, 0.0, 0.06)
+
+
+# ---------------------------------------------------------------- the snowy forest
+
+func _forest_step(dt: float) -> void:
+	var f: Flock = m.flock
+	# the northern lights drift slowly, lean a little the way the flock goes, and brighten with it
+	var calm_k := 0.3 if less_motion else 1.0
+	aurora_time += dt * calm_k
+	var vel := (f.center - _flock_was) / maxf(dt, 0.001)
+	_flock_was = f.center
+	var lean_goal := clampf(vel.x * 0.08, -1.0, 1.0) * calm_k
+	aurora_lean = move_toward(aurora_lean, lean_goal, dt * 0.15)
+	aurora_bright = move_toward(aurora_bright, (1.0 + clampf(f.activity, 0.0, 1.0) * 0.3) * (0.75 if less_motion else 1.0), dt * 0.1)
+	var p: RefCounted = m.pilot
+	if p.mode != m.Pilot.NONE:
+		var ti: int = built_forest.tree_near(p.pos)
+		if ti >= 0:
+			_puff_tree(ti)
+		var resting: bool = p.landing.state == p.landing.REST
+		if resting and not _was_resting:
+			puff(p.pos)
+		_was_resting = resting
+	# as they settle into the roost pines, a little snow falls here and there
+	if f.landed_count > _landed_seen + 40 and not _roost_trees.is_empty():
+		_landed_seen = f.landed_count
+		_puff_tree(_roost_trees[randi() % _roost_trees.size()])
+	elif f.landed_count < _landed_seen:
+		_landed_seen = f.landed_count
 
 
 # ---------------------------------------------------------------- the pond
@@ -536,6 +758,11 @@ func drift_target(t: float, at: Vector3, floor_y: float) -> float:
 			if floor_y > Clouds.TOP - 5.0:
 				y = maxf(y, floor_y + 10.0)
 			return y
+		FOREST:
+			# over the clearing it glides low; over the pines it stays above the snowy crowns
+			if Vector2(at.x, at.z).length() < Forest.CLEAR_R - 20.0:
+				return floor_y + 7.0 + 3.0 * sin(t * 1.9)
+			return floor_y + 26.0 + 5.0 * sin(t * 1.9)
 	return floor_y + 12.0
 
 
@@ -548,6 +775,10 @@ func nowhere_to_land() -> String:
 # ---------------------------------------------------------------- the watching camera
 
 func keep_camera(flat: Vector3) -> Vector3:
+	if place == FOREST:
+		# stay in the clearing, so the pines never stand in the way
+		if flat.length() > Forest.CLEAR_R - 26.0:
+			flat = flat.normalized() * (Forest.CLEAR_R - 26.0)
 	if place == CLOUDS:
 		# keep the camera out of the near mountain tip
 		var c := Vector3(Clouds.PEAK.x, 0, Clouds.PEAK.z)
@@ -611,3 +842,24 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float, haze_col: 
 			mat.set_shader_parameter("haze", m.env.fog_density)
 			mat.set_shader_parameter("glow_col", p.sun)
 			mat.set_shader_parameter("glow", (1.0 - smoothstep(2.0, 14.0, rad_to_deg(asin(clampf(sd.y, -1.0, 1.0))))) * (1.0 - night) * (1.0 + breath * 0.1))
+	elif place == FOREST:
+		var aur := float(p.aurora) * aurora_bright * (1.0 + breath * 0.06)
+		sky_mat.set_shader_parameter("moon", 0.0)
+		sky_mat.set_shader_parameter("sun_glow", 0.0)
+		sky_mat.set_shader_parameter("aurora", aur)
+		sky_mat.set_shader_parameter("aurora_time", aurora_time)
+		sky_mat.set_shader_parameter("aurora_lean", aurora_lean)
+		sky_mat.set_shader_parameter("aurora_violet", p.aurora_violet)
+		# the lights tint the snow and the air a little
+		var tint := Color(0.1, 0.5, 0.3).lerp(Color(0.35, 0.2, 0.5), float(p.aurora_violet))
+		m.env.fog_light_color = m.env.fog_light_color.lerp(tint * 0.5, clampf(aur * 0.25, 0.0, 0.4))
+		m.env.ambient_light_energy *= 1.0 + aur * 0.15
+		var haze: Color = m.env.fog_light_color
+		snow_mat.set_shader_parameter("haze_col", haze)
+		snow_mat.set_shader_parameter("haze", fog)
+		snow_mat.set_shader_parameter("snow_col", Color(0.78, 0.82, 0.92).lerp(Color(0.6, 0.95, 0.8), aur * 0.06))
+		forest_pine_mat.set_shader_parameter("clock", m.clock)
+		forest_pine_mat.set_shader_parameter("wind", wind)
+		forest_pine_mat.set_shader_parameter("night", 0.55 + night * 0.3)
+		forest_pine_mat.set_shader_parameter("haze_col", haze)
+		forest_pine_mat.set_shader_parameter("haze", fog)

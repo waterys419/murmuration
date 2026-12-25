@@ -23,6 +23,7 @@ uniform vec3 moon_col : source_color = vec3(1.0, 0.95, 0.84);
 uniform float aurora = 0.0;
 uniform float aurora_lean = 0.0;
 uniform float aurora_time = 0.0;
+uniform float aurora_violet = 0.0;
 
 float hash2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -44,6 +45,11 @@ float fbm(vec2 p) {
 	return v;
 }
 
+// noise read round a circle, so the sky has no seam anywhere
+float ring_noise(float a, float scale, float off) {
+	return vnoise(vec2(cos(a), sin(a)) * scale + vec2(off, off * 1.7));
+}
+
 vec3 northern_lights(vec3 d, float h) {
 	// mostly over the north, fading out toward the south
 	float north = smoothstep(-0.35, 0.55, -d.z);
@@ -55,24 +61,26 @@ vec3 northern_lights(vec3 d, float h) {
 	vec3 acc = vec3(0.0);
 	for (int k = 0; k < 3; k++) {
 		float fk = float(k);
-		float base = 0.1 + 0.09 * fk + 0.05 * sin(phi * 1.7 + fk * 1.9 + t * 0.05) + 0.06 * vnoise(vec2(phi * 2.2 + t * 0.04, fk * 5.3));
+		float drift = t * 0.012;
+		float base = 0.1 + 0.09 * fk + 0.05 * sin(phi * 2.0 + fk * 1.9 + t * 0.05) + 0.07 * ring_noise(phi + drift, 1.6, fk * 5.3);
 		float above = h - base;
-		if (above < -0.03) {
+		if (above < -0.08) {
 			continue;
 		}
-		float rise = smoothstep(-0.03, 0.015, above);
+		float rise = smoothstep(-0.08, 0.05, above);
 		float fall = exp(-max(above, 0.0) * (4.0 + fk * 1.5));
 		// the curtains lean a little with the flock: the rays tilt as they rise
 		float skew = phi + aurora_lean * above * 1.6;
-		float rays = 0.45 + 0.55 * vnoise(vec2(skew * 26.0 + t * 0.12, fk * 3.1));
-		rays *= 0.55 + 0.45 * vnoise(vec2(skew * 6.0 - t * 0.07, fk * 8.7));
+		float rays = 0.5 + 0.5 * ring_noise(skew + t * 0.004, 26.0, fk * 3.1);
+		rays *= 0.55 + 0.45 * ring_noise(skew - t * 0.003, 7.0, fk * 8.7);
 		// curtains come and go along the sky
-		float here = smoothstep(0.25, 0.75, vnoise(vec2(phi * 1.1 + t * 0.018 + fk * 4.0, fk * 2.0)));
+		float here = smoothstep(0.3, 0.85, ring_noise(phi + t * 0.006 + fk, 1.4, fk * 2.0 + 11.0));
 		vec3 c = mix(vec3(0.12, 0.95, 0.5), vec3(0.5, 0.3, 0.85), smoothstep(0.02, 0.32, above));
+		c = mix(c, vec3(0.55, 0.3, 0.9), aurora_violet * 0.6 * (1.0 - smoothstep(0.0, 0.1, above) * 0.4));
 		c = mix(c, vec3(0.2, 0.85, 0.75), 0.25 * fk);
-		acc += c * rise * fall * rays * here * (1.0 - fk * 0.22);
+		acc += c * rise * fall * rays * here * (1.0 - fk * 0.25);
 	}
-	return acc * north;
+	return acc * north * 0.32;
 }
 
 void sky() {

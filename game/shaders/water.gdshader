@@ -13,6 +13,8 @@ uniform float haze = 0.002;
 // rings on still water, each x, z, when it began and how strong
 uniform vec4 ripples[8];
 uniform int ripple_count = 0;
+// frozen: a still, frosted sheet that shows the sky softly
+uniform float ice = 0.0;
 
 varying vec3 wpos;
 
@@ -46,6 +48,11 @@ void fragment() {
 	float dist = distance(CAMERA_POSITION_WORLD, wpos);
 	float amp = (0.12 + wind * 0.5) / (1.0 + dist * 0.012);
 	vec3 n = normalize(vec3((h0 - hx) / e * amp, 1.0, (h0 - hz) / e * amp));
+	float frost = 0.0;
+	if (ice > 0.0) {
+		frost = vnoise(p * 0.35) * 0.6 + vnoise(p * 1.4) * 0.3 + vnoise(p * 5.0) * 0.1;
+		n = normalize(mix(n, vec3(0.0, 1.0, 0.0), ice * 0.92) + vec3(vnoise(p * 2.0) - 0.5, 0.0, vnoise(p * 2.0 + 9.0) - 0.5) * 0.04 * ice);
+	}
 	float shine = 0.0;
 	for (int i = 0; i < ripple_count; i++) {
 		vec4 rp = ripples[i];
@@ -66,6 +73,16 @@ void fragment() {
 	vec2 off = n.xz * 0.06 / (1.0 + dist * 0.01);
 	vec3 refl = textureLod(screen_tex, SCREEN_UV + off, 0.0).rgb;
 	vec3 col = mix(deep_col, refl * vec3(0.88, 0.9, 0.95), clamp(fres, 0.0, 0.92));
+	if (ice > 0.0) {
+		// pale frost and a dusting of snow, thicker toward the shore
+		vec3 frost_col = vec3(0.42, 0.48, 0.6) * (0.75 + 0.25 * frost);
+		float dust = smoothstep(0.55, 0.85, frost);
+		col = mix(col, refl * 0.75 + deep_col, 0.3 * ice);
+		col = mix(col, frost_col, (0.12 + 0.35 * dust) * ice);
+		// a few long, faint cracks
+		float crack = abs(vnoise(p * 0.08) - 0.5);
+		col *= 1.0 - (1.0 - smoothstep(0.0, 0.012, crack)) * 0.25 * ice;
+	}
 	vec3 rd = reflect(-v, n);
 	vec3 sd = normalize(sun_dir);
 	float g = pow(max(dot(rd, sd), 0.0), 220.0) * 3.5 + pow(max(dot(rd, sd), 0.0), 30.0) * 0.25;

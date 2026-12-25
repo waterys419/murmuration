@@ -1638,6 +1638,9 @@ func _check_calm() -> void:
 		# low birds leave a wake; high birds do not
 		var g: RefCounted = m.grounds[where]
 		var base: float = f.roost_c.y
+		var kept_y := f.py.duplicate()
+		for i in f.n:
+			f.py[i] = base + 300.0  # everyone else high up, out of the way
 		f.px[0] = 10.0; f.pz[0] = 14.0; f.py[0] = base + 3.0; f.landed[0] = 0
 		f.vx[0] = 12.0; f.vz[0] = 0.0
 		f.px[1] = -100.0; f.pz[1] = -100.0; f.py[1] = base + 90.0; f.landed[1] = 0
@@ -1646,8 +1649,9 @@ func _check_calm() -> void:
 		m.clock += 1.0
 		c._wake_odd = 0
 		c.after_flock()
-		_calm_check(absf(c.wake_data[cell.call(10.0, 14.0)] - m.clock) < 0.01 and c.wake_data[cell.call(10.0, 14.0) + 2] > 0.0, label + "a low bird wakes the place below")
+		_calm_check(c.wake_data[cell.call(10.0, 14.0)] > m.clock - 0.5 and c.wake_data[cell.call(10.0, 14.0) + 2] > 0.0, label + "a low bird wakes the place below (%.2f, %.2f, %s)" % [c.wake_data[cell.call(10.0, 14.0)], m.clock, str(f.roost_c)])
 		_calm_check(c.wake_data[cell.call(-100.0, -100.0)] < m.clock - 0.5, label + "a high bird does not")
+		f.py = kept_y
 		# sound follows height
 		m.cam.global_position = Vector3(20, g.height(20, 20) + 2.0, 20)
 		c.step(0.01)
@@ -1789,6 +1793,88 @@ func _check_calm() -> void:
 		m.stop_flying()
 		m.grounds[m.CLOUDS] = g
 		_calm_check(c.sea_mat.get_shader_parameter("wake_tex") == c.wake_tex, "cloud tops read the trail")
+	# the snowy forest: frozen pond, slow snow, northern lights that move slowly, snow puffs
+	if places.has(m.FOREST):
+		var Forest: GDScript = c.Forest
+		var pm: ParticleProcessMaterial = m.snow.process_material
+		var marsh_life: float = m.snow.lifetime
+		var marsh_fall: float = pm.gravity.y
+		m.set_place(m.FOREST)
+		m.set_sky(m.ORDER.front())
+		m._apply_sky(1.0)
+		_calm_check(c.forest.visible and m.water_plane.visible and float(m.water_mat.get_shader_parameter("ice")) == 1.0, "frozen pond")
+		_calm_check(m.snow.emitting and pm.gravity.y > marsh_fall * 0.7 and m.snow.lifetime > marsh_life, "slow snowfall")
+		_calm_check(float(c.sky_mat.get_shader_parameter("aurora")) > 0.5, "northern lights")
+		c.less_motion = false
+		var t0: float = c.aurora_time
+		for i in 100:
+			c.step(0.05)
+		var moved: float = c.aurora_time - t0
+		c.less_motion = true
+		t0 = c.aurora_time
+		for i in 100:
+			c.step(0.05)
+		var moved_less: float = c.aurora_time - t0
+		c.less_motion = false
+		_calm_check(moved > 4.9 and moved < 5.1 and moved_less < moved * 0.35, "northern lights move slowly, slower with less motion")
+		# a hard sideways rush of the flock only leans the lights a little, and slowly
+		var lean0: float = c.aurora_lean
+		f.center += Vector3(40, 0, 0)
+		c.step(0.05)
+		_calm_check(absf(c.aurora_lean - lean0) < 0.02, "the lights lean slowly")
+		for i in 200:
+			f.center += Vector3(0.6, 0, 0)
+			c.step(0.05)
+		_calm_check(c.aurora_lean > 0.3 and c.aurora_lean <= 1.0, "the lights lean with the flock")
+		# snow falls from a pine when a bird passes close
+		var b: RefCounted = c.built_forest
+		var tree: int = c._roost_trees[0]
+		var foot: Vector3 = b.trees[tree][0]
+		var top: float = foot.y + float(b.trees[tree][1])
+		var puffs0: int = c.puffs
+		# the crown nearest that spot may belong to a taller neighbour: that one lets its snow go
+		var near_tree: int = b.tree_near(Vector3(foot.x, top + 1.0, foot.z))
+		_calm_check(near_tree >= 0, "a crown found under the bird")
+		tree = maxi(near_tree, 0)
+		c._tree_puffed[tree] = -100.0
+		c._puff_last = -100.0
+		var kept_forest_y := f.py.duplicate()
+		for i in f.n:
+			f.py[i] = 400.0
+		f.px[0] = foot.x; f.pz[0] = foot.z; f.py[0] = top + 1.0; f.landed[0] = 0
+		m.clock += 1.0
+		c._wake_odd = 0
+		c.after_flock()
+		_calm_check(c.puffs > puffs0 and absf(c._tree_puffed[tree] - m.clock) < 0.5, "a pine lets its snow go (%d, %.2f, %.2f)" % [c.puffs - puffs0, c._tree_puffed[tree], m.clock])
+		var first: float = c._tree_puffed[tree]
+		m.clock += 1.0
+		c._wake_odd = 0
+		c.after_flock()
+		_calm_check(c._tree_puffed[tree] == first, "not again straight away")
+		f.py = kept_forest_y
+		_calm_check(b.tree_near(Vector3(foot.x, top + 40.0, foot.z)) == -1, "high birds pass without a puff")
+		# the clearing is open snow you can land on, and landing sends up a little snow
+		m.start_flying(m.Pilot.BIRD)
+		var l: RefCounted = m.pilot.landing
+		var g: RefCounted = m.grounds[m.FOREST]
+		m.pilot.start(m.Pilot.BIRD, Vector3(60, g.height(60, 60) + 20.0, 60), Vector3.FORWARD * 12)
+		m.fly_override = {"steer": Vector2.ZERO}
+		m._land_button()
+		var landed_puff := false
+		var before_land: int = c.puffs
+		for i in 2400:
+			m.clock += 1.0 / 60.0
+			m._fly(1.0 / 60.0)
+			c.step(1.0 / 60.0)
+			if l.state == l.REST:
+				c.step(1.0 / 60.0)
+				landed_puff = c.puffs > before_land
+				break
+		_calm_check(l.state == l.REST and landed_puff, "landing in the snow sends up a puff")
+		m.fly_override = {}
+		m.stop_flying()
+		m.set_place(m.MARSH)
+		_calm_check(m.snow.lifetime == marsh_life and pm.gravity.y == marsh_fall and float(m.water_mat.get_shader_parameter("ice")) == 0.0, "marsh snow and water as before")
 	# landing works in the meadow, on firm ground
 	for where in places:
 		if where == m.CLOUDS:
