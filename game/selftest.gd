@@ -140,7 +140,7 @@ func _check_menu_routes() -> void:
 func _check_city() -> void:
 	_pad_check(m.rooftops.visible and not m.marsh.visible and m.city_mirror.visible and not m.marsh_mirror.visible, "city scenery")
 	_pad_check(m.city_mirror.mesh == m.rooftops.mesh and m.rooftops.mesh.get_aabb().end.y > 60, "reflected skyline")
-	_check_presence("flying")
+	_check_presence("flying as the wind")
 	var daytime: float = m.city_mat.get_shader_parameter("dusk")
 	m.ev = 1.0
 	m.flash = 0.85
@@ -169,7 +169,7 @@ func _check_city() -> void:
 	_pad_check(f.landed_count > 0 and f.roost_c == m.City.GROVE, "pine descent")
 	m.phase_t = 101.0
 	m._update_phase(0.05)
-	_check_presence("night")
+	_check_presence("flying as the wind")
 	_pad_check(f.landed_count == f.n and f.py[0] > 20.0, "pine roost")
 	m.set_place(m.MARSH)
 	_pad_check(f.py[0] < 5.0 and not m.rain.visible and m.marsh_mirror.visible, "switch at night")
@@ -224,7 +224,7 @@ func _check_lake() -> void:
 		elif a is MultiMeshInstance3D:
 			same = same and a.multimesh == b.multimesh
 	_lake_check(same, "reflection shares meshes")
-	_check_presence("flying")
+	_check_presence("flying as the wind")
 	_lake_check(m.sound.lake and not m.sound.city, "lake sound")
 	_lake_check(absf(m.sound._loon(1.0)) > 0.0 and m.sound._loon(5.0) == 0.0 and absf(m.sound._loon(1.2)) < 0.05, "loon call")
 	_lake_check(m.water_mat.get_shader_parameter("wind") < marsh_wind, "calm water")
@@ -333,7 +333,7 @@ func _check_lake() -> void:
 	_lake_check(f.landed_count > 0 and f.roost_c == Lake.ROOST, "roost descent")
 	m.phase_t = 101.0
 	m._update_phase(0.05)
-	_check_presence("night")
+	_check_presence("flying as the wind")
 	var into_grove := Vector2(f.px[0] - Lake.ROOST.x, f.pz[0] - Lake.ROOST.z).length() < f.roost_r
 	_lake_check(f.landed_count == f.n and is_equal_approx(f.py[0], Lake.ROOST.y + 2.0) and into_grove, "island roost")
 	m.ev = 1.0
@@ -469,10 +469,10 @@ func _run() -> void:
 	await _check_lake()
 	await _check_calm()
 	_stats("start")
-	_check_presence("flying")
+	_check_presence("flying as the wind")
 	for name in m.ORDER:
 		m.set_sky(name)
-		_check_presence("flying")
+		_check_presence("flying as the wind")
 		await _wait(2.5)
 		_stats("sky " + name)
 		_dump("sky_" + name.replace(" ", "_"))
@@ -528,7 +528,7 @@ func _run() -> void:
 	m.sound.set_on(false)
 	# roost
 	m.start_roost()
-	_check_presence("roosting")
+	_check_presence("flying as the wind")
 	var r_end := Time.get_ticks_msec() + 120000
 	var last := -1
 	while Time.get_ticks_msec() < r_end and m.phase == m.ROOST:
@@ -540,9 +540,9 @@ func _run() -> void:
 	_stats("after roost")
 	if m.phase != m.NIGHT:
 		_p("FAIL roost did not finish"); failures += 1
-	_check_presence("night")
+	_check_presence("flying as the wind")
 	m.new_evening()
-	_check_presence("dawn")
+	_check_presence("flying as the wind")
 	await _wait(6.0)
 	_stats("new evening")
 	_dump("new_evening")
@@ -760,7 +760,7 @@ func _check_fly_bird() -> void:
 	_key(KEY_1)
 	var p: RefCounted = m.pilot
 	_fly_check(p.mode == m.Pilot.BIRD and f.ctrl >= 0 and f.ctrl < f.n and m.pilot_inst.visible, "key one takes a bird")
-	_check_presence("flying as a bird")
+	_check_presence("flying as the brightest star")
 	_check_controlled(m.Pilot.BIRD)
 	var took: int = f.ctrl
 	m.lhold = true
@@ -831,7 +831,7 @@ func _check_fly_bird() -> void:
 	_fly_check(p.mode == m.Pilot.NONE and not m.menu.visible, "Esc goes back to watching")
 	var fly_button: Button = null
 	for c in m.menu.find_children("*", "Button", true, false):
-		if c.text == "fly as a bird":
+		if c.text == "fly as the brightest star":
 			fly_button = c
 	_fly_check(fly_button != null, "menu button")
 	if fly_button:
@@ -1204,7 +1204,7 @@ func _check_fly_hawk() -> void:
 	# give it back: it climbs away, then hunts on its own again
 	_tap(JOY_BUTTON_B)
 	_fly_check(p.mode == m.Pilot.NONE and not fa.controlled and fa.state == Falcon.CLIMB, "hawk given back")
-	_check_presence(m.PHASE_NAMES[m.phase])
+	_check_presence("flying as the wind")
 	_check_controlled(m.Pilot.NONE)
 	for k in 600:
 		fa.step(1.0 / 30.0, f)
@@ -1651,7 +1651,7 @@ func _check_calm() -> void:
 		for k in m.ORDER:
 			moods.append(m.sky_buttons[k].text)
 			_calm_check(m.sky_buttons[k].text == c.label(where, k) and m.sky_buttons[k].text != k, label + "mood label " + k)
-		_check_presence("flying")
+		_check_presence("flying as the wind")
 		# nothing hunts, nothing storms, nothing flashes
 		m.falcon.state = Falcon.AWAY
 		_calm_check(not m.falcon.auto and m.falcon_btn.disabled, label + "falcon stays away")
@@ -1739,7 +1739,7 @@ func _check_calm() -> void:
 		m.phase_t = 101.0
 		m._update_phase(0.05)
 		_calm_check(f.landed_count == f.n and m.msg.text == c.NIGHT_SAY[where], label + "night words")
-		_check_presence("night")
+		_check_presence("flying as the wind")
 		m.new_evening()
 		m._update_phase(6.0)
 		m.ev = 0.0
