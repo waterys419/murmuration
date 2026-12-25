@@ -20,6 +20,6 @@ void vertex() {
 void fragment() {
 	vec2 q = UV * 2.0 - 1.0;
 	float d = dot(q, q);
-	float g = exp(-d * 5.0) * 0.55 + exp(-d * 30.0) * 0.45;
+	float g = exp(-d * 5.0) * 0.45 + exp(-d * 30.0) * 0.45;
 	ALBEDO = tint * g * smoothstep(1.0, 0.55, d) * (0.35 + 0.65 * lamps);
 }

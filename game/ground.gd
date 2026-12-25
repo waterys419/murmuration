@@ -129,6 +129,16 @@ func add_round(x: float, z: float, r: float, y: float, drop := 0.0) -> void:
 				top[row + i] = h
 
 
+# Any other solid shape: top_at(x, z) gives its height there, or -INF beside it.
+func add_shape(x: float, z: float, r: float, top_at: Callable) -> void:
+	var cx := _cells(x - r, x + r)
+	var cz := _cells(z - r, z + r)
+	for j in range(cz.x, cz.y + 1):
+		for i in range(cx.x, cx.y + 1):
+			var h: float = top_at.call(-half + (i + 0.5) * CELL, -half + (j + 0.5) * CELL)
+			top[j * n + i] = maxf(top[j * n + i], h)
+
+
 # The highest solid thing at x, z: land, things on it, or the water.
 func height(x: float, z: float) -> float:
 	var h := water
@@ -145,6 +155,7 @@ func height(x: float, z: float) -> float:
 # triangles for feet, including the marsh mesh's small lift above the water.
 var landing_mesh: TriangleMesh
 var landing_lift := 0.0
+var perches: Array[Vector3] = []  # places made for landing on: roofs, lamps, boughs
 
 
 func set_landing_mesh(mesh: ArrayMesh, lift := 0.0) -> void:

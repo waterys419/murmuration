@@ -80,6 +80,7 @@ const REEDS := Vector3(60.0, 0.0, -40.0)
 var roost_c := REEDS
 var roost_r := 42.0
 var landed_count := 0
+var perch_at := PackedVector3Array()  # if a place has them, each bird settles at a point of its own
 # How high the flock roams above its roost ground, and how low it dips. The calm places fly lower.
 var lift := 46.0
 var floor_h := 14.0
@@ -398,6 +399,8 @@ func step(dt: float) -> void:
 	var rcx := roost_c.x
 	var rcz := roost_c.z
 	var rr := roost_r
+	var spots := perch_at
+	var spot_n := spots.size()
 	var cxs := 0.0
 	var cys := 0.0
 	var czs := 0.0
@@ -498,7 +501,28 @@ func step(dt: float) -> void:
 		var hx0 := x - rcx
 		var hz0 := z - rcz
 		var spiral := roost and (dd < rp or (y < ground + 12.0 and dd < rp * 2.5 and hx0 * hx0 + hz0 * hz0 < rr * rr * 1.4))
-		if spiral:
+		if spiral and spot_n > 0:
+			# each bird heads for its own bough
+			var home: Vector3 = spots[i % spot_n]
+			var qx1 := home.x - x
+			var qy1 := home.y - y
+			var qz1 := home.z - z
+			var qd := sqrt(qx1 * qx1 + qy1 * qy1 + qz1 * qz1) + 0.01
+			var go := clampf(qd * 1.2, 4.0, 11.0) / qd
+			ax = ax * 0.15 + (qx1 * go - ux) * 3.0
+			ay = ay * 0.15 + (qy1 * go - uy) * 3.0
+			az = az * 0.15 + (qz1 * go - uz) * 3.0
+			if qd < 1.7:
+				lland[i] = 1
+				lc += 1
+				lpx[i] = home.x; lpy[i] = home.y; lpz[i] = home.z
+				lvx[i] = 0.0; lvy[i] = 0.0; lvz[i] = 0.0
+				var b1 := i * 16
+				lbuf[b1 + 3] = home.x; lbuf[b1 + 7] = home.y; lbuf[b1 + 11] = home.z
+				lbuf[b1 + 12] = 0.0; lbuf[b1 + 13] = 0.0; lbuf[b1 + 14] = 0.0
+				i += 1
+				continue
+		elif spiral:
 			# spiral down to the local canopy
 			var hx := x - rcx
 			var hz := z - rcz

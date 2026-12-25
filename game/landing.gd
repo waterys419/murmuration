@@ -83,6 +83,17 @@ func _choose(p: RefCounted, g: RefCounted) -> Vector3:
 			if score < cost:
 				cost = score
 				best = Vector3(spot.x, h, spot.z)
+	# A roof, a lamp or a bough made for sitting on is nicer than plain ground, if one is near.
+	for spot: Vector3 in g.perches:
+		var to := (spot - origin) * Vector3(1, 0, 1)
+		var r := to.length()
+		if r < 7.0 or r > 80.0:
+			continue
+		var drop := origin.y - spot.y
+		var score := r * 0.6 + absf(f.angle_to(to)) * 9.0 - 14.0 + maxf(0, -drop + 1.0) * 3.0 + maxf(0, drop - r * 0.53) * 2.6
+		if score < cost:
+			cost = score
+			best = spot
 	return best
 
 

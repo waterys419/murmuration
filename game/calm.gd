@@ -154,6 +154,8 @@ var smoke_mat := ShaderMaterial.new()
 var flame_mat := ShaderMaterial.new()
 var village_lights: Array[OmniLight3D] = []
 var glow_time := 0.0  # the slow clock of the coloured lights
+var bells := 0  # how often the tree's bell has rung, for the self test
+var _bell_wait := 0.0
 var cheer := 0.0  # how much brighter the big tree burns just now
 var _cam_flat := Vector3.ZERO  # where the watching camera wants to stand
 var built_forest: RefCounted
@@ -161,6 +163,7 @@ var forest := Node3D.new()
 var forest_mirror := Node3D.new()
 var snow_mat := ShaderMaterial.new()
 var forest_pine_mat := ShaderMaterial.new()
+var puff_home := Node3D.new()  # shared by the two snowy places
 var puff_pool: Array[GPUParticles3D] = []
 var _puff_next := 0
 var _puff_last := -10.0
@@ -388,6 +391,8 @@ func _build_wonder() -> void:
 	var firm := ArrayMesh.new()
 	firm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	g.set_landing_mesh(firm)
+	b.solid_village(g)
+	b.village.t = null  # the points now live in the mesh
 	b.land_tris = PackedVector3Array()
 	b.surface_grid = []
 	m.grounds[WONDER] = g
@@ -510,6 +515,7 @@ func _build_forest(mirror: Node3D) -> void:
 	fm.shader = preload("res://shaders/snow_puff.gdshader")
 	fm.render_priority = 3
 	flake.material = fm
+	m.add_child(puff_home)
 	for k in 8:
 		var e := GPUParticles3D.new()
 		e.one_shot = true
@@ -521,7 +527,7 @@ func _build_forest(mirror: Node3D) -> void:
 		e.draw_pass_1 = flake
 		e.visibility_aabb = AABB(Vector3(-8, -12, -8), Vector3(16, 16, 16))
 		e.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		forest.add_child(e)
+		puff_home.add_child(e)
 		puff_pool.append(e)
 	var g := Ground.new(620.0, Forest.LIMIT, 220.0)
 	g.add_surface(b.surface_grid)
@@ -600,7 +606,13 @@ func enter(where: String) -> void:
 	forest_mirror.visible = place == FOREST
 	m.water_mat.set_shader_parameter("ice", 1.0 if place == FOREST else 0.0)
 	_snow_for(place == FOREST or place == WONDER)
+	puff_home.visible = place == FOREST or place == WONDER
+	m.flock.perch_at = built_wonder.tree_points if place == WONDER else PackedVector3Array()
+	cheer = 0.0
 	_landed_seen = m.flock.landed_count
+	if place != WONDER:
+		m.snow.amount_ratio = 1.0
+		m.snow.speed_scale = 1.0
 	if place == "":
 		drifting = false
 		ripples.clear()
@@ -771,6 +783,26 @@ func _forest_step(dt: float) -> void:
 
 func _wonder_step(dt: float) -> void:
 	glow_time = fmod(glow_time + dt * (0.25 if less_motion else 1.0), 100000.0)
+	m.snow.amount_ratio = 0.4 if less_motion else 1.0
+	m.snow.speed_scale = 0.5 if less_motion else 1.0
+	_bell_wait -= dt
+	var p: RefCounted = m.pilot
+	var by_tree := false
+	if p.mode != m.Pilot.NONE:
+		var y: float = p.pos.y - built_wonder.height(0.0, 0.0)
+		by_tree = y < Wonder.TREE_H + 6.0 and Vector2(p.pos.x, p.pos.z).length() < Wonder.tree_reach(y) + 5.5
+		var resting: bool = p.landing.state == p.landing.REST
+		if resting and not _was_resting:
+			puff(p.pos)
+		_was_resting = resting
+		# skimming low sends the snow up behind you
+		if p.landing.state == p.landing.AIR and p.pos.y - m.grounds[WONDER].height(p.pos.x, p.pos.z) < 2.2 and m.clock - _puff_last > 0.5:
+			puff(p.pos - p.forward() * 1.5 - Vector3.UP * 0.6)
+	if by_tree and cheer < 0.05 and _bell_wait <= 0.0:
+		_bell_wait = 7.0
+		bells += 1
+		m.sound.note(1174.66, 2.4, 1)
+	cheer = move_toward(cheer, 1.0 if by_tree else 0.0, dt * (0.9 if by_tree else 0.3))
 
 
 # ---------------------------------------------------------------- the pond
@@ -834,6 +866,10 @@ func drift_steer(p: RefCounted, g: RefCounted, dt: float) -> Vector3:
 		# now and then the path leads over the pond, low enough to touch it
 		var k := smoothstep(0.55, 0.9, sin(t * 0.9))
 		goal = goal.lerp(Vector2(Meadow.POND.x, Meadow.POND.z) + Vector2(cos(t * 3.0), sin(t * 3.0)) * 12.0, k)
+	if place == WONDER:
+		# a slow ring round the village, now wider, now closer in
+		var ahead_a := atan2(p.pos.z, p.pos.x) + 0.6
+		goal = Vector2(cos(ahead_a), sin(ahead_a)) * (76.0 + 16.0 * sin(t * 1.3))
 	var to := goal - Vector2(p.pos.x, p.pos.z)
 	var want_yaw := atan2(-to.x, -to.y)
 	var turn := clampf(-angle_difference(p.yaw, want_yaw) * 0.7, -0.4, 0.4)

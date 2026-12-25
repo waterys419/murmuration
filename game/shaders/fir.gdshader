@@ -3,7 +3,7 @@ render_mode cull_disabled, specular_disabled;
 // Fir boughs: deep green inside, lighter at the tips, fine needles up close, and snow lying on top.
 #include "res://shaders/snow_fx.gdshaderinc"
 
-uniform vec3 needle_col : source_color = vec3(0.10, 0.25, 0.20);
+uniform vec3 needle_col : source_color = vec3(0.09, 0.27, 0.20);
 uniform vec3 tip_col : source_color = vec3(0.30, 0.47, 0.34);
 uniform vec3 bark_col : source_color = vec3(0.30, 0.21, 0.17);
 uniform vec3 snow_col : source_color = vec3(0.93, 0.945, 0.98);
