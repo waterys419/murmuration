@@ -435,11 +435,8 @@ func _build_world() -> void:
 	snow.process_material = pm
 	var q := QuadMesh.new()
 	q.size = Vector2(0.09, 0.09)
-	var sm := StandardMaterial3D.new()
-	sm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	sm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	sm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	sm.albedo_color = Color(0.95, 0.95, 1.0, 0.8)
+	var sm := ShaderMaterial.new()
+	sm.shader = preload("res://shaders/snowflake.gdshader")
 	q.material = sm
 	snow.draw_pass_1 = q
 	snow.emitting = false
@@ -463,7 +460,10 @@ func _build_world() -> void:
 	rain.process_material = shower
 	var streak := QuadMesh.new()
 	streak.size = Vector2(0.022,0.87)
-	var drop := sm.duplicate() as StandardMaterial3D
+	var drop := StandardMaterial3D.new()
+	drop.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	drop.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	drop.render_priority = 3
 	drop.albedo_color = Color(0.72,0.83,1,0.29)
 	drop.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
 	streak.material = drop
