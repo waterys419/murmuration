@@ -32,6 +32,12 @@ The menu's second row of places is made just for resting:
   behind it. The birds are made of starlight and draw constellations when they fly close together.
   Press 1 to fly as starlight, 2 as a star, 3 as an asteroid and 4 as ???. Space does something
   different for each one. The view always stays level.
+  The crystals and the loose rocks sing: come close and each one plays its own note, lights up in the
+  colour of that note and lets small glowing notes float up. From further away a soft shimmer shows
+  which ones can sing. All the notes go together, in any order, and they are tuned to Golden Hour.
+  The star leaves a living trail that curls when it turns and grows longer when it flies faster.
+  There are small surprises all round: some want you to fly through them, some to fly low, and some
+  to come right up close.
 
 Nothing hunts in these places and nothing flashes. The light, the glow and the flock slowly
 breathe, about six times a minute. Sound is warm and muffled down low, and wide and airy up high.
@@ -39,7 +45,8 @@ The sky buttons show a calm mood of each place instead of the usual skies.
 
 - **Just drift:** press 3, or choose "just drift" in the menu. Your bird flies itself on a slow
   path and the hints fade away. Any steering gives you the bird back.
-- **Less motion:** a menu switch that turns down the breathing, the glow and the northern lights.
+- **Less motion:** a menu switch that turns down the breathing, the glow and the northern lights, and
+  on the moon the trail, the sparkles and the floating notes.
 - **Soft controller rumble:** a very soft pulse on each wingbeat in the calm places, when you fly
   with a controller. On unless you turn it off.
 
@@ -51,7 +58,14 @@ storms that roll in from the prairie.
 - **The Horse With No Name:** press H to ride. W goes, Shift gallops, Ctrl walks, S slows down and
   backs up, A and D turn, Space jumps and R rears up. When you do not ride he looks after himself.
 - **The sheriff:** press G. W and S walk, A and D turn, Shift runs, the mouse points, the left button
-  shoots and R loads. A bird you hit goes off in feathers, and new ones fly in later.
+  shoots and R loads. A bird you hit goes off in feathers, and new ones fly in later. The corner counts
+  your birds, and the small number under it is your best round so far.
+- **The train:** press T, or choose "drive the train" in the menu. W goes faster, S brakes, Space blows
+  the whistle, B rings the bell and C looks out of the cab. Hold the right mouse button and drag to
+  look around. You decide whether it stops at the depot. It still stops by itself for the horse and the
+  sheriff. Press T again to get off, and it goes back to its timetable.
+  With a controller: down on the D-pad gets on and off, RT goes, LT brakes, A is the whistle, X the
+  bell, and a click on the left stick is the cab.
 - **Dust:** off, a little, some or lots, in the menu. Turn it down if the picture gets jerky.
 - **Music:** "High Prairie" by Waterys.
 
@@ -96,12 +110,18 @@ let go of the right button.
 The mouse never steers. With no key held, the bird eases out of its turn, levels out and
 glides straight. Steering is gentle: a short tap is a small correction. The steering slider in
 the menu makes it quicker or gentler, and it is remembered. You slide along the ground, the
-water, trees and roofs instead of crashing, and you are turned back gently before the edge of
-each place.
+water, trees and roofs instead of crashing. At the edge of each place there is a soft wall nobody
+can see: you slide along it and are turned back gently.
 
 With a controller: left stick steers, right stick looks around the bird (click it to go back behind),
 RT faster, LT slower, A flaps up (dives as the hawk),
 X lands or takes off, B goes back to watching. The menu buttons start flying, and Y saves a clip.
+
+## Sounds
+
+The songs are named under Music. The sounds of Dry Feather and of the ringed moon are made from nothing
+but sums and noise by two small programs in this repo, `tools/west_sounds.py` and
+`tools/moon_sounds.py`. No recordings are used in them.
 
 ## Self test
 
@@ -111,4 +131,5 @@ Run the checks headless from the `game` folder:
 godot --headless --path . -- --selftest
 godot --headless --path . -- --westtest
 godot --headless --path . -- --moontest
+godot --headless --path . -- --edgetest
 ```
