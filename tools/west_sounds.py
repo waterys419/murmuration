@@ -254,33 +254,106 @@ def steam():
     return burst(n, 900, 6500, 0.10, 0.75) * np.minimum(np.arange(n)[::-1] / (0.5 * R), 1)
 
 
+def passed(x, lo, hi, order=2):
+    """Only what lies between two pitches is left."""
+    n = len(x)
+    f = np.fft.rfftfreq(2 * n, 1 / R)
+    g = 1 / np.sqrt(1 + (f / hi) ** (2 * order))
+    if lo > 0:
+        g = g / np.sqrt(1 + (lo / np.maximum(f, 1e-3)) ** (2 * order))
+    return np.fft.irfft(np.fft.rfft(x, 2 * n) * g, 2 * n)[:n]
+
+
 def shot(k):
-    """An old six-shooter, but a soft one: a round thump with a little air, no sharp crack."""
-    n = int(0.7 * R)
+    """An old six-shooter in the open: a sharp crack, a deep boom behind it, and the echo that
+    comes back off one rock after another and rolls away. Five of them, no two alike."""
+    r = np.random.default_rng(1870 + k)
+    long = 4.2
+    n = int(long * R)
     t = np.arange(n) / R
-    f = 72 + 150 * np.exp(-t / 0.022)
-    x = 1.0 * np.sin(2 * np.pi * np.cumsum(f) / R) * env(n, 0.004, 0.075)
-    x += 0.42 * burst(n, 180, 1700, 0.003, 0.045) + 0.10 * burst(n, 1500, 4200, 0.003, 0.02)
-    y = room(x, 1.1, 0.30, 1300, 70 + k, stereo=False)
-    return y * np.minimum(np.arange(len(y))[::-1] / (0.3 * R), 1)
+    # the crack: the air jumps up and falls back within a thousandth of a second or two
+    d = 0.0011 * r.uniform(0.85, 1.2)
+    snap = np.where(t < 0.00006, t / 0.00006, (1 - t / d) * np.exp(-1.4 * t / d))
+    hiss = passed(r.standard_normal(n), 900, 11000)
+    hiss /= np.abs(hiss[:R // 10]).max()
+    crack = 1.6 * snap + 2.6 * hiss * np.exp(-t / 0.0075) + 0.62 * hiss * np.exp(-t / 0.034)
+    # the boom: a deep push that drops in pitch, with powder smoke tearing out after it
+    f = r.uniform(76, 90) + 150 * np.exp(-t / 0.020)
+    push = np.sin(2 * np.pi * np.cumsum(f) / R) * np.minimum(t / 0.0015, 1) * np.exp(-t / 0.085)
+    tear = passed(r.standard_normal(n), 190, 1500)
+    tear = tear / tear.std() * np.minimum(t / 0.002, 1) * np.exp(-t / 0.050)
+    near = np.tanh(1.5 * (crack + 0.62 * push + 0.46 * tear))
+    # the street answers at once from the house fronts, and is gone again
+    for q in range(6):
+        s = int(r.uniform(0.018, 0.085) * R)
+        near[s:] += passed(near[:-s], 150, 3200) * r.uniform(0.05, 0.14)
+    # and then the rocks, each further off and duller than the last
+    far = np.zeros(n)
+    at = r.uniform(0.24, 0.32)
+    loud = 0.34
+    body = near[:int(0.35 * R)]
+    while at < long - 0.7:
+        dull = 3600 * np.exp(-at * 0.85) + 420
+        s = int(at * R)
+        # no rock is flat: each one gives back a small crowd of echoes
+        for q in range(5):
+            u = s + int(abs(r.normal(0, 0.030 + 0.030 * at)) * R)
+            y = passed(body, 130, dull) * loud * r.uniform(0.35, 1.0) * (1 if r.random() < 0.7 else -1)
+            m = min(len(y), n - u)
+            far[u:u + m] += y[:m]
+        at += r.uniform(0.16, 0.40)
+        loud *= r.uniform(0.60, 0.92)
+    # a low roll under all of them, rising and falling as it goes out over the prairie
+    roll = passed(r.standard_normal(n), 80, 480)
+    roll = roll / roll.std() * np.clip(t / 0.30, 0, 1) * np.exp(-t / 0.85) * (0.45 + 0.55 * slow(n, 7, 900 + k))
+    x = near + far + 0.115 * roll
+    return x * np.clip((long - t) / 0.8, 0, 1)
+
+
+def tick(r, tones, long, grit):
+    """Two bits of steel meeting."""
+    n = int(0.12 * R)
+    t = np.arange(n) / R
+    x = sum(a * np.sin(2 * np.pi * f * r.uniform(0.97, 1.03) * t + r.random() * 6) * np.exp(-t / (long * c)) for f, a, c in tones)
+    h = passed(r.standard_normal(n), 1800, 9000)
+    return x + grit * h / np.abs(h).max() * np.exp(-t / 0.0022)
+
+
+def loading(k):
+    """Six new cartridges: the gate opens, then for each one a click of the cylinder and a small
+    brass slide, a quarter of a second apart, and the gate snaps shut."""
+    r = np.random.default_rng(660 + k)
+    n = int(1.62 * R)
+    x = np.zeros(n)
+
+    def put(at, y, loud):
+        s = int(at * R)
+        m = min(len(y), n - s)
+        x[s:s + m] += y[:m] * loud
+
+    small = [(2150, 0.5, 1.0), (3480, 0.4, 0.8), (5320, 0.3, 0.5)]
+    put(0.03, tick(r, [(1240, 0.6, 1.2), (2620, 0.4, 0.8)], 0.010, 0.5), 0.55)
+    for q in range(6):
+        at = 0.155 + q * 0.235 + r.uniform(-0.012, 0.012)
+        put(at, tick(r, small, 0.0055, 0.55), 0.42 * r.uniform(0.8, 1.1))
+        m = int(0.055 * R)
+        slide = passed(r.standard_normal(m), 2400, 7600)
+        slide *= np.sin(np.pi * np.arange(m) / m) ** 1.5 / np.abs(slide).max()
+        put(at + 0.050, slide, 0.09)
+        put(at + 0.102, tick(r, [(1720, 0.5, 1.0), (4100, 0.35, 0.7)], 0.006, 0.4), 0.30 * r.uniform(0.8, 1.1))
+    put(1.50, tick(r, [(690, 0.7, 1.6), (1530, 0.5, 1.1), (3050, 0.3, 0.7)], 0.012, 0.7), 0.9)
+    return x
+
+
+def empty():
+    """The hammer falls and there is nothing under it."""
+    r = np.random.default_rng(6)
+    return tick(r, [(980, 0.6, 1.2), (2240, 0.5, 0.9), (4300, 0.3, 0.5)], 0.008, 0.6)
 
 
 def thud(k):
     n = int(0.22 * R)
     return hoof_wood(k)[:n] * env(n, 0.001, 0.05)
-
-
-def click():
-    """The cylinder turning over while he loads: six small ticks and a snap shut."""
-    n = int(1.35 * R)
-    x = np.zeros(n)
-    for k in range(7):
-        s = int((0.10 + k * 0.155 + (0.10 if k == 6 else 0)) * R)
-        m = int(0.05 * R)
-        t = np.arange(m) / R
-        y = sum(a * np.sin(2 * np.pi * f * t) for f, a in [(1450, 0.6), (2300, 0.4), (760 if k == 6 else 3100, 0.5)]) * env(m, 0.0006, 0.007 if k < 6 else 0.014)
-        x[s:s + m] += y * (1.0 if k == 6 else 0.45)
-    return x
 
 
 def pof():
@@ -303,16 +376,22 @@ def boot(k, wood):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     only_new = "--new" in sys.argv
+    # the sheriff's gun; with --gun nothing else is made again
+    for k in range(5):
+        save(f"shot_{k}", shot(k), 0.9)
+    for k in range(3):
+        save(f"load_{k}", loading(k), 0.5)
+    save("empty", empty(), 0.4)
+    if "--gun" in sys.argv:
+        sys.exit()
     for k in range(4):
         save(f"chuff_{k}", chuff(k), 0.7)
         save(f"boot_dirt_{k}", boot(k, False), 0.6)
         save(f"boot_wood_{k}", boot(k, True), 0.6)
     for k in range(3):
-        save(f"shot_{k}", shot(k), 0.7)
         save(f"thud_{k}", thud(k), 0.6)
     save("train_bell", train_bell(), 0.5)
     save("steam", steam(), 0.5)
-    save("reload", click(), 0.5)
     save("pof", pof(), 0.6)
     if only_new:
         sys.exit()
