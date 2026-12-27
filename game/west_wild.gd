@@ -114,12 +114,12 @@ func _mountains() -> ArrayMesh:
 		var r := lerpf(1240.0, 2250.0, u)
 		var x := sin(th)
 		var z := cos(th)
-		var fold := 1.0 - absf(_n(x * 5.0, z * 5.0, u * 2.2)) * 2.0  # sharp ridges
-		var fine := 1.0 - absf(_n(x * 15.0 + 7.0, z * 15.0, u * 5.0)) * 2.0
+		var fold := 1.0 - absf(_n(x * 3.4, z * 3.4, u * 1.3)) * 2.0  # sharp ridges
+		var fine := 1.0 - absf(_n(x * 11.0 + 7.0, z * 11.0, u * 2.4)) * 2.0
 		var tall := 0.55 + 0.75 * _n(x * 1.7 + 3.0, z * 1.7, 0.0)
 		var hump := sin(pow(u, 0.75) * PI)
 		var sun_way := 1.0 - 0.72 * smoothstep(0.80, 0.97, x * sin(deg_to_rad(143.0)) + z * cos(deg_to_rad(143.0)))
-		var h := hump * (0.25 + 0.75 * fold) * (0.8 + 0.28 * fine) * 380.0 * maxf(tall, 0.22) * sun_way
+		var h := hump * (0.25 + 0.75 * fold) * (0.8 + 0.28 * fine) * 330.0 * maxf(tall, 0.22) * sun_way
 		return Vector3(x * r, h - 5.0, z * r), 1.0)
 
 

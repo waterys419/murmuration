@@ -234,8 +234,88 @@ def piano():
     return np.fft.irfft(np.fft.rfft(y) / (1 + (f / 3600) ** 4) ** 0.5, total)
 
 
+def chuff(k):
+    """One breath of the engine."""
+    n = int(0.42 * R)
+    x = burst(n, 90, 900, 0.018, 0.085) + 0.30 * burst(n, 900, 3200, 0.012, 0.06)
+    t = np.arange(n) / R
+    return x + 0.5 * np.sin(2 * np.pi * (62 + 5 * k) * t) * env(n, 0.012, 0.07)
+
+
+def train_bell():
+    n = int(2.2 * R)
+    t = np.arange(n) / R
+    x = sum(a * np.sin(2 * np.pi * 622 * r * t + r) * np.exp(-t / d) for r, a, d in [(0.5, 0.3, 0.9), (1, 1, 0.65), (1.19, 0.5, 0.5), (1.5, 0.3, 0.4), (2.02, 0.45, 0.3), (2.9, 0.18, 0.15)])
+    return x * np.minimum(t / 0.004, 1) * np.minimum(np.arange(n)[::-1] / (0.4 * R), 1)
+
+
+def steam():
+    n = int(2.6 * R)
+    return burst(n, 900, 6500, 0.10, 0.75) * np.minimum(np.arange(n)[::-1] / (0.5 * R), 1)
+
+
+def shot(k):
+    """An old six-shooter, but a soft one: a round thump with a little air, no sharp crack."""
+    n = int(0.7 * R)
+    t = np.arange(n) / R
+    f = 72 + 150 * np.exp(-t / 0.022)
+    x = 1.0 * np.sin(2 * np.pi * np.cumsum(f) / R) * env(n, 0.004, 0.075)
+    x += 0.42 * burst(n, 180, 1700, 0.003, 0.045) + 0.10 * burst(n, 1500, 4200, 0.003, 0.02)
+    y = room(x, 1.1, 0.30, 1300, 70 + k, stereo=False)
+    return y * np.minimum(np.arange(len(y))[::-1] / (0.3 * R), 1)
+
+
+def thud(k):
+    n = int(0.22 * R)
+    return hoof_wood(k)[:n] * env(n, 0.001, 0.05)
+
+
+def click():
+    """The cylinder turning over while he loads: six small ticks and a snap shut."""
+    n = int(1.35 * R)
+    x = np.zeros(n)
+    for k in range(7):
+        s = int((0.10 + k * 0.155 + (0.10 if k == 6 else 0)) * R)
+        m = int(0.05 * R)
+        t = np.arange(m) / R
+        y = sum(a * np.sin(2 * np.pi * f * t) for f, a in [(1450, 0.6), (2300, 0.4), (760 if k == 6 else 3100, 0.5)]) * env(m, 0.0006, 0.007 if k < 6 else 0.014)
+        x[s:s + m] += y * (1.0 if k == 6 else 0.45)
+    return x
+
+
+def pof():
+    """A bird turned into feathers."""
+    n = int(0.45 * R)
+    return burst(n, 200, 1500, 0.012, 0.07) + 0.25 * burst(n, 1800, 5000, 0.05, 0.10)
+
+
+def boot(k, wood):
+    n = int(0.22 * R)
+    t = np.arange(n) / R
+    if wood:
+        x = hoof_wood(k)[:n] * env(n, 0.001, 0.045) + 0.3 * np.sin(2 * np.pi * 92 * t) * env(n, 0.002, 0.04)
+    else:
+        x = 0.8 * np.sin(2 * np.pi * 74 * t) * env(n, 0.004, 0.026) + 0.42 * burst(n, 300, 2300, 0.006, 0.030)
+    ring = sum(np.sin(2 * np.pi * f * t + f) for f in (3170, 4130, 5210)) * env(n, 0.004, 0.035)  # a spur
+    return x / np.abs(x).max() + 0.03 * ring
+
+
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
+    only_new = "--new" in sys.argv
+    for k in range(4):
+        save(f"chuff_{k}", chuff(k), 0.7)
+        save(f"boot_dirt_{k}", boot(k, False), 0.6)
+        save(f"boot_wood_{k}", boot(k, True), 0.6)
+    for k in range(3):
+        save(f"shot_{k}", shot(k), 0.7)
+        save(f"thud_{k}", thud(k), 0.6)
+    save("train_bell", train_bell(), 0.5)
+    save("steam", steam(), 0.5)
+    save("reload", click(), 0.5)
+    save("pof", pof(), 0.6)
+    if only_new:
+        sys.exit()
     save("wind", wind(18, 0.55, 420, 0.05, 11), 0.7)
     save("storm", wind(14, 0.75, 700, 0.30, 57), 0.8)
     for k in range(5):

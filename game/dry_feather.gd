@@ -7,6 +7,7 @@ const West := preload("res://west.gd")
 const Dust := preload("res://west_dust.gd")
 const Rig := preload("res://horse_rig.gd")
 const Wild := preload("res://west_wild.gd")
+const Train := preload("res://west_train.gd")
 const Ear := preload("res://west_sound.gd")
 const Ground := preload("res://ground.gd")
 const NAME := "Dry Feather"
@@ -56,6 +57,7 @@ var out_there := Node3D.new()  # in world units
 var dust: Node3D
 var horse: Node3D
 var ear: Node
+var train: Node3D
 var ground: RefCounted
 var desert: RefCounted
 var wood_mat := ShaderMaterial.new()
@@ -153,11 +155,15 @@ func build(main: Node3D) -> void:
 	_land()
 	_grass()
 	_solid()
+	train = Train.new()
+	town.add_child(train)
+	train.build(west, wood_mat, out_there)
 	horse = Rig.new()
 	horse.build(horse_mat)
 	horse.town = west
 	town.add_child(horse)
 	horse.put(Vector3(1.0, 0, 3.0), 0.4)
+	west.train = train
 	dust = Dust.new()
 	out_there.add_child(dust)
 	dust.level = dust_level
@@ -429,11 +435,13 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float) -> void:
 		m.sun.light_energy *= 1.0 - 0.45 * st
 	var lit: Color = env.fog_light_color.lerp(p.sun, 0.35) * lerpf(1.02, 0.5, night) * (0.45 if float(p.stars) > 0.5 else 1.0)
 	var shade: Color = env.fog_light_color.lerp(p.mid, 0.4) * 0.6 * dim * (0.45 if float(p.stars) > 0.5 else 1.0)
+	var glow_ := lerpf(float(p.lamps), 1.35, maxf(night, low * 0.4)) + st * 0.3
 	# the dust is the colour of the street, whatever the sky does
 	var clay := Color(1.0, 0.83, 0.62)
 	dust.light(sd, lit * clay, shade * clay, env.fog_light_color)
+	train.light(lit, shade, sd, glow_)
 	dust.thin = 1.0 - 0.72 * maxf(smoothstep(0.4, 1.0, float(p.stars)), night * 0.7)
-	var glow := lerpf(float(p.lamps), 1.35, maxf(night, low * 0.4)) + st * 0.3
+	var glow := glow_
 	wood_mat.set_shader_parameter("lamps", glow)
 	wood_mat.set_shader_parameter("day", dim * (0.3 if float(p.stars) > 0.5 else 1.0))
 	for i in lamps.size():
@@ -459,6 +467,7 @@ func step(dt: float) -> void:
 		_wander(dt)
 	horse.step(dt)
 	_keep_in(dt)
+	train.step(dt, [horse.pos])
 	var v: Vector3 = horse.forward() * horse.speed * S
 	horse_mat.set_shader_parameter("flow", Vector3(0, 0.012, 0.030).rotated(Vector3.UP, horse.yaw) * clampf(absf(horse.speed), 0.0, 11.0) + Dust.WIND * 0.03 * dust.gust)
 	for s in horse.steps:
@@ -573,6 +582,8 @@ func after_flock() -> void:
 			var cz := int((pz[i] + half) * 0.5)
 			if cx >= 0 and cz >= 0 and cx < n and cz < n:
 				var h := top[cz * n + cx]
+				if y < 11.0 and h < 8.0:
+					h = maxf(h, train.top_at(West.to_town(Vector3(px[i], 0, pz[i])), 0.6) * S)
 				if h > 1.5 and y < h + 2.0 and not f.roosting:
 					vy[i] = maxf(vy[i], minf((h + 3.0 - y) * 2.5, 14.0))
 					if y < h:
@@ -587,6 +598,9 @@ func after_flock() -> void:
 		f.vy = vy
 	if m.pilot.mode != m.Pilot.NONE:
 		var p: Vector3 = m.pilot.pos
+		var roof: float = train.top_at(West.to_town(p), 0.5) * S + 0.6
+		if roof > 0.7 and p.y < roof:  # up and over the train
+			m.pilot.pos.y = minf(roof, p.y + 0.8)
 		var up: float = p.y - ground.height(p.x, p.z)
 		if up < 5.0 and m.pilot.speed > 4.0 and ground.height(p.x, p.z) < 0.7 and rng.randf() < 0.55:
 			dust.wings(p, m.pilot.vel, 1.3 * (1.0 - up / 6.0))

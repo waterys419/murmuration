@@ -47,6 +47,7 @@ var wild := {}  # solid and round, out in the desert, kept by squares of ten met
 var extras: Array[Mesh] = []  # looked at, never bumped into: the telegraph wires
 var perches := PackedVector3Array()  # where the flock may sit for the night
 var perch_free: Array[Vector3] = []  # good places for one big bird
+var train: Node3D  # it moves, so it is asked each time
 var rng := RandomNumberGenerator.new()
 var _letters := {}
 
@@ -169,6 +170,8 @@ func push_out(p: Vector3, r: float, y: float) -> Vector3:
 					var k := reach / sqrt(d2)
 					p.x = q[0] + dx * k
 					p.z = q[1] + dz * k
+	if train:
+		p = train.push_out(p, r, y)
 	return p
 
 
