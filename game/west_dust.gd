@@ -201,8 +201,8 @@ func hoof(at: Vector3, hard: float, back: Vector3, speed: float) -> void:
 	var many := 1 + int(k * 2.4 + hard * 0.8)
 	for i in many:
 		var out := Vector3(rng.randfn(), 0, rng.randfn()) * (0.5 + hard)
-		puff(at + Vector3(rng.randfn() * 0.15, 0.25, rng.randfn() * 0.15), out + back * (1.0 + 4.0 * k) * rng.randf_range(0.4, 1.0) + Vector3.UP * (0.5 + 1.7 * k) * rng.randf_range(0.6, 1.3),
-			lerpf(0.42, 0.95, k) * rng.randf_range(0.7, 1.2), lerpf(0.16, 0.42, k) * rng.randf_range(0.7, 1.1), lerpf(1.6, 5.4, k) * rng.randf_range(0.8, 1.2), 1.4 + 1.6 * k)
+		puff(at + Vector3(rng.randfn() * 0.15, 0.25, rng.randfn() * 0.15), out + back * (1.0 + 4.0 * k) * rng.randf_range(0.4, 1.0) + Vector3.UP * (0.5 + 2.4 * k) * rng.randf_range(0.6, 1.3),
+			lerpf(0.42, 1.15, k) * rng.randf_range(0.7, 1.2), lerpf(0.2, 0.62, k) * rng.randf_range(0.7, 1.1), lerpf(1.8, 6.0, k) * rng.randf_range(0.8, 1.2), 1.4 + 1.7 * k)
 
 
 # Wings close over the ground.
@@ -367,4 +367,5 @@ func light(sun_dir: Vector3, lit: Color, shade: Color, air: Color) -> void:
 		mat.set_shader_parameter("sun_dir", sun_dir)
 		mat.set_shader_parameter("lit_col", lit)
 		mat.set_shader_parameter("shade_col", shade)
+	puff_mat.set_shader_parameter("lit_col", lit * 1.18)  # fresh dust shows up against the street
 	wall_mat.set_shader_parameter("haze_col", air)

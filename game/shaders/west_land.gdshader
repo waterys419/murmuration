@@ -50,8 +50,15 @@ void fragment() {
 	float crumb = smoothstep(0.74, 0.86, sn_noise(p * 34.0)) * (0.4 + 0.6 * sn_noise(p * 2.3));
 	dirt *= 1.0 - crumb * 0.28 * near;
 	dirt *= 1.0 + clamp((h - 0.035) * 6.0, -0.35, 0.2) * near;
-	float straw = smoothstep(0.62, 0.8, sn_noise(p * vec2(5.0, 31.0))) * smoothstep(0.5, 0.8, sn_noise(p * 0.4 + 7.0));
-	dirt = mix(dirt, vec3(0.6, 0.45, 0.2), straw * 0.45);
+	// bits of straw lying every way, not all along one line
+	float straw = 0.0;
+	for (int i = 0; i < 3; i++) {
+		float a = 0.4 + float(i) * 1.1;
+		vec2 q = mat2(vec2(cos(a), sin(a)), vec2(-sin(a), cos(a))) * p + float(i) * 13.7;
+		straw = max(straw, smoothstep(0.80, 0.9, sn_noise(q * vec2(6.0, 52.0))));
+	}
+	straw *= smoothstep(0.52, 0.8, sn_noise(p * 0.4 + 7.0)) * near;
+	dirt = mix(dirt, vec3(0.6, 0.45, 0.2), straw * 0.35);
 	vec3 grass = mix(vec3(0.36, 0.25, 0.10), vec3(0.52, 0.385, 0.165), sn_noise(p * 0.05) * 0.5 + sn_noise(p * 0.7) * 0.5);
 	grass *= 0.8 + 0.35 * sn_noise(p * vec2(4.0, 4.0));
 	ALBEDO = mix(grass, dirt, clamp(t, 0.0, 1.0));
