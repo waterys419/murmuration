@@ -6,6 +6,7 @@ extends Node
 const West := preload("res://west.gd")
 const Dust := preload("res://west_dust.gd")
 const Rig := preload("res://horse_rig.gd")
+const Wild := preload("res://west_wild.gd")
 const Ear := preload("res://west_sound.gd")
 const Ground := preload("res://ground.gd")
 const NAME := "Dry Feather"
@@ -56,11 +57,11 @@ var dust: Node3D
 var horse: Node3D
 var ear: Node
 var ground: RefCounted
+var desert: RefCounted
 var wood_mat := ShaderMaterial.new()
 var land_mat := ShaderMaterial.new()
 var grass_mat := ShaderMaterial.new()
 var horse_mat := ShaderMaterial.new()
-var far_mat := StandardMaterial3D.new()
 var lamps: Array[OmniLight3D] = []
 var signs: Array[Dictionary] = []
 var doors: Array[Dictionary] = []
@@ -127,6 +128,10 @@ func build(main: Node3D) -> void:
 	horse_mat.shader = preload("res://shaders/horse.gdshader")
 	for piece in west.pieces:
 		_show(town, piece, wood_mat)
+	for wires in west.extras:
+		_show(town, wires, wood_mat, false)
+	desert = Wild.new()
+	desert.build(west, out_there, town)
 	for q in west.movers:
 		var node := _show(town, q[2], wood_mat)
 		node.transform = q[1]
@@ -176,28 +181,6 @@ func _land() -> void:
 	var pm := PlaneMesh.new()
 	pm.size = Vector2(5600, 5600)
 	_show(out_there, pm, land_mat, false)
-	# low hills, very far off
-	var noise := FastNoiseLite.new()
-	noise.seed = 3
-	noise.frequency = 0.0011
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for ring in 2:
-		var r := 1500.0 + ring * 600.0
-		for k in 200:
-			var p := []
-			for q in 2:
-				var th := TAU * (k + q) / 200.0
-				var x := cos(th) * r
-				var z := sin(th) * r
-				p.append([Vector3(x, -4, z), Vector3(x * 1.08, 12.0 + ring * 24.0 + noise.get_noise_2d(x, z + ring * 900.0) * (52.0 + ring * 34.0), z * 1.08)])
-			for c: Vector3 in [p[0][0], p[0][1], p[1][0], p[1][0], p[0][1], p[1][1]]:
-				st.add_vertex(c)
-	st.generate_normals()
-	far_mat.albedo_color = Color(0.55, 0.42, 0.27)
-	far_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	far_mat.roughness = 1.0
-	_show(out_there, st.commit(), far_mat, false)
 
 
 # Dry grass in tufts, a tile at a time, so only what is near is drawn.
@@ -235,7 +218,7 @@ func _grass() -> void:
 			if ax < 8.4 or (ax > 9.5 and ax < 13.0) or rng.randf() < 0.55:
 				continue
 			small = true
-		if absf(p.z - West.TRACK) < 1.7 or (absf(p.x + sin(p.z * 0.012) * 6.0) < 5.5):
+		if absf(West.rail_gap(p)) < 1.9 or (absf(p.x + sin(p.z * 0.012) * 6.0) < 5.5):
 			continue
 		if noise.get_noise_2d(p.x, p.z) < -0.22:
 			continue
@@ -283,23 +266,24 @@ func _solid() -> void:
 		var a := West.to_world(Vector3(b[0], 0, b[1]))
 		var c := West.to_world(Vector3(b[2], 0, b[3]))
 		g.add_box(a.x, a.z, c.x, c.z, b[4] * S)
-	for q in west.posts:
-		if q[1] < West.TRACK - 2.0:
-			var a := West.to_world(Vector3(q[0], 0, q[1]))
-			g.add_round(a.x, a.z, 0.4, 7.2 * S)
+	for key in west.wild:
+		for q: PackedFloat32Array in west.wild[key]:
+			if q[2] < 1.6 and q[3] > 1.0:  # poles and tall cactuses; the rocks come as they are, below
+				var a := West.to_world(Vector3(q[0], 0, q[1]))
+				g.add_round(a.x, a.z, maxf(q[2] * S, 0.4), q[3] * S)
 	var faces := PackedVector3Array()
 	var tf := Transform3D(Basis.from_scale(Vector3.ONE * S), -West.MIDDLE * S)
 	for piece: Mesh in west.pieces:
 		faces.append_array(tf * piece.get_faces())
+	faces.append_array(desert.faces)
 	# every gable, chimney and shop front as it really is, not only the plain boxes above
 	var top := g.top
 	var n: int = g.n
-	var far := West.to_world(Vector3(0, 0, West.TRACK + 3.0)).z  # not the wires along the railway
 	for i in range(0, faces.size(), 3):
 		var a := faces[i]
 		var b := faces[i + 1]
 		var c := faces[i + 2]
-		if a.z < far or maxf(a.y, maxf(b.y, c.y)) < 2.2:
+		if maxf(a.y, maxf(b.y, c.y)) < 2.2:
 			continue
 		var many := mini(ceili(sqrt(maxf(a.distance_squared_to(b), maxf(b.distance_squared_to(c), c.distance_squared_to(a)))) / 1.6), 24)
 		for j in many + 1:
@@ -315,6 +299,7 @@ func _solid() -> void:
 	g.landing_mesh.create_from_faces(faces)
 	for p in west.perch_free:
 		g.perches.append(West.to_world(p))
+	g.perches.append_array(desert.tops)
 	ground = g
 	m.grounds[NAME] = g
 
@@ -455,6 +440,7 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float) -> void:
 		lamps[i].light_energy = (0.7 + 1.5 * glow) * (0.93 + 0.07 * sin(clock * 9.0 + i * 2.0) * sin(clock * 5.3 + i))
 	horse_mat.set_shader_parameter("fill", 0.26 * dim * (0.4 if float(p.stars) > 0.5 else 1.0))
 	horse_mat.set_shader_parameter("clock", clock)
+	desert.light(env.fog_light_color.lerp(p.horizon, 0.25), st if dust_level > Dust.NONE else 0.0, dim)
 	grass_mat.set_shader_parameter("clock", clock)
 	grass_mat.set_shader_parameter("wind", dust.gust + wind * 0.4)
 

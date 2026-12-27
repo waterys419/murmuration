@@ -3,7 +3,8 @@ extends SceneTree
 ## town looks the same on every machine: godot --headless --path . -s res://tools_signs.gd
 
 const WORDS := ["GENERAL STORE", "DRY GOODS", "SALOON", "WHISKEY", "MARSHAL", "BARBER", "HOTEL", "ASSAY", "FEED",
-	"LAUNDRY", "BLACKSMITH", "LIVERY STABLE", "BANK", "LAND OFFICE", "TAILOR", "DOCTOR", "DRY FEATHER"]
+	"LAUNDRY", "BLACKSMITH", "LIVERY STABLE", "BANK", "LAND OFFICE", "TAILOR", "DOCTOR", "DRY FEATHER",
+	"RAILROAD", "CROSSING", "DRY FEATHER & WESTERN", "SHERIFF", "7"]
 
 
 func _initialize() -> void:

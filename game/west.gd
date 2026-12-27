@@ -27,7 +27,12 @@ const IRON := Color(0.16, 0.15, 0.15)
 
 const SCALE := 1.8  # the birds are drawn big, so the town is too
 const MIDDLE := Vector3(0, 0, -62)  # this point of the town stands in the middle of the world
-const TRACK := -160.0  # the railway runs across here
+const TRACK := -160.0  # the railway passes the depot here
+# and goes on round the whole town: the two corners of its loop, and how round the bends are
+const LOOP := Rect2(-70.0, TRACK, 170.0, 222.0)
+const BEND := 42.0
+const GAUGE := 0.74  # from the middle of the track to a rail
+const CROSSINGS := [[Vector3(-4.0, 0, 62.0), 0.0], [Vector3(5.6, 0, TRACK), 0.0]]  # where the road goes over it
 
 var t: RefCounted = Toy.new()
 var pieces: Array[Mesh] = []  # one for each building, so what is out of sight is not drawn
@@ -38,6 +43,8 @@ var boxes: Array[PackedFloat32Array] = []  # solid: [min x, min z, max x, max z,
 var posts: Array[PackedFloat32Array] = []  # solid and round: [x, z, radius, top]
 var floors: Array[PackedFloat32Array] = []  # boards to walk on: [min x, min z, max x, max z, height]
 var roofs: Array[PackedFloat32Array] = []  # what only a bird can reach: [min x, min z, max x, max z, top]
+var wild := {}  # solid and round, out in the desert, kept by squares of ten metres: [x, z, radius, top]
+var extras: Array[Mesh] = []  # looked at, never bumped into: the telegraph wires
 var perches := PackedVector3Array()  # where the flock may sit for the night
 var perch_free: Array[Vector3] = []  # good places for one big bird
 var rng := RandomNumberGenerator.new()
@@ -60,7 +67,7 @@ func build() -> void:
 	_done()
 	_water_tower(Vector3(17.5, 0, -47))
 	_done()
-	_depot(Transform3D(Basis(Vector3.UP, PI), Vector3(33, 0, TRACK + 9.6)))
+	_depot(Transform3D(Basis(Vector3.UP, PI), Vector3(33, 0, TRACK + 5.9)))
 	_done()
 	_railway()
 	_done()
@@ -150,17 +157,18 @@ func push_out(p: Vector3, r: float, y: float) -> Vector3:
 				elif k == 1: p.x = b[2] + r
 				elif k == 2: p.z = b[1] - r
 				else: p.z = b[3] + r
-		for q in posts:
-			if y > q[3] - 0.1:
-				continue
-			var dx := p.x - q[0]
-			var dz := p.z - q[1]
-			var reach := r + q[2]
-			var d2 := dx * dx + dz * dz
-			if d2 < reach * reach and d2 > 1e-6:
-				var k := reach / sqrt(d2)
-				p.x = q[0] + dx * k
-				p.z = q[1] + dz * k
+		for list: Array in [posts, wild.get(Vector2i(floori(p.x / PATCH), floori(p.z / PATCH)), [])]:
+			for q: PackedFloat32Array in list:
+				if y > q[3] - 0.1:
+					continue
+				var dx := p.x - q[0]
+				var dz := p.z - q[1]
+				var reach := r + q[2]
+				var d2 := dx * dx + dz * dz
+				if d2 < reach * reach and d2 > 1e-6:
+					var k := reach / sqrt(d2)
+					p.x = q[0] + dx * k
+					p.z = q[1] + dz * k
 	return p
 
 
@@ -170,6 +178,11 @@ func clear(a: Vector3, b: Vector3, fat: float) -> float:
 	var d := b - a
 	for r in boxes:
 		best = minf(best, _slab_hit(a, d, r[0] - fat, r[5] - fat, r[1] - fat, r[2] + fat, r[4] + fat, r[3] + fat))
+	for i in range(floori(minf(a.x, b.x) / PATCH), floori(maxf(a.x, b.x) / PATCH) + 1):
+		for j in range(floori(minf(a.z, b.z) / PATCH), floori(maxf(a.z, b.z) / PATCH) + 1):
+			for q: PackedFloat32Array in wild.get(Vector2i(i, j), []):
+				if q[2] > 1.0:  # big rocks only
+					best = minf(best, _slab_hit(a, d, q[0] - q[2] * 0.9, 0.0, q[1] - q[2] * 0.9, q[0] + q[2] * 0.9, q[3], q[1] + q[2] * 0.9))
 	for r in roofs:
 		best = minf(best, _slab_hit(a, d, r[0] - fat, r[4] - 0.9 - fat, r[1] - fat, r[2] + fat, r[4] + fat, r[3] + fat))
 	return best
@@ -447,10 +460,60 @@ func _body(w: float, h: float, deep: float, color: Color, wear: float, behind :=
 	for p: Vector3 in [Vector3(-w * 0.5, h, -deep - 0.1), Vector3(w * 0.5, h, -deep - 0.1), Vector3(0, h + rise, -deep - 0.1)]:
 		t.point(p, Vector3.FORWARD)
 	t.tri(i, i + 1, i + 2)
+	_back(w, h, deep + behind * 0.5, color)
 	# a stovepipe
 	t.paint(IRON, METAL, 0.7)
 	t.tube([Vector3(w * 0.2, h, -deep * 0.6), Vector3(w * 0.2, h + rise + 1.3, -deep * 0.6)], [0.13, 0.13], 8, false)
 	t.tube([Vector3(w * 0.2, h + rise + 1.3, -deep * 0.6), Vector3(w * 0.2, h + rise + 1.42, -deep * 0.6)], [0.24, 0.05], 8, false)
+
+
+# The plain side of a house: a back door with a step and a little roof, a window or two, and one or
+# two things left out there. Not much, as nobody was meant to look.
+func _back(w: float, h: float, deep: float, color: Color) -> void:
+	_backs += 1
+	var k := _backs
+	var trim := _shade(Color(0.72, 0.65, 0.54), 0.9 + 0.05 * (k % 3))
+	var keep: Transform3D = _put(Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -deep - 0.02)))
+	var side := 1.0 if k % 2 == 0 else -1.0
+	var x := side * w * 0.2
+	_door(x, 0.24, 0.95, 2.0, _shade(color.lerp(RAW, 0.5), 0.75), trim, 0.35)
+	t.paint(RAW, PLANK, 0.6)
+	t.box(Vector3(x, 0.12, 0.5), Vector3(1.5, 0.24, 0.9), 0.02)
+	_boards(Vector3(x - 0.75, 0, 0.05), Vector3(x + 0.75, 0, 0.95), 0.24)
+	if k % 3 != 0:
+		_slab(Vector3(x - 0.95, 2.5, 1.15), Vector3(x + 0.95, 2.5, 1.15), Vector3(x - 0.95, 2.95, 0.0), 0.07, SHAKE)
+		t.paint(trim, BEAM)
+		for s in [-0.8, 0.8]:
+			_beam(Vector3(x + s, 2.0, 0.05), Vector3(x + s, 2.52, 0.95), 0.08)
+	_window(-side * w * 0.24, 1.75, 0.95, 1.25, trim, 0.25 + 0.2 * (k % 3))
+	if h > 6.0:
+		for s in [-1.0, 1.0]:
+			_window(s * w * 0.24, 5.2, 0.9, 1.4, trim, 0.2 + 0.3 * (k % 2))
+	match k % 4:
+		0:  # a stack of split logs
+			t.paint(Color(0.42, 0.29, 0.19), BEAM)
+			for q in 15:
+				var row := q / 5
+				t.tube([Vector3(-side * w * 0.1 + (q % 5 - 2) * 0.24 + (row % 2) * 0.1, 0.13 + row * 0.21, 0.1), Vector3(-side * w * 0.1 + (q % 5 - 2) * 0.24 + (row % 2) * 0.1, 0.13 + row * 0.21, 0.75)], [0.115, 0.115], 7)
+			_wall(Vector3(-side * w * 0.1 - 0.65, 0, 0.05), Vector3(-side * w * 0.1 + 0.65, 0, 0.8), 0.75)
+		1:
+			_barrel(Vector3(-side * w * 0.42, 0, 0.45))
+		2:  # boxes
+			t.paint(RAW, PLANK, 0.5)
+			t.box(Vector3(-side * w * 0.08, 0.35, 0.5), Vector3(0.8, 0.7, 0.7), 0.02)
+			t.box(Vector3(-side * w * 0.08 + 0.1, 0.92, 0.48), Vector3(0.55, 0.44, 0.5), 0.02)
+			_wall(Vector3(-side * w * 0.08 - 0.42, 0, 0.12), Vector3(-side * w * 0.08 + 0.42, 0, 0.87), 1.1)
+	# one window far down each side, for the gaps between the houses
+	t.xf = keep
+	for s: float in [-1.0, 1.0]:
+		var wing: Transform3D = _put(Transform3D(Basis(Vector3.UP, s * PI * 0.5), Vector3(s * (w * 0.5 + 0.02), 0, -deep * 0.72)))
+		_window(0.0, 1.8, 0.95, 1.25, trim, 0.3)
+		if h > 6.0:
+			_window(0.0, 5.2, 0.9, 1.4, trim, 0.3)
+		t.xf = wing
+
+
+var _backs := 0
 
 
 func _board(where: Vector3, w: float, h: float, words: String, back: Color, ink: Color, trim: Color, size := 0.0) -> void:
@@ -673,6 +736,25 @@ func _livery(at: Transform3D) -> void:
 			_beam(Vector3(-0.9, y, 0.085), Vector3(0.9, y + 1.6, 0.085), 0.15, 0.06)
 			_beam(Vector3(-0.9, y + 1.6, 0.085), Vector3(0.9, y, 0.085), 0.15, 0.06)
 		t.xf = open
+	# the back: one more pair of doors, shut, and a small hay door
+	var rear: Transform3D = _put(Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -deep - 0.02)))
+	for s in [-1.0, 1.0]:
+		t.paint(_shade(color, 0.85), PLANK, 0.7)
+		t.box(Vector3(s * 1.03, 1.8, 0.05), Vector3(2.0, 3.6, 0.08), 0.02)
+		t.paint(trim, BEAM)
+		for y in [0.15, 1.8, 3.45]:
+			_beam(Vector3(s * 1.03 - 1.0, y, 0.12), Vector3(s * 1.03 + 1.0, y, 0.12), 0.07, 0.18)
+		_beam(Vector3(s * 1.03 - 0.9, 0.2, 0.115), Vector3(s * 1.03 + 0.9, 1.75, 0.115), 0.06, 0.15)
+	t.paint(_shade(color, 0.8), PLANK, 0.7)
+	t.box(Vector3(0, h + 1.8, 0.05), Vector3(1.4, 1.5, 0.08), 0.02)
+	for s in [-1.0, 1.0]:
+		_window(s * 4.6, 2.2, 1.0, 1.0, trim, 0.15)
+	t.xf = rear
+	for s: float in [-1.0, 1.0]:
+		for z in [-5.0, -12.0]:
+			var wing: Transform3D = _put(Transform3D(Basis(Vector3.UP, s * PI * 0.5), Vector3(s * (w * 0.5 + 0.02), 0, z)))
+			_window(0.0, 2.6, 1.0, 1.0, trim, 0.15)
+			t.xf = wing
 	t.paint(DARK, BEAM)
 	_beam(Vector3(0, ridge - 0.3, -0.5), Vector3(0, ridge - 0.3, 1.9), 0.2, 0.26)
 	t.tube([Vector3(0, ridge - 0.4, 1.7), Vector3(0, h + 2.2, 1.7)], [0.025, 0.025], 5, false)
@@ -745,6 +827,18 @@ func _church(at: Transform3D) -> void:
 	t.xf = keep * at * Transform3D(Basis.IDENTITY, Vector3(0, 0, 2.62))
 	_door(0, 0.5, 1.7, 2.8, Color(0.4, 0.2, 0.13), Color(0.93, 0.89, 0.8), 0.5)
 	_window(0, 6.6, 1.1, 2.0, Color(0.93, 0.89, 0.8), 0.7)
+	t.xf = keep * at
+	for s: float in [-1.0, 1.0]:
+		for z in [-3.4, -8.2, -13.0]:
+			var wing: Transform3D = _put(Transform3D(Basis(Vector3.UP, s * PI * 0.5), Vector3(s * (w * 0.5 + 0.02), 0, z)))
+			_window(0.0, 2.9, 1.0, 2.6, Color(0.93, 0.89, 0.8), 0.7)
+			t.xf = wing
+	var rear: Transform3D = _put(Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0, -deep - 0.02)))
+	_window(0.0, 5.6, 1.3, 1.9, Color(0.93, 0.89, 0.8), 0.8)
+	_door(-2.6, 0.2, 1.0, 2.1, Color(0.4, 0.2, 0.13), Color(0.93, 0.89, 0.8), 0.4)
+	t.box(Vector3(-2.6, 0.1, 0.5), Vector3(1.5, 0.2, 0.9), 0.02)
+	t.xf = rear
+	t.xf = keep * at * Transform3D(Basis.IDENTITY, Vector3(0, 0, 2.62))
 	t.paint(RAW, PLANK, 0.5)
 	t.box(Vector3(0, 0.22, 0.9), Vector3(3.4, 0.44, 1.8), 0.03)
 	t.box(Vector3(0, 0.11, 2.0), Vector3(2.8, 0.22, 0.6), 0.03)
@@ -849,36 +943,143 @@ func _bench_at(at: Vector3) -> void:
 	t.xf = keep
 
 
-# Two rails across the prairie, out of sight both ways, and the wire that follows them.
+# How long the loop is.
+static func rail_length() -> float:
+	return 2.0 * (LOOP.size.x + LOOP.size.y) - 8.0 * BEND + TAU * BEND
+
+
+# Where the track is, so far along it, and which way it goes there. It starts at the left end of the
+# straight past the depot and runs toward the depot first.
+static func rail_at(s: float) -> Array:
+	s = fposmod(s, rail_length())
+	var arc := PI * 0.5 * BEND
+	var at := Vector2(LOOP.position.x + BEND, LOOP.position.y)
+	var way := Vector2(1, 0)
+	for k in 4:
+		var line := (LOOP.size.x if k % 2 == 0 else LOOP.size.y) - 2.0 * BEND
+		if s < line:
+			at += way * s
+			return [Vector3(at.x, 0, at.y), Vector3(way.x, 0, way.y)]
+		s -= line
+		at += way * line
+		var turn := Vector2(-way.y, way.x)
+		if s < arc:
+			var a := s / BEND
+			var p := at + way * sin(a) * BEND + turn * (1.0 - cos(a)) * BEND
+			var d := way * cos(a) + turn * sin(a)
+			return [Vector3(p.x, 0, p.y), Vector3(d.x, 0, d.y)]
+		s -= arc
+		at += (way + turn) * BEND
+		way = turn
+	return [Vector3(at.x, 0, at.y), Vector3(way.x, 0, way.y)]
+
+
+# How far a place is from the middle of the track: less than nothing inside the loop.
+static func rail_gap(p: Vector3) -> float:
+	var q := (Vector2(p.x, p.z) - LOOP.get_center()).abs() - LOOP.size * 0.5 + Vector2.ONE * BEND
+	return Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - BEND
+
+
+# Two rails all the way round the town, and the wire that follows them.
 func _railway() -> void:
-	t.paint(_shade(RAW, 0.62), BEAM)
-	for k in 260:
-		var x := (k - 130) * 0.92 + 10.0
-		t.box(Vector3(x, 0.05, TRACK), Vector3(0.24, 0.14, 2.5 + rng.randf() * 0.15), 0.02)
-	t.paint(Color(0.3, 0.25, 0.22), METAL, 0.6)
-	for s in [-1.0, 1.0]:
-		for k in 12:
-			t.box(Vector3((k - 5.5) * 20.0 + 10.0, 0.19, TRACK + s * 0.74), Vector3(20.0, 0.15, 0.08), 0.015)
-	var last := Vector3.INF
-	for k in 9:
-		var x := (k - 4) * 26.0 + 6.0
-		t.paint(_shade(RAW, 0.7), BEAM)
-		t.tube([Vector3(x, -0.2, TRACK - 4.0), Vector3(x + rng.randf_range(-0.12, 0.12), 7.2, TRACK - 4.0)], [0.14, 0.1], 8)
-		_post(Vector3(x, 0, TRACK - 4.0), 0.15, 9.0)
-		_beam(Vector3(x, 6.7, TRACK - 4.8), Vector3(x, 6.7, TRACK - 3.2), 0.1, 0.12)
-		_sit(Vector3(x, 6.8, TRACK - 4.7), Vector3(x, 6.8, TRACK - 3.3))
-		perch_free.append(Vector3(x, 7.24, TRACK - 4.0))
-		if last.is_finite():
-			t.paint(IRON, METAL, 0.2)
-			for s in [-0.7, 0.7]:
+	var long := rail_length()
+	var parts := 8
+	for part in parts:
+		var from := long * part / parts
+		var to := long * (part + 1) / parts
+		t.paint(_shade(RAW, 0.62), BEAM)
+		var n := int((to - from) / 0.92)
+		for k in n:
+			var q := rail_at(from + (k + 0.5) * (to - from) / n)
+			var keep: Transform3D = _put(Transform3D(Basis.looking_at(q[1], Vector3.UP), q[0]))
+			t.box(Vector3(0, 0.02, 0), Vector3(2.5 + rng.randf() * 0.15, 0.14, 0.24), 0.02)
+			t.xf = keep
+		t.paint(Color(0.3, 0.25, 0.22), METAL, 0.6)
+		for s in [-1.0, 1.0]:
+			var path := []
+			for k in 65:
+				var q := rail_at(lerpf(from, to, k / 64.0))
+				var d: Vector3 = q[1]
+				path.append((q[0] as Vector3) + Vector3(-d.z, 0, d.x) * s * GAUGE + Vector3(0, 0.13, 0))
+			t.tube(path, _all(65, 0.055), 4, false)
+		_done()
+	for c in CROSSINGS:
+		_crossing(c[0])
+	_done()
+	# poles just outside the loop, a wire on each end of their arms
+	var poles := 28
+	var last := []
+	var wires := Toy.new()
+	for k in poles + 1:
+		var q := rail_at(long * (k % poles) / poles + 9.0)
+		var d: Vector3 = q[1]
+		var out := Vector3(d.z, 0, -d.x)
+		var at: Vector3 = (q[0] as Vector3) + out * 5.2
+		if k < poles:
+			t.paint(_shade(RAW, 0.7), BEAM)
+			t.tube([at + Vector3(0, -0.2, 0), at + Vector3(rng.randf_range(-0.12, 0.12), 7.2, 0)], [0.14, 0.1], 8)
+			add_wild(at.x, at.z, 0.15, 7.2)
+			_beam(at + Vector3(0, 6.7, 0) - out * 0.8, at + Vector3(0, 6.7, 0) + out * 0.8, 0.1, 0.12)
+			_sit(at + Vector3(0, 6.8, 0) - out * 0.7, at + Vector3(0, 6.8, 0) + out * 0.7)
+			perch_free.append(at + Vector3(0, 7.24, 0))
+			if k % 7 == 6:
+				_done()
+		var ends := [at + Vector3(0, 6.82, 0) - out * 0.7, at + Vector3(0, 6.82, 0) + out * 0.7]
+		if not last.is_empty():
+			wires.paint(IRON, METAL, 0.2)
+			for s in 2:
 				var path := []
-				for q in 9:
-					var u := q / 8.0
-					path.append(Vector3(lerpf(last.x, x, u), 6.82 - sin(u * PI) * 0.75, TRACK - 4.0 + s))
-				t.tube(path, _all(9, 0.012), 4, false)
-				for q in 8:
-					_sit(path[q], path[q + 1])
-		last = Vector3(x, 0, 0)
+				for j in 9:
+					var u := j / 8.0
+					path.append((last[s] as Vector3).lerp(ends[s], u) - Vector3(0, sin(u * PI) * 0.75, 0))
+				wires.tube(path, _all(9, 0.012), 4, false)
+				for j in 8:
+					_sit(path[j], path[j + 1])
+		last = ends
+	extras.append(wires.mesh())
+
+
+# Planks between the rails where the road goes over, and a crossed sign on each side.
+func _crossing(at: Vector3) -> void:
+	t.paint(RAW, PLANK, 0.6)
+	for z in [-1.35, -0.42, 0.0, 0.42, 1.35]:
+		t.box(at + Vector3(0, 0.08, z), Vector3(8.0, 0.14, 0.40 if absf(z) < 1.0 else 0.9), 0.02)
+	for s in [-1.0, 1.0]:
+		var keep: Transform3D = _put(Transform3D(Basis(Vector3.UP, 0.0 if s > 0.0 else PI), at + Vector3(5.2 * s, 0, 3.4 * s)))
+		_post(Vector3.ZERO, 0.12, 3.2)
+		t.paint(Color(0.8, 0.76, 0.68), BEAM)
+		_beam(Vector3(0, 0, 0), Vector3(0, 3.3, 0), 0.14)
+		for tilt in [-0.5, 0.5]:
+			var arm: Transform3D = _put(Transform3D(Basis(Vector3.BACK, tilt), Vector3(0, 2.85, 0.10 if tilt > 0.0 else 0.15)))
+			t.paint(Color(0.85, 0.81, 0.73), SIDING, 0.3)
+			t.box(Vector3.ZERO, Vector3(2.3, 0.36, 0.05), 0.01)
+			_words(Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.035)), "RAILROAD" if tilt > 0.0 else "CROSSING", 0.24, 1.9, Color(0.1, 0.08, 0.07))
+			t.xf = arm
+		t.xf = keep
+
+
+# ---------------------------------------------------------------- out in the desert
+
+const PATCH := 10.0
+
+func add_wild(x: float, z: float, r: float, top: float) -> void:
+	var one := PackedFloat32Array([x, z, r, top])
+	for i in range(floori((x - r - 1.0) / PATCH), floori((x + r + 1.0) / PATCH) + 1):
+		for j in range(floori((z - r - 1.0) / PATCH), floori((z + r + 1.0) / PATCH) + 1):
+			var key := Vector2i(i, j)
+			if not wild.has(key):
+				wild[key] = []
+			wild[key].append(one)
+
+
+# Is something solid within r of here?
+func wild_at(p: Vector3, r: float) -> bool:
+	for i in range(floori((p.x - r) / PATCH), floori((p.x + r) / PATCH) + 1):
+		for j in range(floori((p.z - r) / PATCH), floori((p.z + r) / PATCH) + 1):
+			for q: PackedFloat32Array in wild.get(Vector2i(i, j), []):
+				if Vector2(p.x - q[0], p.z - q[1]).length() < q[2] + r:
+					return true
+	return false
 
 
 func _all(k: int, r: float) -> Array:

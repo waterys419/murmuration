@@ -60,6 +60,12 @@ void fragment() {
 	straw *= smoothstep(0.52, 0.8, sn_noise(p * 0.4 + 7.0)) * near;
 	dirt = mix(dirt, vec3(0.6, 0.45, 0.2), straw * 0.35);
 	vec3 grass = mix(vec3(0.36, 0.25, 0.10), vec3(0.52, 0.385, 0.165), sn_noise(p * 0.05) * 0.5 + sn_noise(p * 0.7) * 0.5);
+	// desert between the grass: red sand in wide drifts, more of it the further out
+	float out_ = smoothstep(30.0, 150.0, length((p - vec2(0.0, -62.0)) * vec2(1.0, 0.8)));
+	float bare = smoothstep(0.62 - 0.30 * out_, 0.86 - 0.24 * out_, sn_noise(p * 0.028 + 4.0) * 0.65 + sn_noise(p * 0.16) * 0.35);
+	vec3 sand = mix(vec3(0.50, 0.285, 0.145), vec3(0.60, 0.385, 0.215), sn_noise(p * 0.09 + 2.0));
+	sand *= 0.9 + 0.16 * sn_noise(vec2(p.x * 0.8 + sn_noise(p * 0.2) * 5.0, p.y * 3.0)) * near;  // ripples
+	grass = mix(grass, sand, bare * 0.85);
 	grass *= 0.8 + 0.35 * sn_noise(p * vec2(4.0, 4.0));
 	ALBEDO = mix(grass, dirt, clamp(t, 0.0, 1.0));
 	ROUGHNESS = 0.97;
