@@ -371,13 +371,15 @@ func _bird_on(o: Vector3, d: Vector3, reach: float) -> int:
 
 
 func _burst(at: Vector3, v: Vector3) -> void:
+	# far off they are drawn larger, or you would not see them
+	var big := clampf(at.distance_to(m.cam.global_position) / 26.0, 1.0, 2.4)
 	for k in 22:
 		var out := Vector3(rng.randfn(), rng.randfn() + 0.25, rng.randfn()) * rng.randf_range(1.4, 4.6) + v * 0.35
 		var tone := pow(rng.randf(), 1.6)
-		_feathers.set_instance_transform(_f, Transform3D(Basis(Vector3(rng.randf_range(0.13, 0.34), hub.dust.clock, rng.randf_range(2.6, 5.4)), out, Vector3(tone, rng.randf() * TAU, rng.randf())), at + out * 0.05))
+		_feathers.set_instance_transform(_f, Transform3D(Basis(Vector3(rng.randf_range(0.22, 0.55) * big, hub.dust.clock, rng.randf_range(2.6, 5.4)), out, Vector3(tone, rng.randf() * TAU, rng.randf())), at + out * 0.05))
 		_f = (_f + 1) % FEATHERS
 	for k in 3:
-		hub.dust.puff(at, v * 0.3 + Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 1.5, rng.randf_range(0.5, 0.9), 0.34, rng.randf_range(0.8, 1.5), 1.8)
+		hub.dust.puff(at, v * 0.3 + Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 1.5, rng.randf_range(0.7, 1.2), 0.5, rng.randf_range(1.0, 1.8), 1.9)
 
 
 # Out of the flock: the last one takes its place in the list.

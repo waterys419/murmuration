@@ -30,21 +30,32 @@ func run(from: Node) -> void:
 	m.set_place(m.MARSH)
 	m.set_sky(m.ORDER.front())
 	m.ev = 0.0
-	_doors_open_and_shut()
-	_town()
-	_switching()
-	_gaits()
-	_jump_and_rear()
-	_walls()
-	_camera()
-	_dust()
-	_storm()
-	_sounds()
-	_alone()
-	_flock()
-	_settings()
-	_roost()
-	await _memory()
+	# all of it, or only a third with --westpart=1 to 3, so that they can run side by side
+	var part := 0
+	for a in OS.get_cmdline_user_args():
+		if a.begins_with("--westpart="):
+			part = int(a.get_slice("=", 1))
+	if part in [0, 1]:
+		_doors_open_and_shut()
+		_town()
+		_switching()
+		_gaits()
+		_jump_and_rear()
+		_train()
+	if part in [0, 2]:
+		_walls()
+		_camera()
+		_dust()
+		_storm()
+		_shooting()
+	if part in [0, 3]:
+		_sounds()
+		_alone()
+		_flock()
+		_sheriff()
+		_settings()
+		_roost()
+		await _memory()
 	m.set_place(m.MARSH)
 	m.set_sky(m.ORDER.front())
 	m.auto_evening = was_auto
@@ -193,7 +204,7 @@ func _switching() -> void:
 	t._tap(JOY_BUTTON_BACK)
 	ok(not w.riding, "and off")
 	m._use_pad(false)
-	m.ride_btn.pressed.emit()
+	m.ride_btn.get_child(0).pressed.emit()
 	ok(w.riding, "the menu button")
 	t._key(KEY_1)
 	ok(not w.riding and m.pilot.mode == m.Pilot.BIRD, "1 from the saddle flies")
@@ -289,13 +300,15 @@ func _jump_and_rear() -> void:
 
 # Ride about blindly for minutes: never through a wall, never out of the world.
 func _walls() -> void:
+	_enter()
+	w.start_ride()
 	var h: Node3D = w.horse
 	var bad := 0
 	var worst := 0.0
 	var at := Vector3.ZERO
 	var far := 0.0
 	var boards := 0
-	var starts := [Vector3(0, 0, -5), Vector3(8, 0, -60), Vector3(-10.6, 0, -20), Vector3(10.6, 0, -40), Vector3(22, 0, -135), Vector3(0, 0, 30), Vector3(-4, 0, -90), Vector3(14, 0, 0)]
+	var starts := [Vector3(0, 0, -5), Vector3(8, 0, -60), Vector3(-10.6, 0, -20), Vector3(10.6, 0, -40), Vector3(22, 0, -135), Vector3(0, 0, 30), Vector3(-4, 0, -90), Vector3(14, 0, 0), Vector3(-100, 0, 0), Vector3(120, 0, -120), Vector3(40, 0, 95)]
 	for from: Vector3 in starts:
 		h.put(w.west.push_out(from, 0.9, 0.0), rng.randf() * TAU)
 		for leg in 14:
@@ -325,6 +338,8 @@ func _walls() -> void:
 
 # No bounce, no lean, no whipping round. This is what keeps it easy on the stomach.
 func _camera() -> void:
+	_enter()
+	w.start_ride()
 	var h: Node3D = w.horse
 	h.put(Vector3(0, 0, 0), 0.0)
 	w.ride_dist = 10.4
@@ -492,7 +507,8 @@ func _sounds() -> void:
 	w.ride = {"want": Vector2.ZERO, "pace": 0}
 	for i in 3000:
 		w.step(0.1)
-	ok(e.heard.whistle > n.whistle, "a far train (%d)" % (e.heard.whistle - n.whistle))
+	ok(e.heard.whistle > n.whistle and e.heard.whistle - n.whistle < 7, "the train whistles, but not too often (%d in five minutes)" % (e.heard.whistle - n.whistle))
+	ok(e.heard.chuff > n.chuff + 200 and e.heard.boot > n.boot + 40, "the engine puffs, boots walk")
 	ok(e.heard.creak > n.creak + 5, "signs creak (%d)" % (e.heard.creak - n.creak))
 	w.stop_ride()
 	m.start_flying(m.Pilot.BIRD)
@@ -578,6 +594,244 @@ func _flock() -> void:
 		f.step(0.04)
 		w.after_flock()
 	ok(Vector2(f.center.x, f.center.z).length() < 130.0 and f.follow.length() < 1.0, "and comes home (%.0f)" % Vector2(f.center.x, f.center.z).length())
+
+
+# Round the loop, a call at the depot, and never into anybody.
+func _train() -> void:
+	_enter()
+	var tr: Node3D = w.train
+	var h: Node3D = w.horse
+	var law: Node3D = w.law.man
+	h.put(Vector3(0, 0, 0), 0.0)
+	tr.at = 100.0
+	tr.wait = 0.0
+	var stops := 0
+	var went := 0.0
+	var fastest := 0.0
+	var hardest := 0.0
+	var last: float = tr.speed
+	var off := 0.0
+	var time := 0.0
+	while went < West.rail_length() * 2.05 and time < 420.0:
+		var was: float = tr.at
+		tr.step(0.05, [h.pos, law.pos])
+		time += 0.05
+		went += fposmod(tr.at - was, West.rail_length())
+		fastest = maxf(fastest, tr.speed)
+		hardest = maxf(hardest, absf(tr.speed - last) / 0.05)
+		last = tr.speed
+		if tr.calls.has("stop"):
+			stops += 1
+			var c: Vector3 = (tr.cars[2].pos + tr.cars[3].pos) * 0.5
+			ok(absf(c.x - 33.0) < 9.0 and absf(c.z - West.TRACK) < 0.5, "the coaches stand at the platform (%.0f)" % c.x)
+		tr.calls.clear()
+		for c in tr.cars:
+			off = maxf(off, absf(West.rail_gap(c.pos)))
+	t._p("train: twice round in %.0f s, %d calls at the depot, %.1f m/s at most, never more than %.2f m off the rails, speed changes %.1f" % [time, stops, fastest, off, hardest])
+	ok(stops == 2 and fastest > 6.0 and hardest < 9.0 and off < 0.6, "goes round and calls at the depot")
+	# somebody stands on the rails, at a road, on a bend, and right behind the depot
+	for at in [200.0, 340.0, 520.0, 5.0]:
+		tr.at = fposmod(at - 70.0, West.rail_length())
+		tr.speed = tr.FAST
+		tr.wait = 0.0
+		var on: Vector3 = West.rail_at(at)[0]
+		var least := INF
+		for i in 1200:
+			tr.step(DT, [on])
+			var nose: Vector3 = tr.cars[0].pos + tr.cars[0].dir * 5.0
+			least = minf(least, nose.distance_to(on))
+		ok(least > 1.0 and tr.speed < 0.05, "stops for somebody at %.0f (%.1f m short, %.2f m/s)" % [at, least, tr.speed])
+		var here: float = tr.at
+		for i in 400:
+			tr.step(DT, [])
+		ok(fposmod(tr.at - here, West.rail_length()) > 2.0, "and goes on when they are gone")
+	# walk into the side of it: you stay outside
+	var bad := 0
+	for i in 400:
+		var c: Dictionary = tr.cars[i % 5]
+		var p: Vector3 = c.pos + Vector3(rng.randf_range(-6, 6), 0, rng.randf_range(-6, 6))
+		var q: Vector3 = w.west.push_out(p, 0.4, 0.0)
+		if w.west.push_out(q, 0.35, 0.0).distance_to(q) > 0.4:
+			bad += 1
+	ok(bad < 8, "its sides are solid (%d)" % bad)
+	# birds pass over it
+	ok(tr.top_at(tr.cars[2].pos) > 4.0 and tr.top_at(tr.cars[2].pos + Vector3(20, 0, 20)) == 0.0, "birds know how high it is")
+	ok(w.desert.plants > 1500 and w.west.wild.size() > 80, "a desert with things in it (%d)" % w.desert.plants)
+	# the horse has eyes, outside his skin on both sides
+	var mesh: ArrayMesh = w.horse.skin_node.mesh
+	var a := mesh.surface_get_arrays(1)
+	var skin := mesh.surface_get_arrays(0)
+	var eyes := [0, 0]
+	var out := [0.0, 0.0]
+	for i in a[Mesh.ARRAY_VERTEX].size():
+		if roundi(a[Mesh.ARRAY_TEX_UV][i].x) == 12:
+			var v: Vector3 = a[Mesh.ARRAY_VERTEX][i]
+			var s := 0 if v.x < 0.0 else 1
+			eyes[s] += 1
+			out[s] = maxf(out[s], absf(v.x))
+	var face := 0.0
+	for v: Vector3 in skin[Mesh.ARRAY_VERTEX]:
+		if absf(v.z + 1.158) < 0.02 and absf(v.y - 1.848) < 0.02:
+			face = maxf(face, absf(v.x))
+	ok(eyes[0] > 200 and eyes[1] > 200 and minf(out[0], out[1]) > face + 0.012, "the horse has two eyes that show (%.3f, %.3f, skin %.3f)" % [out[0], out[1], face])
+
+
+# Alone he makes his rounds; when you are him he walks, runs and stays out of the walls.
+func _sheriff() -> void:
+	_enter()
+	var law: Node = w.law
+	var man: Node3D = law.man
+	var went := 0.0
+	var still := 0.0
+	var bad := 0
+	var seen := {}
+	var last: Vector3 = man.pos
+	w.horse.put(Vector3(4, 0, -20), 0.0)
+	for i in 40 * 300:
+		law.step(1.0 / 40.0)
+		went += last.distance_to(man.pos)
+		last = man.pos
+		still += 1.0 / 40.0 if absf(man.speed) < 0.05 else 0.0
+		seen[law._goal] = true
+		if w.west.push_out(man.pos, 0.2, 0.0).distance_to(man.pos) > 0.05:
+			bad += 1
+	t._p("sheriff alone for five minutes: walked %.0f m, stood %.0f s, %d places, in a wall %d, boots short by %.3f" % [went, still, seen.size(), bad, man.stretch])
+	ok(went > 80.0 and still > 60.0 and seen.size() > 4 and bad == 0, "walks his rounds")
+	ok(man.stretch < 0.05, "his boots stay where he puts them (%.3f)" % man.stretch)
+	# G and the pad, from anything to anything
+	t._key(KEY_G)
+	ok(law.on and w.busy() and m._presence_state().contains("sheriff"), "G makes you the sheriff")
+	m._process(DT)
+	t._key(KEY_H)
+	ok(not law.on and w.riding, "H from there gets you on the horse")
+	t._key(KEY_G)
+	ok(law.on and not w.riding, "and G back")
+	t._key(KEY_G)
+	ok(not w.busy() and m.pilot.mode == m.Pilot.NONE, "G again ends it")
+	m.start_flying(m.Pilot.BIRD)
+	t._key(KEY_G)
+	ok(law.on and m.pilot.mode == m.Pilot.NONE, "from the sky")
+	t._key(KEY_G)
+	ok(m.pilot.mode == m.Pilot.BIRD, "and back to the bird")
+	m.stop_flying()
+	t._tap(JOY_BUTTON_DPAD_UP)
+	ok(law.on, "up on the D-pad")
+	t._tap(JOY_BUTTON_B)
+	ok(not w.busy(), "B ends it")
+	m._use_pad(false)
+	m.ride_btn.get_child(1).pressed.emit()
+	ok(law.on, "the menu button")
+	# walking about, blindly
+	man.stretch = 0.0
+	var top := 0.0
+	var last_yaw: float = law.cam_yaw
+	var spin := 0.0
+	var rise := 0.0
+	var roll := 0.0
+	var eye: Vector3 = m.cam.global_position
+	for leg in 60:
+		if leg % 12 == 0:
+			man.put(w.west.push_out([Vector3(0, 0, -5), Vector3(-10.6, 0, -20), Vector3(12, 0, -70), Vector3(-90, 0, -60), Vector3(0, 0, 40)][leg / 12], 0.5, 0.0), rng.randf() * TAU)
+			law.camera(1.0)
+			eye = m.cam.global_position
+			last_yaw = law.cam_yaw
+		law.control = {"want": Vector2(rng.randf_range(-1, 1), 1.0 if rng.randf() < 0.8 else -1.0), "run": rng.randf() < 0.5, "spot": Vector2(0.5, 0.4)}
+		for i in 90:
+			law.step(DT)
+			law.camera(DT)
+			top = maxf(top, man.speed)
+			spin = maxf(spin, absf(angle_difference(last_yaw, law.cam_yaw)) / DT)
+			last_yaw = law.cam_yaw
+			rise = maxf(rise, absf(m.cam.global_position.y - eye.y) / DT)
+			eye = m.cam.global_position
+			roll = maxf(roll, absf(m.cam.global_basis.x.y))
+			if w.west.push_out(man.pos, 0.2, 0.0).distance_to(man.pos) > 0.05:
+				bad += 1
+	t._p("being the sheriff: %.1f m/s at most, camera turns %.2f rad/s, up and down %.2f/s, in a wall %d, boots short by %.3f" % [top, spin, rise, bad, man.stretch])
+	ok(top > 4.0 and bad == 0, "runs, and never through a wall (%d)" % bad)
+	ok(spin < 1.2 and rise < 5.0 and roll < 0.0005, "a calm camera")
+	ok(man.stretch < 0.09, "no sliding boots (%.3f)" % man.stretch)
+	w.stop_ride()
+	law.control = {}
+
+
+# Aim, shoot, feathers, a scattered flock, and all of them back again.
+func _shooting() -> void:
+	_enter()
+	var f: Flock = m.flock
+	var law: Node = w.law
+	var whole: int = f.n
+	w.start_law()
+	law.man.put(Vector3(0, 0, 0), 0.0)
+	law.camera(1.0)
+	for i in 300:
+		w.step(0.04)
+		f.step(0.04)
+		w.after_flock()
+		law.camera(0.04)
+	var hits := 0
+	var tried := 0
+	var moved := 0.0
+	var view: Vector2 = m.get_viewport().get_visible_rect().size
+	for k in 13:
+		var best := -1
+		var near := 1e9
+		for i in f.n:
+			var p := Vector3(f.px[i], f.py[i], f.pz[i])
+			if m.cam.is_position_behind(p):
+				continue
+			var q: Vector2 = m.cam.unproject_position(p) / view
+			if q.x < 0.1 or q.x > 0.9 or q.y < 0.02 or q.y > 0.6:
+				continue
+			var d: float = p.distance_to(m.cam.global_position)
+			if d < near:
+				near = d
+				best = i
+		if best < 0:
+			for i in 20:
+				w.step(0.04)
+				f.step(0.04)
+				law.camera(0.04)
+			continue
+		var at: Vector2 = m.cam.unproject_position(Vector3(f.px[best], f.py[best], f.pz[best])) / view
+		law.control = {"spot": at}
+		law.spot = at
+		if law.left == 0 or law.loading > 0.0:
+			for i in 60:
+				w.step(0.04)
+			continue
+		var n := f.n
+		var eye: Transform3D = m.cam.global_transform
+		var hit: bool = law.shoot()
+		tried += 1
+		if hit:
+			hits += 1
+			ok(f.n == n - 1 and f.mm.visible_instance_count == f.n, "one bird fewer")
+		ok(not law.shoot(), "one shot at a time")
+		law.camera(DT)
+		moved = maxf(moved, eye.origin.distance_to(m.cam.global_position) + eye.basis.z.distance_to(m.cam.global_basis.z))
+		for i in 12:
+			w.step(0.04)
+			f.step(0.04)
+			law.camera(0.04)
+	t._p("shooting: %d hits of %d shots, %d birds still to come back" % [hits, tried, law.owed])
+	ok(hits >= 3 and hits >= tried / 2, "a shot at a bird hits it")
+	ok(moved < 0.35, "no kick in the picture (%.3f)" % moved)
+	ok(law.owed > 0 or f.n == whole, "they are owed")
+	var bad := 0
+	for i in 2600:
+		w.step(0.04)
+		f.step(0.04)
+	for i in f.n:
+		bad += 0 if Vector3(f.px[i], f.py[i], f.pz[i]).is_finite() else 1
+	ok(f.n == whole and law.owed == 0 and bad == 0, "the flock is whole again (%d of %d)" % [f.n, whole])
+	# leave with some still away: the next place has the whole flock at once
+	law._take(3)
+	law._take(5)
+	ok(f.n == whole - 2, "two away")
+	m.set_place(m.LAKE)
+	ok(f.n == whole and f.mm.visible_instance_count == whole, "all of them in the next place")
+	ok(not law.shoot(), "no shooting there")
 
 
 func _settings() -> void:

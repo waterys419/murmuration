@@ -373,10 +373,10 @@ func step(dt: float, who: Array) -> void:
 		if wait <= 3.0 and wait + dt > 3.0:
 			calls.append("whistle")
 	else:
-		if to_depot < 40.0 and to_depot > 0.02:
+		if to_depot < 75.0 and to_depot > 0.02:
 			want = minf(want, sqrt(maxf(2.0 * 0.62 * to_depot, 0.0)) + 0.12)
 			_bell -= dt
-			if _bell <= 0.0 and to_depot > 6.0:
+			if _bell <= 0.0 and to_depot > 6.0 and to_depot < 45.0:
 				_bell = 1.15
 				calls.append("bell")
 		# a little slower round the bends
@@ -388,7 +388,7 @@ func step(dt: float, who: Array) -> void:
 			_held_t = 9.0
 		want = minf(want, sqrt(maxf(2.0 * 1.6 * room, 0.0)))
 	_held_t -= dt
-	var rate := 0.42 if want > speed else (2.6 if held else 0.8)
+	var rate := 0.42 if want > speed else (2.6 if held else 1.0)
 	speed = move_toward(speed, want, rate * dt)
 	if room < 0.5:
 		speed = 0.0

@@ -24,9 +24,9 @@ void fragment() {
 	if (kind == 0) {
 		float fur = sn_noise(UV2 * vec2(38.0, 130.0)) * 0.5 + sn_noise(UV2 * 6.0) * 0.5;
 		col *= 0.86 + 0.28 * fur;
-		// paler hair round his eyes
+		// soft darker hair round his eyes
 		float ring = length((UV2 - vec2(-1.158, 1.848)) * vec2(1.0, 1.1));
-		col = mix(col, vec3(0.26, 0.135, 0.075), 0.3 * (1.0 - smoothstep(0.045, 0.08, ring)));
+		col = mix(col, vec3(0.075, 0.032, 0.02), 0.45 * (1.0 - smoothstep(0.03, 0.075, ring)));
 	} else if (kind == 11) {
 		float band = floor(UV2.y * 9.0);
 		vec3 a = mod(band, 3.0) < 1.0 ? vec3(0.27, 0.04, 0.028) : (mod(band, 3.0) < 2.0 ? vec3(0.42, 0.33, 0.2) : vec3(0.035, 0.05, 0.075));
@@ -40,6 +40,7 @@ void fragment() {
 		rough = 0.5;
 	}
 	vec3 shine = vec3(0.0);
+	float lit = 1.0;
 	if (kind == 12) {
 		float a = UV2.x;
 		float b = UV2.y;
@@ -50,13 +51,14 @@ void fragment() {
 		float r = length(vec2(a * 0.92, b));
 		// deep brown, warmer toward the bottom where the light comes through
 		float ray = sn_noise(vec2(atan(b, a) * 9.0, r * 3.0));
-		vec3 brown = mix(vec3(0.04, 0.016, 0.008), vec3(0.16, 0.062, 0.022), smoothstep(0.45, -0.55, b) * (0.7 + 0.5 * ray));
+		vec3 brown = mix(vec3(0.016, 0.007, 0.004), vec3(0.085, 0.032, 0.012), smoothstep(0.45, -0.55, b) * (0.7 + 0.5 * ray));
 		brown = mix(brown, vec3(0.03, 0.013, 0.008), smoothstep(0.62, 0.88, r));
-		float pupil = 1.0 - smoothstep(0.85, 1.15, length(vec2(a / 0.40, (b + 0.05) / 0.24)));
+		float pupil = 1.0 - smoothstep(0.85, 1.15, length(vec2(a / 0.50, (b + 0.04) / 0.34)));
 		brown = mix(brown, vec3(0.006, 0.004, 0.006), pupil * 0.93);
 		col = mix(lid, brown, open);
 		rough = mix(0.7, 0.06, open);
-		spec = mix(0.3, 0.6, open);
+		spec = mix(0.3, 0.32, open);
+		lit = 1.0 - 0.8 * open;
 		// a light in his eye, always
 		float spark = 1.0 - smoothstep(0.12, 0.20, length(vec2(a - 0.16, (b - 0.17) * 1.1)));
 		float second = 1.0 - smoothstep(0.03, 0.09, length(vec2(a + 0.22, b + 0.24)));
@@ -70,5 +72,5 @@ void fragment() {
 	// the bright dusty air catches the edge of his coat
 	float edge = pow(clamp(1.0 - dot(n, normalize(VIEW)), 0.0, 1.0), 3.0);
 	float up = (INV_VIEW_MATRIX * vec4(n, 0.0)).y;
-	EMISSION = (col + 0.03) * fill_col * edge * fill * 1.3 + col * fill_col * fill * (0.7 - 0.3 * up) + shine;
+	EMISSION = ((col + 0.03) * fill_col * edge * fill * 1.3 + col * fill_col * fill * (0.7 - 0.3 * up)) * lit + shine;
 }

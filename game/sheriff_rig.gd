@@ -38,6 +38,7 @@ var _aim := Vector3.FORWARD
 var _twist := 0.0
 var _y := 0.0
 var _soft := 0.0
+var _low := 0.0
 var _head := Vector2.ZERO
 var _blink_wait := 2.0
 var _blink_t := 9.0
@@ -128,8 +129,8 @@ func step(dt: float) -> void:
 func _walk_on(dt: float) -> void:
 	var v := absf(speed)
 	var fast := smoothstep(1.8, 3.8, v)
-	var beat := lerpf(lerpf(0.72, 1.02, smoothstep(0.3, 1.5, v)), 1.52, fast)
-	var down := lerpf(0.62, 0.34, fast)
+	var down := lerpf(0.59, 0.30, smoothstep(1.5, 3.3, v))
+	var beat := maxf(lerpf(lerpf(0.72, 1.05, smoothstep(0.3, 1.5, v)), 1.6, fast), v * down / (2.0 * 0.35))  # never a longer step than his legs
 	var moving := v > 0.12 or absf(turn) > 0.25
 	if moving or not (feet[0].stay and feet[1].stay):
 		stride = fposmod(stride + beat * dt, 1.0)
@@ -142,8 +143,8 @@ func _walk_on(dt: float) -> void:
 			f.swing = 0.0
 			var home := _home(k, pos, yaw)
 			var far: float = (f.foot as Vector3).distance_to(home)
-			if p >= down or (far > 0.62 and p > down * 0.4):
-				if not moving and far < 0.06:
+			if p >= down or f.get("short", 0.0) > 0.012 or (far > 0.62 and p > down * 0.4):
+				if not moving and far < 0.06 and f.get("short", 0.0) < 0.03:
 					f.stay = true
 					continue
 				f.stay = false
@@ -183,7 +184,14 @@ func _pose(dt: float) -> void:
 	var fast := smoothstep(1.8, 3.8, v)
 	var amble := smoothstep(0.1, 1.0, v)
 	var a := stride * TAU
-	_y = lerpf(_y, _floor(pos).x, ease.call(9.0))
+	# between two heights he sinks a little toward the lower boot
+	var lowest := INF
+	for f in feet:
+		if f.down:
+			lowest = minf(lowest, (f.foot as Vector3).y)
+	var level := _floor(pos).x
+	_y = lerpf(_y, minf(level, lowest + 0.10) if lowest < INF else level, ease.call(18.0))
+	_y = minf(_y, lowest + 0.2)
 	pos.y = _y
 	var bob := amble * lerpf(0.016 * cos(2.0 * a - 1.6), 0.042 * cos(2.0 * a - 2.2), fast) - 0.014 * amble - 0.045 * fast
 	var breath := sin(_t * 1.6) * 0.004
@@ -199,6 +207,18 @@ func _pose(dt: float) -> void:
 	var d := _draw * _draw * (3.0 - 2.0 * _draw)
 	_twist = lerpf(_twist, clampf(off + 0.35, -1.1, 1.1) * d, ease.call(10.0))
 	kick = move_toward(kick, 0.0, dt * 4.5)
+	# his hips sink as far as his longest reach needs
+	var cap := 0.0
+	var leg_ := Man.HIP.distance_to(Man.KNEE) + Man.KNEE.distance_to(Man.ANKLE) - 0.004
+	for k in 2:
+		var f := feet[k]
+		var at: Vector3 = f.foot if f.down else f.toe
+		var hip := pos + Vector3((-1.0 if k == 0 else 1.0) * Man.HIP.x, 0, 0).rotated(Vector3.UP, yaw)
+		var flat := Vector2(at.x - hip.x, at.z - hip.z).length()
+		var w := 1.0 if f.down else smoothstep(0.7, 1.0, float(f.swing))
+		cap = minf(cap, (at.y + Man.ANKLE.y + sqrt(maxf(leg_ * leg_ - flat * flat, 0.0)) - Man.HIP.y - _y) * w)
+	_low = lerpf(_low, clampf(cap, -0.2, 0.0), ease.call(45.0 if cap < _low else 9.0))
+	bob = minf(bob, _low)
 	var lean := 0.030 * amble * signf(speed) + 0.16 * fast
 	var frame := Transform3D(Basis(Vector3.UP, yaw), Vector3(pos.x, _y + bob, pos.z))
 	var pelvis := frame * Transform3D(Basis.IDENTITY, Vector3(sway, 0, 0)) * _turn_at(Man.man_joint(Man.PELVIS), Basis(Vector3.UP, sin(a) * 0.09 * amble + _twist * 0.2) * Basis(Vector3.BACK, sin(a - 0.4) * 0.035 * amble) * Basis(Vector3.RIGHT, -lean * 0.4))
@@ -278,8 +298,9 @@ func _leg(k: int, frame: Transform3D, pelvis: Transform3D, dt: float) -> void:
 	var l1 := Man.KNEE.distance_to(Man.ANKLE)
 	var bent := _reach(hip, ankle, l0, l1, fwd + frame.basis.x * s * 0.10)
 	var knee: Vector3 = bent[0]
+	f.short = ankle.distance_to(bent[1])
 	if f.down and dt > 0.0:
-		stretch = maxf(stretch, ankle.distance_to(bent[1]))
+		stretch = maxf(stretch, f.short)
 	ankle = bent[1]
 	if f.down and dt > 0.0 and f.has("was"):
 		slip = maxf(slip, (f.foot as Vector3).distance_to(f.was))
