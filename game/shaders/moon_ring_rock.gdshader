@@ -1,0 +1,84 @@
+shader_type spatial;
+render_mode unshaded, fog_disabled;
+// Everything hard in the rings: splinters of ice (r = 1), rocks (r = 0) and the loose boulders,
+// which wear a crust of ice. The light is worked out here; there are no shadows to draw.
+#include "res://shaders/moon_light.gdshaderinc"
+#include "res://shaders/moon_wake.gdshaderinc"
+uniform float bob = 0.18;  // how far they rise and sink, in metres
+uniform float crust = 0.0;  // 1 for the loose boulders and the stone you fly yourself
+uniform float warm = 0.0;  // how brightly its veins glow after a bump
+varying flat vec4 who;
+varying vec3 at;
+varying vec3 own;
+varying vec3 world_n;
+varying vec3 wake;
+
+void vertex() {
+	who = INSTANCE_CUSTOM;
+	own = VERTEX;
+	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float up = sin(clock * 0.4 + who.g * 40.0) * bob * (1.0 - crust);
+	at.y += up;
+	vec3 mid = MODEL_MATRIX[3].xyz;
+	wake = who.r > 0.5 || crust > 0.5 ? wake_on(mid, clock) * (who.r > 0.5 ? 1.0 : 0.35) : vec3(0.0);
+	world_n = mat3(MODEL_MATRIX) * NORMAL;
+	VERTEX = (inverse(MODEL_MATRIX) * vec4(at, 1.0)).xyz;
+}
+
+void fragment() {
+	if (too_close(at, CAMERA_POSITION_WORLD, FRAGCOORD.xy, 1.2, 4.0)) {
+		discard;
+	}
+	vec3 n = normalize(world_n);
+	vec3 view = normalize(CAMERA_POSITION_WORLD - at);
+	float facing = clamp(dot(n, view), 0.0, 1.0);
+	vec3 seed = who.gba * 37.0;
+	vec3 col;
+	if (who.r > 0.5) {
+		// ice: dark and deep where you look into it, bright along its edges
+		float cloudy = noise3(own * 5.0 + seed) * 0.6 + noise3(own * 17.0 + seed) * 0.4;
+		vec3 tilt = vec3(noise3(own * 9.0 + seed), noise3(own * 9.0 + seed + 5.0), noise3(own * 9.0 + seed + 11.0)) - 0.5;
+		vec3 m = normalize(n + tilt * 0.35);
+		vec3 deep = srgb(vec3(0.18, 0.322, 0.471));
+		vec3 core = srgb(vec3(0.663, 0.902, 1.0));
+		vec3 edge = srgb(vec3(0.91, 0.98, 1.0));
+		vec3 body = mix(deep, core, 0.35 + 0.6 * cloudy);
+		// light gets in on one side and comes out on the other
+		float through = pow(max(dot(-view, normalize(sun_dir + m * 0.5)), 0.0), 3.0);
+		float sun = max(dot(m, sun_dir), 0.0);
+		col = body * (all_light(at, m, 1.0) * 0.75 + space_light * 3.0);
+		col += core * sun_light * (through * 0.34 + pow(sun, 3.0) * 0.10);
+		// a cold glow from inside, so none of them is ever a dull grey card
+		col += mix(core, vec3(0.10, 0.42, 0.95), 0.55) * (0.05 + 0.16 * cloudy * cloudy) * glow_scale;
+		col += edge * pow(1.0 - facing, 3.5) * (0.22 * sun_light + earth_light * 1.6 + vec3(0.02));
+		vec3 h = normalize(sun_dir + view);
+		col += sun_light * pow(max(dot(m, h), 0.0), 90.0) * 0.9;
+		col += star_on(at, m) * 0.4 * core;
+		// whatever colour passed by stays in the ice for a while
+		col = mix(col, wake * (0.45 + 0.6 * cloudy + 0.7 * pow(1.0 - facing, 2.0)), clamp(max(wake.r, max(wake.g, wake.b)), 0.0, 0.85));
+	} else {
+		float g1 = noise3(own * 3.2 + seed);
+		float g2 = noise3(own * 8.5 + seed);
+		vec3 tilt = vec3(g2, noise3(own * 8.5 + seed + 7.0), noise3(own * 8.5 + seed + 13.0)) - 0.5;
+		vec3 fine = vec3(noise3(own * 27.0 + seed), noise3(own * 27.0 + seed + 7.0), noise3(own * 27.0 + seed + 13.0)) - 0.5;
+		n = normalize(n + tilt * 0.75 + fine * 0.35);
+		vec3 stone = mix(srgb(vec3(0.306, 0.322, 0.376)), srgb(vec3(0.482, 0.498, 0.549)), smoothstep(0.35, 0.65, g1 + n.y * 0.18));
+		stone *= 0.7 + 0.6 * g2;
+		float vein = 1.0 - smoothstep(0.0, 0.035, abs(noise3(own * 1.7 + seed + 3.0) - 0.5));
+		stone = mix(stone, srgb(vec3(0.761, 0.698, 0.6)), vein * 0.55 * smoothstep(0.4, 0.6, g1));
+		if (crust > 0.0) {
+			float cold = smoothstep(0.50, 0.60, noise3(own * 1.3 + seed * 2.0) + n.y * 0.10) * crust;
+			vec3 frost = srgb(vec3(0.549, 0.851, 0.973));
+			stone = mix(stone, frost * (0.35 + 0.5 * g2), cold * 0.8);
+			col = stone * all_light(at, n, 1.0);
+			vec3 h = normalize(sun_dir + view);
+			col += sun_light * pow(max(dot(n, h), 0.0), 40.0) * 0.35 * cold;
+			vec3 seam = mix(srgb(vec3(0.886, 0.718, 0.471)), srgb(vec3(0.298, 0.910, 0.816)), smoothstep(0.35, 0.65, noise3(own * 1.1 + seed)));
+			col += seam * vein * (0.10 + 1.1 * warm + who.a * 1.2) * glow_scale;
+		} else {
+			col = stone * all_light(at, n, 1.0);
+		}
+		col += wake * 0.12;
+	}
+	ALBEDO = min(col, vec3(1.6));
+}

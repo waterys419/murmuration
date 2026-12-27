@@ -12,6 +12,7 @@ var lap_t := 0.0
 var rain := 0.0
 var bell_time := -1.0
 var on := false
+var hush := false  # by the moon there is no marsh air and no chatter, only the wings
 var volume := 0.6
 var whoosh := 0.0   # how loud the wings are
 var pan := 0.0
@@ -96,7 +97,7 @@ func _process(dt: float) -> void:
 			k -= 1
 	if frames <= 0:
 		return
-	if rng.randf() < dt * (0.6 + chatter * 5.0):
+	if not hush and rng.randf() < dt * (0.6 + chatter * 5.0):
 		chirps.append([0.0, rng.randf_range(2200.0, 4200.0), rng.randf_range(-1.0, 1.0), 0.0,
 				rng.randf_range(0.04, 0.16), rng.randf_range(-0.8, 0.8), rng.randf_range(0.02, 0.06)])
 	var buf := PackedVector2Array()
@@ -107,7 +108,7 @@ func _process(dt: float) -> void:
 		# low marsh air
 		b1 += (wn - b1) * 0.02
 		b2 += (b1 - b2) * 0.05
-		var air := b2 * 0.9
+		var air := b2 * 0.9 if not hush else 0.0
 		# wings: band of noise that swells with the flock
 		cur_whoosh += (whoosh - cur_whoosh) * 0.0004
 		w1 += (wn - w1) * 0.18

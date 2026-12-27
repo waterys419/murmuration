@@ -2,13 +2,19 @@ extends RefCounted
 ## You, flying: one starling taken from the flock, or the falcon. Easy, forgiving flight:
 ## steer toward where you point, never stall, never crash. Land and walls are slid along.
 
-enum { NONE, BIRD, HAWK }
+enum { NONE, BIRD, HAWK, STAR, ASTEROID, SURPRISE }
 
 # cruise, fast, slow, dive speed, turn rate, how far it reaches out (body radius)
 const TUNE := {
 	BIRD: {"cruise": 13.0, "fast": 24.0, "slow": 7.0, "dive": 24.0, "turn": 1.05, "radius": 0.9},
 	HAWK: {"cruise": 17.0, "fast": 30.0, "slow": 10.0, "dive": 46.0, "turn": 0.8, "radius": 1.9},
+	# by the ringed moon: slower, gentler, and never steep
+	STAR: {"cruise": 14.0, "fast": 24.0, "slow": 6.0, "dive": 14.0, "turn": 0.85, "radius": 1.4, "pitch": 0.42, "bank": 0.0},
+	ASTEROID: {"cruise": 10.5, "fast": 18.0, "slow": 4.5, "dive": 10.5, "turn": 0.55, "radius": 1.9, "pitch": 0.42, "bank": 0.08, "gather": 0.65, "swing": 1.3},
+	SURPRISE: {"cruise": 11.0, "fast": 17.5, "slow": 5.5, "dive": 11.0, "turn": 0.5, "radius": 2.6, "pitch": 0.35, "bank": 0.34, "gather": 0.85, "swing": 1.5},
 }
+# The starling is a little calmer by the moon than over the marsh.
+const MOON_BIRD := {"turn": 0.95, "pitch": 0.42, "bank": 0.55}
 const MAX_PITCH := 0.436  # about 25 degrees of climb or descent from the keys
 const CLIMB_PITCH := 0.38
 const DIVE_PITCH := -0.95
@@ -26,10 +32,14 @@ var flap := 0.0
 var dive_t := 0.0
 var lowest := INF  # how close to the ground it ever came, for the self test
 var sense := 1.0  # steering sensitivity: scales how fast it turns
+var gentle := {}  # tighter limits on turning, leaning and climbing; empty everywhere but by the moon
+var push := 0.0  # a short push forward, on top of the speed you ask for
 
 
 func start(kind: int, at: Vector3, v: Vector3) -> void:
 	landing.reset()
+	push = 0.0
+	gentle = TUNE[kind] if kind >= STAR else {}
 	mode = kind
 	pos = at
 	var flat := Vector2(v.x, v.z)
@@ -77,13 +87,14 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 		want += 2.0
 	if diving:
 		want = tune.dive
-	speed = lerpf(speed, want, minf(dt * (1.6 if diving else 1.1), 1.0))
+	want += push
+	speed = lerpf(speed, want, minf(dt * (1.6 if diving else gentle.get("gather", 1.1)), 1.0))
 	# a dive keeps its speed for a moment after you pull out
 	speed = maxf(speed, 0.0)
 
 	# turning: gentle, with a soft lag so it feels like a bird; with no key it eases back to straight
-	var turn_goal := -clampf(steer.x, -1.0, 1.0) * float(tune.turn) * sense
-	turn_vel = lerpf(turn_vel, turn_goal, minf(dt * 2.0, 1.0))
+	var turn_goal := -clampf(steer.x, -1.0, 1.0) * float(gentle.get("turn", tune.turn)) * sense
+	turn_vel = lerpf(turn_vel, turn_goal, minf(dt * float(gentle.get("swing", 2.0)), 1.0))
 	var pitch_goal := clampf(steer.y, -1.0, 1.0) * MAX_PITCH
 	if up:
 		pitch_goal = maxf(pitch_goal, CLIMB_PITCH)
@@ -106,8 +117,12 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 	if pos.y > ground.ceiling - 40.0:
 		pitch_goal = minf(pitch_goal, -(pos.y - (ground.ceiling - 40.0)) / 60.0)
 	pitch = lerpf(pitch, clampf(pitch_goal, DIVE_PITCH, 0.85), minf(dt * (2.5 if diving else 1.2), 1.0))
+	if not gentle.is_empty():
+		pitch = clampf(pitch, -gentle.pitch, gentle.pitch)
 	yaw = wrapf(yaw + turn_vel * dt, -PI, PI)
 	bank = lerpf(bank, clampf(-turn_vel * speed * 0.045, -1.1, 1.1), minf(dt * 5.0, 1.0))
+	if not gentle.is_empty():
+		bank = clampf(bank, -gentle.bank, gentle.bank)
 	flap = lerpf(flap, 1.0 if (up or faster > 0.3 or pitch > 0.25) and not diving else 0.0, minf(dt * 4.0, 1.0))
 	_update_vel()
 	move(dt, ground)
