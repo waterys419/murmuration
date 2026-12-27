@@ -317,7 +317,9 @@ func _plants(in_town: Node3D) -> void:
 
 
 # The hour, from the sky: how the far rocks fade into the air.
-func light(air: Color, fade: float, day: float) -> void:
+func light(air: Color, fade: float, day: float, sun_dir: Vector3, sun: Color) -> void:
+	rock_mat.set_shader_parameter("sun_dir", sun_dir)
+	rock_mat.set_shader_parameter("sun_col", sun)
 	rock_mat.set_shader_parameter("air", air)
 	rock_mat.set_shader_parameter("fade", fade)
 	plant_mat.set_shader_parameter("day", day)

@@ -8,8 +8,11 @@ const Dust := preload("res://west_dust.gd")
 const Rig := preload("res://horse_rig.gd")
 const Wild := preload("res://west_wild.gd")
 const Train := preload("res://west_train.gd")
+const Lawman := preload("res://west_lawman.gd")
 const Ear := preload("res://west_sound.gd")
 const Ground := preload("res://ground.gd")
+const VERSION := 2  # shown in the menu of the test build
+const Sight := preload("res://west_sight.gd")
 const NAME := "Dry Feather"
 const S := West.SCALE
 const LIMIT := 430.0  # how far out you may go, for birds and for the horse
@@ -58,6 +61,9 @@ var dust: Node3D
 var horse: Node3D
 var ear: Node
 var train: Node3D
+var law: Node
+var man_mat := ShaderMaterial.new()
+var gun_mat := ShaderMaterial.new()
 var ground: RefCounted
 var desert: RefCounted
 var wood_mat := ShaderMaterial.new()
@@ -163,6 +169,11 @@ func build(main: Node3D) -> void:
 	horse.town = west
 	town.add_child(horse)
 	horse.put(Vector3(1.0, 0, 3.0), 0.4)
+	man_mat.shader = preload("res://shaders/sheriff.gdshader")
+	gun_mat.shader = man_mat.shader
+	law = Lawman.new()
+	add_child(law)
+	law.build(self, gun_mat, man_mat)
 	west.train = train
 	dust = Dust.new()
 	out_there.add_child(dust)
@@ -365,8 +376,9 @@ func enter(yes: bool) -> void:
 		_slow = 0.0
 		set_dust(dust_level, false)
 	else:
-		if riding:
+		if busy():
 			stop_ride(false)
+		law.settle()
 		for key in _kept:
 			if key in env:
 				env.set(key, _kept[key])
@@ -448,7 +460,10 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float) -> void:
 		lamps[i].light_energy = (0.7 + 1.5 * glow) * (0.93 + 0.07 * sin(clock * 9.0 + i * 2.0) * sin(clock * 5.3 + i))
 	horse_mat.set_shader_parameter("fill", 0.26 * dim * (0.4 if float(p.stars) > 0.5 else 1.0))
 	horse_mat.set_shader_parameter("clock", clock)
-	desert.light(env.fog_light_color.lerp(p.horizon, 0.25), st if dust_level > Dust.NONE else 0.0, dim)
+	for mat in [man_mat, gun_mat]:
+		mat.set_shader_parameter("fill", 0.26 * dim * (0.4 if float(p.stars) > 0.5 else 1.0))
+	law.feather_mat.set_shader_parameter("day", dim * (0.4 if float(p.stars) > 0.5 else 1.0))
+	desert.light(env.fog_light_color.lerp(p.horizon, 0.5), st if dust_level > Dust.NONE else 0.0, dim, sd, (p.horizon as Color).lerp(p.sun, 0.4) * dim)
 	grass_mat.set_shader_parameter("clock", clock)
 	grass_mat.set_shader_parameter("wind", dust.gust + wind * 0.4)
 
@@ -467,7 +482,8 @@ func step(dt: float) -> void:
 		_wander(dt)
 	horse.step(dt)
 	_keep_in(dt)
-	train.step(dt, [horse.pos])
+	law.step(dt)
+	train.step(dt, [horse.pos, law.man.pos])
 	var v: Vector3 = horse.forward() * horse.speed * S
 	horse_mat.set_shader_parameter("flow", Vector3(0, 0.012, 0.030).rotated(Vector3.UP, horse.yaw) * clampf(absf(horse.speed), 0.0, 11.0) + Dust.WIND * 0.03 * dust.gust)
 	for s in horse.steps:
@@ -543,6 +559,14 @@ func _flock(dt: float) -> void:
 		var lag := Vector2(f.center.x - ahead.x, f.center.z - ahead.z).length()
 		f.hurry = lerpf(f.hurry, 1.0 + 0.45 * smoothstep(3.0, 10.0, horse.speed) + 0.5 * smoothstep(35.0, 120.0, lag), minf(dt, 1.0))
 		f.lift = move_toward(f.lift, 27.0, dt * 4.0)
+	elif law.on:
+		# over the street in front of him, where he can see them
+		var a: float = law.cam_yaw
+		var ahead: Vector3 = West.to_world(law.man.pos) - Vector3(sin(a), 0, cos(a)) * 62.0
+		f.follow = f.follow.move_toward(Vector3(ahead.x, 0, ahead.z), dt * 16.0)
+		f.roam = move_toward(f.roam, 0.45, dt * 0.2)
+		f.hurry = move_toward(f.hurry, 1.0, dt * 0.2)
+		f.lift = move_toward(f.lift, 30.0, dt * 4.0)
 	else:
 		f.follow = f.follow.move_toward(Vector3.ZERO, dt * 12.0)
 		f.roam = move_toward(f.roam, 0.8, dt * 0.1)
@@ -684,9 +708,13 @@ func start_ride() -> void:
 		return
 	if m.menu.visible:
 		m.toggle_menu()
-	was_flying = m.pilot.mode
-	m.soft_cut()
-	m.stop_flying()
+	if law.on:
+		m.soft_cut()
+		law.stop()
+	else:
+		was_flying = m.pilot.mode
+		m.soft_cut()
+		m.stop_flying()
 	riding = true
 	going = false
 	rest = 4.0
@@ -700,19 +728,52 @@ func start_ride() -> void:
 	m.show_ride_hint()
 
 
-# Off his back: you are the bird again, or the watcher you were before.
-func stop_ride(back := true) -> void:
-	if not riding:
+# Down from the sky or the saddle into the sheriff's boots.
+func start_law() -> void:
+	if not here or law.on:
 		return
+	if m.menu.visible:
+		m.toggle_menu()
+	if riding:
+		m.soft_cut()
+		_let_go()
+	else:
+		was_flying = m.pilot.mode
+		m.soft_cut()
+		m.stop_flying()
+	m.look_yaw = 0.0
+	m.look_pitch = 0.0
+	law.start()
+	m.show_ride_hint()
+
+
+# Is one of the two you?
+func busy() -> bool:
+	return riding or law.on
+
+
+func _let_go() -> void:
 	riding = false
 	horse.go = 0.0
 	horse.steer = 0.0
 	going = false
 	_doing = 0
 	rest = 5.0
+
+
+# Off his back, or out of his boots: you are the bird again, or the watcher you were before.
+func stop_ride(back := true) -> void:
+	if not busy():
+		return
+	if riding:
+		_let_go()
+	else:
+		law.stop()
 	if not back:
 		return
 	m.soft_cut()
+	m.look_yaw = 0.0
+	m.look_pitch = 0.0
 	if was_flying != m.Pilot.NONE:
 		m.start_flying(was_flying)
 		m._place_camera(1.0)
@@ -730,6 +791,13 @@ func switch() -> void:
 		stop_ride()
 	else:
 		start_ride()
+
+
+func switch_law() -> void:
+	if law.on:
+		stop_ride()
+	else:
+		start_law()
 
 
 func _ride_input(dt: float) -> void:
@@ -765,11 +833,16 @@ func jump() -> void:
 func rear() -> void:
 	if riding:
 		horse.rear()
+	elif law.on:
+		law.reload()
 
 
 # The riding camera: level, and slow to turn. It keeps the horse in the same place in the picture
 # and never copies his bounce, his lean, his jumps or his rearing.
 func camera(dt: float) -> void:
+	if law.on:
+		law.camera(dt)
+		return
 	var snap := dt >= 1.0
 	if snap:
 		cam_yaw = horse.yaw

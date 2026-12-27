@@ -1,6 +1,6 @@
 extends Node
 ## The sounds of Dry Feather, each from its own place: wind, signs that creak where they hang, hooves
-## on dirt and on wood, the church bell, a train far away, and a piano behind the saloon doors.
+## on dirt and on wood, boots, the church bell, the train, the sheriff's gun, and a piano behind the saloon doors.
 ## The sounds are made by tools/west_sounds.py. To change the piano or the town's song without
 ## building anything, put saloon-piano.mp3 or high-prairie.mp3 beside the game.
 
@@ -14,7 +14,14 @@ var place: Node
 var wind := AudioStreamPlayer.new()
 var gale := AudioStreamPlayer.new()
 var piano := AudioStreamPlayer3D.new()
-var whistle := AudioStreamPlayer.new()
+var whistle := AudioStreamPlayer3D.new()
+var engine: Array[AudioStreamPlayer3D] = []  # puffs, taking turns
+var steam := AudioStreamPlayer3D.new()
+var engine_bell := AudioStreamPlayer3D.new()
+var boots: Array[AudioStreamPlayer3D] = []
+var bangs: Array[AudioStreamPlayer3D] = []
+var small: Array[AudioStreamPlayer3D] = []  # thuds, feathers, the click of loading
+var kept := {}  # every short sound by name
 var ring := AudioStreamPlayer3D.new()
 var hooves: Array[AudioStreamPlayer3D] = []
 var creaks: Array[AudioStreamPlayer3D] = []
@@ -24,7 +31,7 @@ var squeaks: Array[AudioStream] = []
 var bus := 0
 var here := false
 var piano_k := 0.0  # how near the piano is, 0 to 1
-var heard := {"dirt": 0, "wood": 0, "creak": 0, "whistle": 0, "bell": 0}  # for the self test
+var heard := {"dirt": 0, "wood": 0, "creak": 0, "whistle": 0, "bell": 0, "chuff": 0, "shot": 0, "boot": 0}  # for the self test
 var own_song: AudioStream  # one put beside the game
 var _train_wait := 40.0
 var _hoof_i := 0
@@ -45,7 +52,22 @@ func build(from: Node) -> void:
 		squeaks.append(load("res://west_sounds/creak_%d.wav" % k))
 	_flat(wind, _round(load("res://west_sounds/wind.wav")))
 	_flat(gale, _round(load("res://west_sounds/storm.wav")))
-	_flat(whistle, load("res://west_sounds/whistle.wav"))
+	_set_at(whistle, load("res://west_sounds/whistle.wav"), 120.0)
+	_set_at(steam, load("res://west_sounds/steam.wav"), 14.0)
+	_set_at(engine_bell, load("res://west_sounds/train_bell.wav"), 20.0)
+	for file in ["chuff", "boot_dirt", "boot_wood"]:
+		for k in 4:
+			kept["%s_%d" % [file, k]] = load("res://west_sounds/%s_%d.wav" % [file, k])
+	for file in ["shot", "thud"]:
+		for k in 3:
+			kept["%s_%d" % [file, k]] = load("res://west_sounds/%s_%d.wav" % [file, k])
+	for file in ["pof", "reload"]:
+		kept[file] = load("res://west_sounds/%s.wav" % file)
+	for list in [[engine, 4, 16.0], [boots, 4, 9.0], [bangs, 4, 45.0], [small, 5, 26.0]]:
+		for k in int(list[1]):
+			var p := AudioStreamPlayer3D.new()
+			_set_at(p, null, list[2])
+			list[0].append(p)
 	var tune := _beside(PIANO)
 	_set_at(piano, tune if tune else _round(load("res://west_sounds/piano.wav")), 40.0)
 	piano.attenuation_model = AudioStreamPlayer3D.ATTENUATION_DISABLED  # its nearness is worked out below
@@ -103,10 +125,10 @@ func enter(yes: bool) -> void:
 	if yes:
 		for p in [wind, gale, piano]:
 			p.play()
-		_train_wait = rng.randf_range(30.0, 60.0)
+		_train_wait = 12.0
 	else:
 		piano_k = 0.0
-		for p in [wind, gale, piano, whistle, ring] + hooves + creaks:
+		for p in [wind, gale, piano, whistle, ring, steam, engine_bell] + hooves + creaks + engine + boots + bangs + small:
 			p.stop()
 		AudioServer.set_bus_mute(bus, true)
 
@@ -123,19 +145,76 @@ func step(dt: float) -> void:
 	wind.pitch_scale = 0.94 + 0.1 * clampf(gust, 0.0, 1.2)
 	gale.volume_db = linear_to_db(maxf(storm, 0.0001)) - 7.0
 	# the piano: only near the saloon, and duller through the wall when you are off to one side
-	var ears: Vector3 = place.cam_at if place.riding else (place.m.pilot.pos if place.m.pilot.mode != 0 else eye)
+	var ears: Vector3 = place.cam_at if place.riding else West.to_world(place.law.man.pos) if place.law.on else (place.m.pilot.pos if place.m.pilot.mode != 0 else eye)
 	var d := ears.distance_to(piano.position) / West.SCALE
 	piano_k = lerpf(piano_k, 1.0 - smoothstep(PIANO_NEAR, PIANO_FAR, d), minf(dt * 2.5, 1.0))
 	piano.volume_db = linear_to_db(maxf(piano_k * piano_k, 0.0001)) - 7.0
 	piano.stream_paused = piano_k < 0.004
-	_train_wait -= dt
-	if _train_wait <= 0.0:
-		_train_wait = rng.randf_range(120.0, 230.0)
-		whistle.volume_db = -19.0
-		whistle.pitch_scale = rng.randf_range(0.95, 1.02)
-		whistle.play()
-		heard.whistle += 1
+	_train(dt)
 	_creak_rest -= dt
+
+
+# The train says when it puffs, whistles and rings; here it is heard from where it is.
+func _train(dt: float) -> void:
+	_train_wait -= dt
+	var t: Node3D = place.train
+	var at := West.to_world(t.cars[0].pos) + Vector3(0, 6, 0)
+	whistle.position = at
+	steam.position = at
+	engine_bell.position = at
+	for word: String in t.calls:
+		match word:
+			"chuff":
+				var k: float = clampf(t.speed / 8.5, 0.0, 1.0)
+				_next(engine, kept["chuff_%d" % (heard.chuff % 4)], at, lerpf(-9.0, -13.0, k), lerpf(0.88, 1.10, k))
+				heard.chuff += 1
+			"whistle":
+				if _train_wait <= 0.0:  # now and then, not at every road
+					_train_wait = 55.0
+					whistle.volume_db = -17.0
+					whistle.pitch_scale = rng.randf_range(0.97, 1.02)
+					whistle.play()
+					heard.whistle += 1
+			"bell":
+				engine_bell.volume_db = -17.0
+				engine_bell.play()
+			"stop":
+				steam.volume_db = -13.0
+				steam.play()
+	t.calls.clear()
+
+
+# The next free one of a few players plays a sound at a place.
+func _next(list: Array[AudioStreamPlayer3D], stream: AudioStream, at: Vector3, loud: float, pitch: float) -> void:
+	var p: AudioStreamPlayer3D = list.pop_front()
+	list.append(p)
+	p.stream = stream
+	p.position = at
+	p.volume_db = loud
+	p.pitch_scale = pitch
+	p.play()
+
+
+func boot(at: Vector3, hard: float, on_wood: bool) -> void:
+	_next(boots, kept["%s_%d" % ["boot_wood" if on_wood else "boot_dirt", rng.randi() % 4]], at, lerpf(-19.0, -11.0, clampf(hard, 0.0, 1.0)), rng.randf_range(0.93, 1.07))
+	heard.boot += 1
+
+
+func shot(at: Vector3) -> void:
+	_next(bangs, kept["shot_%d" % (rng.randi() % 3)], at, -8.0, rng.randf_range(0.95, 1.05))
+	heard.shot += 1
+
+
+func thud(at: Vector3) -> void:
+	_next(small, kept["thud_%d" % (rng.randi() % 3)], at, -10.0, rng.randf_range(0.9, 1.15))
+
+
+func pof(at: Vector3) -> void:
+	_next(small, kept["pof"], at, -7.0, rng.randf_range(0.9, 1.15))
+
+
+func reload(at: Vector3) -> void:
+	_next(small, kept["reload"], at, -15.0, 1.0)
 
 
 # How much the town's song steps back for the piano, 1 for not at all.

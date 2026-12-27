@@ -5,6 +5,8 @@ render_mode cull_back;
 #include "res://shaders/snow_fx.gdshaderinc"
 uniform vec3 air : source_color = vec3(0.9, 0.7, 0.45);
 uniform float fade = 0.0;  // extra haze when dust is in the air
+uniform vec3 sun_dir = vec3(0.6, 0.3, -0.7);
+uniform vec3 sun_col : source_color = vec3(1.0, 0.8, 0.55);
 varying vec3 wpos;
 varying vec3 wn;
 varying float far;
@@ -45,5 +47,7 @@ void fragment() {
 	// air between: blue-gold haze, thickest low down
 	float k = 1.0 - exp(-dist * (0.00105 + 0.0042 * fade));
 	k = clamp(k + 0.25 * exp(-max(wpos.y, 0.0) * 0.022) * smoothstep(250.0, 900.0, dist), 0.0, 0.97);
-	FOG = vec4(air, k);
+	float toward = max(dot(normalize(wpos - CAMERA_POSITION_WORLD), sun_dir), 0.0);
+	vec3 lit_air = mix(air, sun_col, 0.75 * pow(toward, 3.0)) * (1.0 + 0.55 * pow(toward, 6.0));
+	FOG = vec4(lit_air, clamp(k + 0.22 * pow(toward, 4.0) * smoothstep(300.0, 900.0, dist), 0.0, 0.97));
 }

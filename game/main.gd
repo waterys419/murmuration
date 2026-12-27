@@ -89,7 +89,7 @@ var calm: Node  # the three calm places and their quiet touches
 var west: Node  # Dry Feather, its dust and the horse
 var dust_buttons: Array[Button] = []
 var dust_row: HBoxContainer
-var ride_btn: Button
+var ride_btn: HBoxContainer  # the horse and the sheriff
 var water_plane: MeshInstance3D
 var mirror_flock: Array[MultiMeshInstance3D] = []
 var falcon_wanted := true  # what the menu switch says; the calm places keep the falcon away
@@ -238,7 +238,7 @@ func _ready() -> void:
 		set_place(WEST)
 		fade_rect.visible = false
 		sound_btn.button_pressed = true
-		_say("late afternoon in Dry Feather.   Press H to ride", 1.5)
+		_say("late afternoon in Dry Feather.   Press H to ride, G to be the sheriff", 1.5)
 	if test_mode:
 		var tr: Node = load("res://selftest.gd").new()
 		add_child(tr)
@@ -996,7 +996,7 @@ func _process(dt: float) -> void:
 
 	# cursor and wind: the mouse alone does nothing; a click puffs, holding blows. None while you fly.
 	var flying := pilot.mode != Pilot.NONE
-	var busy: bool = flying or west.riding
+	var busy: bool = flying or west.busy()
 	puff = maxf(puff - dt, 0.0)
 	var pad_wind := (pad_a or pad_rt) and not busy
 	var aim := get_viewport().get_visible_rect().get_center() if pad_wind else mouse
@@ -1073,7 +1073,7 @@ func _process(dt: float) -> void:
 
 
 func _place_camera(dt: float) -> void:
-	if west.riding:
+	if west.busy():
 		west.camera(dt)
 		return
 	if pilot.mode != Pilot.NONE:
@@ -1111,7 +1111,7 @@ func _place_camera(dt: float) -> void:
 func start_flying(kind: int) -> void:
 	if menu.visible:
 		toggle_menu()
-	if west.riding:
+	if west.busy():
 		west.stop_ride(false)
 		end_ride_hint()
 	if pilot.mode == kind:
@@ -1178,7 +1178,10 @@ func stop_flying() -> void:
 
 # The horse and his rider, in Dry Feather only.
 func show_ride_hint() -> void:
-	hint.text = DryFeather.RIDE_PAD if pad_active else DryFeather.RIDE_HINT
+	if west.law.on:
+		hint.text = west.law.PAD if pad_active else west.law.HINT
+	else:
+		hint.text = DryFeather.RIDE_PAD if pad_active else DryFeather.RIDE_HINT
 	if hint_tween:
 		hint_tween.kill()
 	hint.modulate.a = 0.0
@@ -1217,8 +1220,8 @@ func show_dust() -> void:
 
 
 func _presence_state() -> String:
-	if west and west.riding:
-		return "riding The Horse With No Name"
+	if west and west.busy():
+		return "riding The Horse With No Name" if west.riding else "keeping the peace as the sheriff"
 	match pilot.mode:
 		Pilot.BIRD: return "flying as the brightest star"
 		Pilot.HAWK: return "flying as the hawk"
@@ -1542,7 +1545,7 @@ func _use_pad(active: bool) -> void:
 	if pilot.mode != Pilot.NONE:
 		_show_fly_hint()
 		return
-	if west.riding:
+	if west.busy():
 		show_ride_hint()
 		return
 	hint.text = PAD_HINT if active else MOUSE_HINT
@@ -1572,7 +1575,7 @@ func _walk(delta: Vector2) -> void:
 
 
 func _move_pad(dt: float) -> void:
-	if menu.visible or pilot.mode != Pilot.NONE or west.riding:
+	if menu.visible or pilot.mode != Pilot.NONE or west.busy():
 		return
 	var walk := _stick(pad_walk)
 	var look := _stick(pad_look)
@@ -1587,7 +1590,7 @@ func _move_pad(dt: float) -> void:
 
 
 func _release_gust(aim: Vector2) -> void:
-	if not menu.visible and pilot.mode == Pilot.NONE and not west.riding and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
+	if not menu.visible and pilot.mode == Pilot.NONE and not west.busy() and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
 		var rd := cam.project_ray_normal(aim)
 		flock.add_wave(cam.global_position + rd * cam.global_position.distance_to(flock.center))
 
@@ -1621,7 +1624,10 @@ func _input(e: InputEvent) -> void:
 			JOY_AXIS_RIGHT_X: pad_look.x = e.axis_value
 			JOY_AXIS_RIGHT_Y: pad_look.y = e.axis_value
 			JOY_AXIS_TRIGGER_RIGHT:
+				var pulled := pad_rt
 				pad_rt = e.axis_value > (0.2 if pad_rt else 0.35)
+				if pad_rt and not pulled and west.law.on:
+					west.law.shoot()
 				pad_rt_v = clampf((e.axis_value - 0.1) / 0.9, 0.0, 1.0)
 			JOY_AXIS_TRIGGER_LEFT:
 				pad_lt_v = clampf((e.axis_value - 0.1) / 0.9, 0.0, 1.0)
@@ -1635,16 +1641,19 @@ func _input(e: InputEvent) -> void:
 			JOY_BUTTON_B:
 				if menu.visible:
 					toggle_menu()
-				elif west.riding:
+				elif west.busy():
 					get_off()
 				elif pilot.mode != Pilot.NONE:
 					stop_flying()
 			JOY_BUTTON_BACK:
 				if west.here and not menu.visible:
 					west.switch()
+			JOY_BUTTON_DPAD_UP:
+				if west.here and not menu.visible:
+					west.switch_law()
 			JOY_BUTTON_Y: save_clip()
 			JOY_BUTTON_X:
-				if west.riding:
+				if west.busy():
 					west.rear()
 				else:
 					_land_button()
@@ -1663,9 +1672,9 @@ func get_off() -> void:
 
 
 func _unhandled_input(e: InputEvent) -> void:
-	var flying: bool = pilot.mode != Pilot.NONE or west.riding
+	var flying: bool = pilot.mode != Pilot.NONE or west.busy()
 	if e.is_action_pressed("ui_cancel"):
-		if west.riding and not menu.visible:
+		if west.busy() and not menu.visible:
 			get_off()
 		elif flying and not menu.visible:
 			stop_flying()
@@ -1677,13 +1686,15 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_F: toggle_fullscreen()
 			KEY_F9: save_clip()
 			KEY_L: _land_button()
-			KEY_H, KEY_R when west.here and not menu.visible:
+			KEY_H, KEY_R, KEY_G when west.here and not menu.visible:
 				if e.keycode == KEY_H:
 					west.switch()
+				elif e.keycode == KEY_G:
+					west.switch_law()
 				else:
 					west.rear()
 			KEY_W, KEY_SPACE, KEY_UP, KEY_S, KEY_DOWN, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT, KEY_SHIFT, KEY_CTRL:
-				if west.riding:
+				if west.busy():
 					if e.keycode == KEY_SPACE and not menu.visible:
 						west.jump()
 				elif flying and not menu.visible:
@@ -1696,14 +1707,14 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_2, KEY_KP_2: start_flying(Pilot.HAWK)
 			KEY_3, KEY_KP_3: start_drift()
 			KEY_0, KEY_KP_0:
-				if west.riding:
+				if west.busy():
 					get_off()
 				else:
 					stop_flying()
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		mouse_idle = 0.0
-		if Input.mouse_mode == Input.MOUSE_MODE_HIDDEN:
+		if Input.mouse_mode == Input.MOUSE_MODE_HIDDEN and not west.law.on:
 			Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if rdrag and not flying:
 			_walk(e.relative)
@@ -1718,6 +1729,8 @@ func _unhandled_input(e: InputEvent) -> void:
 		if e.button_index == MOUSE_BUTTON_LEFT:
 			# one click is one puff of wind, never full screen; F and the menu do that now
 			lhold = e.pressed
+			if e.pressed and west.law.on:
+				west.law.shoot()
 			if e.pressed and not flying and not menu.visible:
 				puff = PUFF
 				flock.gust = maxf(flock.gust, 30.0)
@@ -1729,7 +1742,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			recentre_camera()
 		elif (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN) and e.pressed:
 			var k := 0.92 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.08
-			if west.riding:
+			if west.law.on:
+				west.law.dist = clampf(west.law.dist * k, 4.4, 11.0)
+			elif west.riding:
 				west.ride_dist = clampf(west.ride_dist * k, 6.0, 20.0)
 			elif flying:
 				var near := 3.0 if pilot.mode == Pilot.BIRD else 6.0
@@ -1783,6 +1798,13 @@ func _full_text() -> void:
 		full_btn.text = "back to a window" if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN else "full screen"
 
 
+# In Dry Feather the menu has two more rows. If it is taller than the window it shrinks to fit.
+func _fit_menu() -> void:
+	var room := get_viewport().get_visible_rect().size.y - 12.0
+	menu.pivot_offset = menu.size * 0.5
+	menu.scale = Vector2.ONE * (minf(1.0, room / maxf(menu.size.y, 1.0)) if west.here else 1.0)
+
+
 func toggle_menu() -> void:
 	menu.visible = not menu.visible
 	clips.paused = menu.visible
@@ -1791,6 +1813,7 @@ func toggle_menu() -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	mouse_idle = 0.0
 	if menu.visible:
+		_fit_menu.call_deferred()
 		hint_tween.kill()
 		hint.modulate.a = 0.0
 	elif pad_active:
@@ -1954,6 +1977,9 @@ func _build_ui() -> void:
 	hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hint.modulate.a = 0.0
 	root.add_child(hint)
+	var sight := DryFeather.Sight.new()
+	sight.law = west.law
+	root.add_child(sight)
 	menu = PanelContainer.new()
 	menu.set_anchors_preset(Control.PRESET_CENTER)
 	menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -1973,6 +1999,8 @@ func _build_ui() -> void:
 	vb.add_child(title)
 	var line := Label.new()
 	line.text = LINE
+	if ProjectSettings.get_setting("application/config/name") != "Murmuration" and not test_mode:
+		line.text = "Dry Feather, test version %d" % DryFeather.VERSION
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	line.add_theme_font_override("font", italic)
@@ -2120,9 +2148,14 @@ func _build_ui() -> void:
 	_button(fly, "fly as the hawk", func(): start_flying(Pilot.HAWK))
 	drift_btn = _button(fly, "just drift", func(): start_drift())
 	drift_btn.visible = false
-	ride_btn = _button(fly, "ride The Horse With No Name", func(): west.start_ride())
-	ride_btn.visible = false
 	vb.add_child(fly)
+	ride_btn = HBoxContainer.new()
+	ride_btn.alignment = BoxContainer.ALIGNMENT_CENTER
+	ride_btn.add_theme_constant_override("separation", 12)
+	_button(ride_btn, "ride The Horse With No Name", func(): west.start_ride())
+	_button(ride_btn, "be the sheriff", func(): west.start_law())
+	ride_btn.visible = false
+	vb.add_child(ride_btn)
 	vb.add_child(_gap(2))
 
 	var bottom := HBoxContainer.new()

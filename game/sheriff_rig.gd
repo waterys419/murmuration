@@ -31,6 +31,7 @@ var stride := 0.0
 var feet: Array[Dictionary] = []
 var steps: Array = []
 var slip := 0.0
+var stretch := 0.0  # how far short of its place a boot on the ground ever came, for the self test
 var _t := 0.0
 var _draw := 0.0
 var _aim := Vector3.FORWARD
@@ -277,6 +278,8 @@ func _leg(k: int, frame: Transform3D, pelvis: Transform3D, dt: float) -> void:
 	var l1 := Man.KNEE.distance_to(Man.ANKLE)
 	var bent := _reach(hip, ankle, l0, l1, fwd + frame.basis.x * s * 0.10)
 	var knee: Vector3 = bent[0]
+	if f.down and dt > 0.0:
+		stretch = maxf(stretch, ankle.distance_to(bent[1]))
 	ankle = bent[1]
 	if f.down and dt > 0.0 and f.has("was"):
 		slip = maxf(slip, (f.foot as Vector3).distance_to(f.was))
