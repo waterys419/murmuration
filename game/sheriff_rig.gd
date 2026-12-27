@@ -3,6 +3,7 @@ extends Node3D
 ## draws his six-shooter and points it. Like horse_rig.gd, all in the town's metres.
 
 const Man := preload("res://sheriff.gd")
+const Edge := preload("res://edge.gd")
 const WALK := 1.45
 const RUN := 4.3
 const BACK := 0.95
@@ -17,6 +18,8 @@ var mat: ShaderMaterial
 var pos := Vector3.ZERO
 var yaw := 0.0
 var speed := 0.0
+var edge := Edge.new()
+var fence := INF  # how far from the middle of the town he may go, in metres
 var turn := 0.0
 var go := 0.0
 var run := false
@@ -112,6 +115,13 @@ func step(dt: float) -> void:
 	speed = move_toward(speed, want, dt * (4.2 if absf(want) > absf(speed) else 6.0))
 	var v := absf(speed)
 	var goal := -clampf(steer, -1.0, 1.0) * lerpf(2.1, 1.7, smoothstep(1.5, 4.0, v))
+	if town:
+		# at the edge of the prairie he comes round by himself
+		var c: Vector3 = pos - town.MIDDLE
+		goal = edge.turn(c.x, c.z, yaw if speed >= 0.0 else yaw + PI, v, fence, goal, 1.4)
+		var room := Edge.soften(c.x, c.z, forward() * speed, fence).length()
+		if room < v * 0.999:
+			speed = signf(speed) * maxf(room, 0.12)
 	turn = lerpf(turn, goal, minf(dt * 6.0, 1.0))
 	yaw = wrapf(yaw + turn * dt, -PI, PI)
 	var old := pos

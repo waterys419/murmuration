@@ -18,7 +18,9 @@ const MOON_BIRD := {"turn": 0.95, "pitch": 0.42, "bank": 0.55}
 const MAX_PITCH := 0.436  # about 25 degrees of climb or descent from the keys
 const CLIMB_PITCH := 0.38
 const DIVE_PITCH := -0.95
+const Edge := preload("res://edge.gd")
 
+var edge := Edge.new()
 var landing := preload("res://landing.gd").new()
 var mode := NONE
 var pos := Vector3.ZERO
@@ -50,6 +52,7 @@ func start(kind: int, at: Vector3, v: Vector3) -> void:
 	speed = clampf(v.length(), TUNE[kind].slow, TUNE[kind].fast)
 	turn_vel = 0.0
 	dive_t = 0.0
+	edge.side = 0.0
 	_update_vel()
 
 
@@ -94,7 +97,7 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 
 	# turning: gentle, with a soft lag so it feels like a bird; with no key it eases back to straight
 	var turn_goal := -clampf(steer.x, -1.0, 1.0) * float(gentle.get("turn", tune.turn)) * sense
-	turn_vel = lerpf(turn_vel, turn_goal, minf(dt * float(gentle.get("swing", 2.0)), 1.0))
+	var swing := float(gentle.get("swing", 2.0))
 	var pitch_goal := clampf(steer.y, -1.0, 1.0) * MAX_PITCH
 	if up:
 		pitch_goal = maxf(pitch_goal, CLIMB_PITCH)
@@ -107,13 +110,20 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 	var rise: float = ground.height(ahead.x, ahead.z) + radius + 2.0 - pos.y
 	if rise > 0.0:
 		pitch_goal = maxf(pitch_goal, atan2(rise, maxf(speed * 0.9, 6.0)) * (0.6 if diving else 1.0))
-	# keep within the world: a gentle turn back toward the middle, and down from the clouds
+	# the edge of the world: with your hands off it turns gently for home, and however you steer you
+	# only ever slide along it
 	var r := Vector2(pos.x, pos.z).length()
 	var soft: float = ground.limit * 0.86
 	if r > soft:
-		var home := atan2(pos.x, pos.z)  # the yaw that faces the middle
-		var k := smoothstep(soft, ground.limit, r)
-		turn_vel = lerpf(turn_vel, clampf(angle_difference(yaw, home) * 2.0, -1.8, 1.8), minf(dt * 4.0 * k, 1.0))
+		if absf(steer.x) < 0.05:
+			var home := atan2(pos.x, pos.z)  # the yaw that faces the middle
+			turn_goal = clampf(angle_difference(yaw, home) * 0.8, -0.5, 0.5) * smoothstep(soft, ground.limit, r)
+		var brisk := maxf(float(gentle.get("turn", tune.turn)) * 1.25, 0.8)
+		var held := edge.turn(pos.x, pos.z, yaw, speed * cos(pitch), ground.limit, turn_goal, brisk)
+		if held != turn_goal:
+			swing = 5.0
+			turn_goal = held
+	turn_vel = lerpf(turn_vel, turn_goal, minf(dt * swing, 1.0))
 	if pos.y > ground.ceiling - 40.0:
 		pitch_goal = minf(pitch_goal, -(pos.y - (ground.ceiling - 40.0)) / 60.0)
 	pitch = lerpf(pitch, clampf(pitch_goal, DIVE_PITCH, 0.85), minf(dt * (2.5 if diving else 1.2), 1.0))
@@ -125,6 +135,7 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 		bank = clampf(bank, -gentle.bank, gentle.bank)
 	flap = lerpf(flap, 1.0 if (up or faster > 0.3 or pitch > 0.25) and not diving else 0.0, minf(dt * 4.0, 1.0))
 	_update_vel()
+	vel = Edge.soften(pos.x, pos.z, vel, ground.limit)
 	move(dt, ground)
 
 
@@ -155,15 +166,19 @@ func move(dt: float, ground: RefCounted) -> void:
 				p = along_z
 				vel.x = 0.0
 			else:
-				p = Vector3(old.x, maxf(p.y, old.y), old.z)
+				p = Vector3(old.x, maxf(p.y, old.y + 9.0 * dt), old.z)  # caught in a corner: up and over
 				vel.x = 0.0
 				vel.z = 0.0
 			p.y = maxf(p.y, ground.height(p.x, p.z) + radius)
-			# turn the heading to run along the wall, so steering picks up from there
+			# bring the heading round to run along the wall, quickly but never at a jerk
 			var flat := Vector2(vel.x, vel.z)
 			if flat.length() > 0.5:
-				yaw = atan2(-flat.x, -flat.y)
+				yaw = wrapf(rotate_toward(yaw, atan2(-flat.x, -flat.y), dt * 2.6), -PI, PI)
 		if vel.y < 0.0 and p.y >= floor_y - 0.01:
 			pitch = maxf(pitch, 0.0)
+	r = Vector2(p.x, p.z).length()
+	if r > ground.limit:  # going round a wall may have led past the edge again
+		p.x *= ground.limit / r
+		p.z *= ground.limit / r
 	pos = p
 	lowest = minf(lowest, pos.y - (ground.height(pos.x, pos.z) + radius))

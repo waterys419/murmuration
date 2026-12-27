@@ -7,6 +7,7 @@ const Horse := preload("res://horse.gd")
 const LEGS := Horse.LEGS
 
 # how fast each gait is, in metres a second
+const Edge := preload("res://edge.gd")
 const WALK := 1.7
 const TROT := 3.9
 const GALLOP := 10.4
@@ -28,6 +29,8 @@ var town: RefCounted  # what he stands on and cannot walk through: floor_at(x, z
 var pos := Vector3.ZERO
 var yaw := 0.0
 var speed := 0.0
+var edge := Edge.new()
+var fence := INF  # how far from the middle of the town he may go, in metres
 var turn := 0.0  # how fast he is turning, radians a second, left is positive
 var vy := 0.0
 var in_air := false
@@ -229,6 +232,14 @@ func _drive(dt: float) -> void:
 	if in_air or rear_t >= 0.0:
 		most *= 0.15
 	var goal := -clampf(steer, -1.0, 1.0) * most * (-1.0 if speed < -0.1 else 1.0)
+	if town:
+		# at the edge of the prairie he comes round by himself, and slows if he is not round in time
+		var c: Vector3 = pos - town.MIDDLE
+		var way := yaw if speed >= 0.0 else yaw + PI
+		goal = edge.turn(c.x, c.z, way, v, fence, goal, 1.0)
+		var room := Edge.soften(c.x, c.z, forward() * speed, fence).length()
+		if room < v * 0.999:
+			speed = signf(speed) * maxf(room, 0.12)
 	turn = lerpf(turn, goal, minf(dt * lerpf(3.2, 2.4, smoothstep(2.0, 9.0, v)), 1.0))
 	yaw = wrapf(yaw + turn * dt, -PI, PI)
 	var old := pos
