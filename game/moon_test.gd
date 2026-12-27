@@ -35,6 +35,11 @@ func run(from: Node) -> void:
 	m.set_place(m.MARSH)
 	m.set_sky(m.ORDER.front())
 	m.ev = 0.0
+	# everyone awake and in the air, whatever was tried before
+	m.phase = m.FLY
+	m.phase_t = 0.0
+	m.flock.lift_off()
+	m.flock.set_count(3120)
 	# all of it, or only a part with --moonpart=1 to 4, so that they can run side by side
 	var part := 0
 	for a in OS.get_cmdline_user_args():
@@ -428,14 +433,14 @@ func _star() -> void:
 	var near := func() -> int:
 		var k := 0
 		for i in f.n:
-			if Vector3(f.px[i], f.py[i], f.pz[i]).distance_to(m.pilot.pos) < 16.0:
+			if Vector3(f.px[i], f.py[i], f.pz[i]).distance_to(m.pilot.pos) < 40.0:
 				k += 1
 		return k
 	m.fly_override = {"slower": 1.0}
 	_step(2)
 	m.fly_override = {"up": true, "slower": 1.0}
 	_step(240)
-	ok(near.call() > 300, "birds gather round the star: %d" % near.call())
+	ok(near.call() > 900, "birds gather round the star: %d" % near.call())
 
 
 func _stone() -> void:

@@ -788,6 +788,9 @@ func _shooting() -> void:
 				near = d
 				best = i
 		if best < 0:
+			# no bird on that side just now: look another way
+			law.man.put(Vector3(0, 0, 0), (k + 1) * 1.1)
+			law.camera(1.0)
 			for i in 20:
 				w.step(0.04)
 				f.step(0.04)

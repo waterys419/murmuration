@@ -485,9 +485,10 @@ func _run() -> void:
 		return
 	await _check_controller()
 	await _check_lake()
-	await _check_calm()
-	await _check_west()
-	await _check_moon()
+	if not "--short" in OS.get_cmdline_user_args():  # these three can also run by themselves, side by side
+		await _check_calm()
+		await _check_west()
+		await _check_moon()
 	_stats("start")
 	_check_presence("flying as the wind")
 	for name in m.ORDER:
@@ -1362,6 +1363,24 @@ func _check_songs() -> void:
 	var was: String = m.place
 	m.music.play()
 	for key in m.PLACE_SONGS:
+		if key == m.MOON and not ResourceLoader.exists(m.PLACE_SONGS[key]):
+			# no song of its own yet: a few held notes, which follow the music switch
+			m.place = key
+			m._mix_music(m.MUSIC_FADE * 0.5)
+			ok = m.moon.ear.held.playing and absf(m.place_mix - 0.5) < 0.01 and not m.music.stream_paused
+			m._mix_music(m.MUSIC_FADE)
+			ok = ok and m.place_mix == 1.0 and m.music.stream_paused and m.moon.ear.held.playing
+			m.music_on = false
+			m._mix_music(0.1)
+			ok = ok and not m.moon.ear.held.playing
+			m.music_on = true
+			m.place = m.MARSH
+			m._mix_music(m.MUSIC_FADE * 2.0)
+			ok = ok and m.place_mix == 0.0 and not m.moon.ear.held.playing and not m.music.stream_paused
+			m.place = was
+			if not ok:
+				_p("FAIL the held notes of the ringed moon"); failures += 1
+			continue
 		ok = ResourceLoader.exists(m.PLACE_SONGS[key])
 		m.place = key
 		m._mix_music(m.MUSIC_FADE * 0.5)

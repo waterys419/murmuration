@@ -47,7 +47,8 @@ vec3 star_on(vec3 p, vec3 n) {
 	float d = length(to);
 	float reach = 1.0 - smoothstep(0.0, 65.0, d);
 	float face = clamp(dot(n, to / max(d, 0.01)) * 0.75 + 0.25, 0.0, 1.0);
-	return STAR_COL * (reach * reach * 2.6 / (1.0 + d * d * 0.0035) * face * star_energy);
+	float k = reach * reach * 2.6 / (1.0 + d * d * 0.0035) * face * star_energy;
+	return STAR_COL * (k / (1.0 + 0.3 * k));  // close by it gets no harsher
 }
 
 vec3 all_light(vec3 p, vec3 n, float sunlit) {

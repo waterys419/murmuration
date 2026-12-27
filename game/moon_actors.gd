@@ -74,6 +74,7 @@ var puffed := 0  # for the self test
 var beacon: GPUParticles3D
 var _up_was := false
 var _herd := 0
+var _roam := -1.0  # how far the flock wanders when nobody calls it
 
 
 func build(from: Node) -> void:
@@ -338,7 +339,22 @@ func start(now: int) -> void:
 	select(now)
 
 
+# While the star calls, the whole flock makes its way over, and not only the birds close by.
+func _gather(yes: bool) -> void:
+	var f: Flock = m.flock
+	if yes:
+		if _roam < 0.0:
+			_roam = f.roam
+		f.roam = 0.12
+		f.follow = m.pilot.pos + m.pilot.vel * 0.8 - Vector3(f.HOME.x, f.lift + f.roost_c.y, f.HOME.z)
+	elif _roam >= 0.0:
+		f.roam = _roam
+		f.follow = Vector3.ZERO
+		_roam = -1.0
+
+
 func stop() -> void:
+	_gather(false)
 	m.pilot.push = 0.0
 	flare = 0.0
 	_call_t = 0.0
@@ -445,6 +461,7 @@ func step(dt: float) -> void:
 	clock += dt
 	_since += dt
 	_call_t = maxf(_call_t - dt, 0.0)
+	_gather(kind == Pilot.STAR and _call_t > 0.0)
 	_chime_rest = maxf(_chime_rest - dt, 0.0)
 	# half a second up, then slowly back
 	flare = smoothstep(0.0, 0.5, _flare_t) * (1.0 - smoothstep(0.7, 3.2, _flare_t)) if kind == Pilot.STAR else 0.0

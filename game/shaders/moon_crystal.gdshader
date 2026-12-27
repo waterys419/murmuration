@@ -41,6 +41,6 @@ void fragment() {
 	col += tint * 0.35 * all_light(at, n, 1.0);
 	vec3 h = normalize(sun_dir + view);
 	col += sun_light * pow(max(dot(n, h), 0.0), 70.0) * 0.5;
-	col += star_on(at, n) * tint * 0.7;
+	col += star_on(at, n) * tint * 0.4;
 	ALBEDO = min(col, vec3(1.7));
 }
