@@ -62,7 +62,8 @@ var wreck_mesh: ArrayMesh
 var rock_shape: ArrayMesh
 var boulders := []  # each: home place, radius, spin axis
 var solids := []  # each: middle, radius. Round things in the rings that you slide around.
-var crystals := []  # each: place, height, which note it sings
+var crystals := []  # each: place, height, which of the seven it is (0 for none), and its shape, number and colour
+var arch_first := 0  # the first of the twelve that make the arch
 var singers := []  # the seven round the middle crater, clockwise
 var lanterns := []  # where a wreck's lamp hangs
 var perches: Array[Vector3] = []
@@ -532,7 +533,7 @@ func _crystals() -> void:
 	var cols := [PINK, TEAL, GOLD]
 	var put := func(kind: int, at: Vector3, basis: Basis, tall: float, col: Color, note: int) -> void:
 		lists[kind].append([Transform3D(basis.scaled_local(Vector3.ONE * tall), at), Color(col.r, col.g, col.b, note / 8.0)])
-		crystals.append([at + basis.y * tall * 0.45, tall, note])
+		crystals.append([at + basis.y * tall * 0.45, tall, note, kind, lists[kind].size() - 1, col])
 		solids.append([at + basis.y * tall * 0.3, tall * 0.16])
 	# seven round the middle crater, clockwise as seen from above, each with its own note
 	for k in 7:
@@ -563,6 +564,7 @@ func _crystals() -> void:
 				put.call((k + 1) % 2, p, _turned(), rng.randf_range(4.0, 9.5), cols[k % 3], 0)
 				break
 	# twelve make an arch in the east that you can fly through
+	arch_first = crystals.size()
 	var out := Vector3(ARCH.x, 0, ARCH.z).normalized()
 	var way := Vector3(-out.z, 0, out.x)  # you fly along the ring, through the arch
 	for k in 12:

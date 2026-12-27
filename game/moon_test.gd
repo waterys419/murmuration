@@ -40,7 +40,7 @@ func run(from: Node) -> void:
 	m.phase_t = 0.0
 	m.flock.lift_off()
 	m.flock.set_count(3120)
-	# all of it, or only a part with --moonpart=1 to 4, so that they can run side by side
+	# all of it, or only a part with --moonpart=1 to 5, so that they can run side by side
 	var part := 0
 	for a in OS.get_cmdline_user_args():
 		if a.begins_with("--moonpart="):
@@ -66,6 +66,11 @@ func run(from: Node) -> void:
 		_roost()
 		_sounds()
 		await _memory()
+	if part in [0, 5]:
+		_song()
+		_surprises()
+		_trail()
+		_calm_play()
 	m.fly_override = {}
 	m.stop_flying()
 	m.set_place(m.MARSH)
@@ -667,6 +672,189 @@ func _roost() -> void:
 	ok(under == 0, "none inside the ground: %d" % under)
 	m.new_evening()
 	_step(5)
+
+
+# ---------------------------------------------------------------- rocks and crystals that sing
+
+# Puts whoever is flying somewhere and lets only the singing and the surprises go on.
+func _be(at: Vector3, k := 1) -> void:
+	m.pilot.pos = at
+	for i in k:
+		w.play.step(DT)
+
+
+func _rested() -> void:
+	_be(Vector3(0, 400, 0), 60 * 26)
+
+
+func _song() -> void:
+	_enter()
+	_fly_as(Pilot.BIRD)
+	var play: Node3D = w.play
+	# D, E, G, A and B: any of them goes with any other, in any order
+	var good := [2, 4, 7, 9, 11]
+	for f: float in play.NOTES + w.ear.GLASS_NOTES + [w.ear.DROP, w.ear.PLUCK]:
+		var half := 69.0 + 12.0 * log(f / 440.0) / log(2.0)
+		ok(absf(half - roundf(half)) < 0.05 and int(roundf(half)) % 12 in good, "%.1f fits the song" % f)
+	ok(play.pitch(0) == play.NOTES[0], "Golden Hour: played as written")
+	ok(play.singers.size() == w.world.crystals.size() + w.world.boulders.size() and play.singers.size() > 80, "%d of them can sing" % play.singers.size())
+	var hues := {}
+	for s: Dictionary in play.singers:
+		hues[play.colour(s.note)] = true
+		ok(s.note >= 0 and s.note < play.NOTES.size(), "each has a note")
+	ok(hues.size() == 5, "one colour for each of the five notes: %d" % hues.size())
+	_rested()
+	# come close to one crystal
+	var one: Dictionary = play.singers[9]
+	var glyphs: int = play.glyphs
+	var sung: int = play.sung
+	var heard: int = w.ear.heard.sing
+	var near: Vector3 = one.at + Vector3.UP * (one.room + play.NEAR + 6.0)
+	_be(near, 10)
+	ok(one.lit == 0.0, "it waits until you are close")
+	near = one.at + Vector3.UP * (one.room + 3.0)
+	var top := 0.0
+	var jump := 0.0
+	var was := 0.0
+	for i in 40:
+		_be(near)
+		jump = maxf(jump, absf(one.lit - was))
+		was = one.lit
+		top = maxf(top, one.lit)
+	ok(play.sung > sung and w.ear.heard.sing > heard, "it sings when you come close")
+	ok(play.glyphs >= glyphs + 2, "notes float up: %d" % (play.glyphs - glyphs))
+	ok(top > 0.6, "it lights up: %.2f" % top)
+	ok(jump < 0.12, "it swells and does not flash: %.3f in one frame" % jump)
+	var c: Color = play.colour(one.note)
+	var q: Array = w.world.crystals[one.crystal]
+	_be(near)
+	var shown: Color = play.halo_mm.get_instance_custom_data(9) if DisplayServer.get_name() != "headless" else Color(c.r, c.g, c.b, one.lit)
+	ok(absf(shown.r - c.r) + absf(shown.g - c.g) + absf(shown.b - c.b) < 0.02, "in the colour of its note")
+	# staying there does not set it off again; leaving and coming back does
+	_be(near, 60 * 8)
+	ok(one.lit < 0.05, "and goes out again")
+	var before: float = one.t
+	_be(near, 60 * 20)
+	ok(one.t >= before, "it does not nag while you stay")
+	_rested()
+	one.t = 99.0
+	_be(near, 20)
+	ok(one.t < 1.0, "it sings again when you come back")
+	# and the loose rocks as well
+	_rested()
+	var k: int = w.world.crystals.size() + 4
+	var rock: Dictionary = play.singers[k]
+	_be(w.stone_at[4] + Vector3.UP * (rock.room + 3.0), 40)
+	ok(w.stone_lit[4] > 0.5, "a loose rock lights up too: %.2f" % w.stone_lit[4])
+	# the star calls and the ones close by answer
+	_rested()
+	_fly_as(Pilot.STAR, Vector3(0, 40, 0))
+	sung = play.sung
+	play.answer(Vector3(0, 40, 0))
+	_be(Vector3(0, 40, 0), 200)
+	ok(play.sung - sung >= 7, "the crystals answer the star: %d" % (play.sung - sung))
+	# nobody flies: one sings by itself now and then
+	m.stop_flying()
+	sung = play.sung
+	for i in 60 * 40:
+		play.step(1.0 / 60.0)
+	ok(play.sung - sung >= 2 and play.sung - sung <= 12, "now and then one by itself: %d in 40 s" % (play.sung - sung))
+
+
+func _surprises() -> void:
+	_enter()
+	_fly_as(Pilot.BIRD)
+	var play: Node3D = w.play
+	var seen: Dictionary = play.seen
+	_rested()
+	# through the arch: all twelve, one after the other
+	var out := Vector3(World.ARCH.x, 0, World.ARCH.z).normalized()
+	var way := Vector3(-out.z, 0, out.x)
+	var mid: Vector3 = World.ARCH + Vector3.UP * 1.0
+	var was: int = seen.arch
+	var sung: int = play.sung
+	for i in 90:
+		_be(mid + way * (i * 0.3 - 13.5))
+	ok(seen.arch == was + 1, "the arch notices you")
+	_be(mid + way * 14.0, 120)
+	ok(play.sung - sung >= 12, "all of it sings: %d" % (play.sung - sung))
+	# through the veil of dust
+	_rested()
+	was = seen.ripple
+	for i in 60:
+		_be(Vector3(190, World.RING_Y + 3.0 - i * 0.1, 0))
+	ok(seen.ripple == was + 1 and w.ear.heard.drop > 0, "a ring runs out in the veil")
+	# low over a crater, by a wreck, up to a crystal adrift
+	_rested()
+	was = seen.crater
+	var c: Array = World.CRATERS[3]
+	_be(Vector3(c[0], w.world.height_at(c[0], c[1]) + 8.0, c[1]), 5)
+	ok(seen.crater == was + 1, "a crater says hello")
+	was = seen.wreck
+	_be(World.W2 + Vector3.UP * 12.0, 5)
+	ok(seen.wreck == was + 1 and w.ear.heard.ship > 0, "the wreck answers")
+	was = seen.lights
+	_be(play.singers[20].at + Vector3.UP * (play.singers[20].room + 4.0), 5)
+	ok(seen.lights > was, "lights wake round a crystal in the ice")
+	# touching something, and slipping past
+	_rested()
+	was = seen.touch
+	play.touch(Vector3(1, 0, 0), Vector3.ZERO)
+	play.touch(Vector3(1, 0, 0.1), Vector3.ZERO)
+	ok(seen.touch == was + 1 and w.ear.heard.tok > 0, "one sound for one touch")
+	was = seen["pass"]
+	m.pilot.speed = 14.0
+	play.passing(Vector3(50, 0, 0), 2.0)
+	ok(seen["pass"] == was + 1 and w.ear.heard.swish > 0, "a breath of air when you slip past")
+	ok(play._later.size() < 14 and w.ear._plucks.size() < 14, "no notes pile up")
+
+
+func _trail() -> void:
+	_enter()
+	var play: Node3D = w.play
+	var life := {}
+	var many := {}
+	for how in ["slower", "faster"]:
+		_fly_as(Pilot.STAR, Vector3(0, 90, 0))
+		m.fly_override = {"steer": Vector2.ZERO, how: 1.0}
+		_step(60 * 4)
+		var sparks: int = play.sparks
+		_step(60)
+		life[how] = w.actors.trail_life
+		many[how] = play.sparks - sparks
+	ok(life.faster > life.slower * 1.4, "faster is longer: %.1f and %.1f seconds" % [life.slower, life.faster])
+	ok(many.faster > many.slower and many.faster > 100, "more sparkles: %d and %d in a second" % [many.slower, many.faster])
+	ok(many.faster * 4.6 < play.SPARKS, "there are enough of them")
+	var spiral: int = play.seen.spiral
+	var curls: int = play.curls
+	m.fly_override = {"steer": Vector2.ZERO}
+	_step(120)
+	ok(play.seen.spiral == spiral and play.curls > curls, "curls roll off, no spiral straight ahead")
+	m.fly_override = {"steer": Vector2(1, 0)}
+	_step(120)
+	ok(play.seen.spiral > spiral, "a sharp turn throws off a spiral")
+	_look_level("in the trail")
+	m.stop_flying()
+
+
+# "less motion" calms all of the new things as well, and the switch for sound silences them.
+func _calm_play() -> void:
+	_enter()
+	var play: Node3D = w.play
+	var was: bool = m.calm.less_motion
+	var got := {}
+	for calm in [false, true]:
+		m.calm.less_motion = calm
+		_fly_as(Pilot.STAR, Vector3(0, 90, 0))
+		m.fly_override = {"steer": Vector2(1, 0), "faster": 1.0}
+		var a := [play.sparks, play.curls, play.seen.spiral]
+		_step(180)
+		got[calm] = [play.sparks - a[0], play.curls - a[1], play.seen.spiral - a[2]]
+		ok(play.spark_mat.get_shader_parameter("sway") == (0.12 if calm else 1.0), "sparkles sway less")
+		ok(w.actors.swirl_mat.get_shader_parameter("swirl") == (0.2 if calm else 1.0), "the trail winds less")
+	ok(got[true][0] < got[false][0] * 0.4 and got[true][1] < got[false][1] * 0.5 and got[true][2] == 0, "less of everything: %s and %s" % [got[false], got[true]])
+	m.calm.less_motion = was
+	m.stop_flying()
 
 
 # ---------------------------------------------------------------- sound

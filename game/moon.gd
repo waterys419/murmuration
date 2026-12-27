@@ -7,6 +7,7 @@ extends Node
 const World := preload("res://moon_world.gd")
 const Actors := preload("res://moon_actors.gd")
 const Ear := preload("res://moon_sound.gd")
+const Play := preload("res://moon_play.gd")
 const Pilot := preload("res://pilot.gd")
 const MOON := "the ringed moon"
 const ROOST := World.ROOST
@@ -49,7 +50,7 @@ const HINTS := {
 }
 const COMETS := [[128.0, 50.0, 9.5, 0.4], [165.0, 62.0, 11.0, 2.6], [192.0, 40.0, 8.2, 4.7]]  # how far out, how high, how fast, where it starts
 const TAIL := 16
-const SONG := [587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51]
+const SONG := [5, 6, 7, 8, 9, 10, 11]  # the seven round the middle crater, as notes of moon_play.gd
 
 var m: Node3D
 var here := false
@@ -57,6 +58,7 @@ var world: RefCounted
 var root := Node3D.new()
 var actors: Node3D
 var ear: Node
+var play: Node3D
 var sky_mat := ShaderMaterial.new()
 var land_mat := ShaderMaterial.new()
 var earth_mat := ShaderMaterial.new()
@@ -85,6 +87,7 @@ var stone_vel := PackedVector3Array()
 var stone_spin := PackedVector3Array()
 var stone_turn: Array[Quaternion] = []
 var stone_warm := PackedFloat32Array()
+var stone_lit := PackedFloat32Array()  # how brightly each glows while it sings
 var bumps := 0  # for the self test
 var _stone_calm := 0.0
 
@@ -103,12 +106,11 @@ var _hover := 0.0
 var _song_rest := 0.0
 var lamp := PackedFloat32Array()
 var lamp_t := 0.0
-var _near_rest := 0.0
+var _lamps := [0.0, 0.0, 0.0, 0.0]
 var trail: Array[Vector4] = []
 var _trail_i := 0
 var _trail_last := Vector3.INF
 var _cells := {}  # the round solid things, by where they are
-var _odd := 0
 
 
 func label(preset: String) -> String:
@@ -194,6 +196,9 @@ func build(main: Node3D) -> void:
 	ear = Ear.new()
 	add_child(ear)
 	ear.build(self)
+	play = Play.new()
+	root.add_child(play)
+	play.build(self)
 	actors = Actors.new()
 	root.add_child(actors)
 	actors.build(self)
@@ -232,6 +237,7 @@ func _stones() -> void:
 		stone_spin.append(Vector3.ZERO)
 		stone_turn.append(Quaternion(b[2], r.randf() * TAU))
 		stone_warm.append(0.0)
+		stone_lit.append(0.0)
 	_write_stones(r)
 	_show_many(stone_mm, boulder_mat)
 
@@ -239,7 +245,20 @@ func _stones() -> void:
 func _write_stones(r: RandomNumberGenerator = null) -> void:
 	for i in stone_at.size():
 		stone_mm.set_instance_transform(i, Transform3D(Basis(stone_turn[i]).scaled(Vector3.ONE * float(world.boulders[i][1])), stone_at[i]))
-		stone_mm.set_instance_custom_data(i, Color(0.0, i / 36.0, fposmod(i * 0.618, 1.0), stone_warm[i]))
+		_paint_stone(i)
+
+
+# r says which colour its note has, as a number below nothing; a is the glow of its seams, with ten
+# whole steps for each tenth of the glow it sings with.
+func _paint_stone(i: int) -> void:
+	var note: int = play.singers[world.crystals.size() + i].note % 5 if play else 0
+	stone_mm.set_instance_custom_data(i, Color(-1.0 - note, i / 36.0, fposmod(i * 0.618, 1.0), roundf(stone_lit[i] * 100.0) + clampf(stone_warm[i], 0.0, 1.0) * 0.99))
+
+
+func sing_stone(i: int, lit_now: float) -> void:
+	if stone_lit[i] != lit_now:
+		stone_lit[i] = lit_now
+		_paint_stone(i)
 
 
 func _comets() -> void:
@@ -357,6 +376,7 @@ func arrive() -> void:
 	m.pitch = 0.0
 	m.sound.hush = true
 	ear.enter(true)
+	play.enter(true)
 	actors.enter(true)
 	settle()
 
@@ -383,6 +403,7 @@ func leave() -> void:
 	m.pilot.gentle = {}
 	m.pilot.push = 0.0
 	ear.enter(false)
+	play.enter(false)
 	actors.enter(false)
 
 
@@ -430,6 +451,7 @@ func step(dt: float) -> void:
 	_move_stones(dt)
 	_secrets(dt)
 	actors.step(dt)
+	play.step(dt)
 	ear.step(dt)
 
 
@@ -449,7 +471,8 @@ func _move_comets(dt: float) -> void:
 		if comet_wish[i] <= 0.0 and who.is_finite() and who.distance_to(comets[i].position) < 18.0:
 			comet_wish[i] = 8.0
 			wishes += 1
-			ear.note(1318.51, 1.0, comets[i].position)
+			ear.note(play.pitch(11), 1.0, comets[i].position)
+			play.note_up(comets[i].position, 11, 1.0)
 		var on := smoothstep(0.0, 1.5, comet_wish[i]) * smoothstep(8.0, 7.2, comet_wish[i])
 		for q in 2:
 			comet_mats[i * 2 + q].set_shader_parameter("angle", comet_a[i])
@@ -486,6 +509,7 @@ func _move_stones(dt: float) -> void:
 				p.speed *= 0.88  # it slows you a little, and never jerks
 				bumps += 1
 				actors.bumped(p.pos + n * 1.8, float(world.boulders[i][1]))
+				play.bumped(i)
 			busy = true
 			_stone_calm = 30.0
 	if not busy:
@@ -526,7 +550,8 @@ func _secrets(dt: float) -> void:
 		if _song_t <= 0.0:
 			if song_at < 7:
 				sing[song_at + 1] = 1.0
-				ear.note(SONG[song_at], 1.0, world.singers[song_at][0])
+				ear.note(play.pitch(SONG[song_at]), 1.0, world.singers[song_at][0])
+				play.note_up(world.singers[song_at][0] + Vector3.UP * float(world.singers[song_at][1]) * 0.5, SONG[song_at])
 				song_at += 1
 				_song_t = 0.45
 			else:
@@ -544,22 +569,19 @@ func _secrets(dt: float) -> void:
 		var d: float = p.pos.distance_to(world.lanterns[0])
 		if lamp_t <= 0.0 and (d < 22.0 or (d < 40.0 and actors.flare > 0.3)):
 			lamp_t = 18.0
-			ear.note(739.99, 0.9, world.lanterns[0])
+			ear.note(play.pitch(7), 0.9, world.lanterns[0])
 			actors.motes(world.lanterns[0])
 	lamp_t = maxf(lamp_t - dt, 0.0)
 	lamp[1] = move_toward(lamp[1], smoothstep(0.0, 2.0, lamp_t), dt * 0.8)
+	for k in [2, 3]:  # the other two wake for anybody
+		_lamps[k] = maxf(_lamps[k] - dt, 0.0)
+		lamp[k] = move_toward(lamp[k], smoothstep(0.0, 2.0, _lamps[k]), dt * 0.8)
 	wreck_mat.set_shader_parameter("lamp", lamp)
-	# close to a crystal or a comet, one clear note now and then
-	_near_rest = maxf(_near_rest - dt, 0.0)
-	if _near_rest <= 0.0:
-		var ears: Vector3 = p.pos if flying else m.cam.global_position
-		_odd = (_odd + 1) % 8
-		for i in range(_odd, world.crystals.size() + comets.size(), 8):
-			var at: Vector3 = world.crystals[i][0] if i < world.crystals.size() else comets[i - world.crystals.size()].position
-			if at.distance_squared_to(ears) < 576.0:
-				_near_rest = 2.8
-				ear.note(SONG[randi() % SONG.size()], 0.55, at)
-				break
+
+
+func wake_lamp(k: int) -> void:
+	if k > 0:
+		_lamps[k + 1] = 14.0
 
 
 # Where the fourth one passed, for a while. See moon_wake.gdshaderinc.
@@ -592,14 +614,27 @@ func slide(_dt: float) -> void:
 	var radius: float = Pilot.TUNE[p.mode].radius
 	var at: Vector3 = p.pos
 	var c := _cell(at)
+	var closest := INF
+	var by: Array = []
 	for x in range(c.x - 1, c.x + 2):
 		for y in range(c.y - 1, c.y + 2):
 			for z in range(c.z - 1, c.z + 2):
 				for s in _cells.get(Vector3i(x, y, z), []):
-					at = _push_out(at, s[0], float(s[1]) + radius)
+					var gap := at.distance_to(s[0]) - float(s[1]) - radius
+					if gap < 0.0:
+						at = _push_out(at, s[0], float(s[1]) + radius)
+						play.touch(at, s[0])
+					elif gap < 2.6 and gap < closest:
+						closest = gap
+						by = s
+	if closest < INF:
+		play.passing(by[0], by[1])
 	if p.mode != Pilot.ASTEROID:
 		for i in stone_at.size():
+			var was := at
 			at = _push_out(at, stone_at[i], float(world.boulders[i][1]) * 0.95 + radius)
+			if at != was:
+				play.touch(at, stone_at[i])
 	if at != p.pos:
 		at.y = clampf(at.y, ground.height(at.x, at.z) + radius, ground.ceiling)
 		var flat := Vector2(at.x, at.z).limit_length(ground.limit)

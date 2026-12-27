@@ -2,13 +2,16 @@ extends Node
 ## The sounds of the ringed moon: quiet air, glass notes that ring where they are struck, the hum of
 ## whoever you fly as, and a few soft held notes in place of a song. The sounds are made by
 ## tools/moon_sounds.py. To give the moon a song of its own without building anything,
-## put ringed-moon.mp3 beside the game.
+## put ringed-moon.mp3 beside the game. All notes are D, E, G, A and B, the notes of "Golden Hour";
+## see NOTES and KEYS in moon_play.gd.
 
 const SONG := "ringed-moon.mp3"
 const BUS := "Ringed Moon"
 const BELL := 739.99  # the pitch that bell.wav was made at
+const PLUCK := 587.33
+const DROP := 783.99
 const GLASS := 1479.98
-const GLASS_NOTES := [1046.50, 1174.66, 1318.51, 1479.98, 1760.00, 2093.00]
+const GLASS_NOTES := [987.77, 1174.66, 1318.51, 1567.98, 1760.00, 1975.53]  # B D E G A B, like everything else here
 
 var place: Node
 var bus := 0
@@ -21,13 +24,20 @@ var _bell: AudioStream
 var _glass: AudioStream
 var _chord: AudioStream
 var _shove: AudioStream
+var _pluck: AudioStream
+var _tok: AudioStream
+var _drop: AudioStream
+var _shimmer: AudioStream
+var _ship: AudioStream
+var _swishes: Array[AudioStream] = []
+var _plucks: Array = []  # plucked notes still to come: [when, pitch, loudness, where]
 var _knocks: Array[AudioStream] = []
 var _deeps: Array[AudioStream] = []
 var _queue: Array = []  # glass notes still to come: [when, pitch, loudness]
 var _clock := 0.0
 var _speed := 0.0
 var here := false
-var heard := {"note": 0, "chord": 0, "bump": 0, "shove": 0, "glass": 0, "deep": 0}  # for the self test
+var heard := {"note": 0, "chord": 0, "bump": 0, "shove": 0, "glass": 0, "deep": 0, "sing": 0, "tok": 0, "drop": 0, "swish": 0, "shimmer": 0, "ship": 0, "pluck": 0}  # for the self test
 var rng := RandomNumberGenerator.new()
 
 
@@ -37,6 +47,10 @@ func build(from: Node) -> void:
 	AudioServer.add_bus(bus)
 	AudioServer.set_bus_name(bus, BUS)
 	AudioServer.set_bus_mute(bus, true)
+	# many notes at once lean on each other instead of getting too loud
+	var soft := AudioEffectHardLimiter.new()
+	soft.ceiling_db = -2.0
+	AudioServer.add_bus_effect(bus, soft)
 	air.stream = _round(preload("res://moon_sounds/air.wav"))
 	air.bus = BUS
 	add_child(air)
@@ -54,11 +68,18 @@ func build(from: Node) -> void:
 	_glass = preload("res://moon_sounds/glass.wav")
 	_chord = preload("res://moon_sounds/chord.wav")
 	_shove = preload("res://moon_sounds/shove.wav")
+	_pluck = preload("res://moon_sounds/pluck.wav")
+	_tok = preload("res://moon_sounds/tok.wav")
+	_drop = preload("res://moon_sounds/drop.wav")
+	_shimmer = preload("res://moon_sounds/shimmer.wav")
+	_ship = preload("res://moon_sounds/ship.wav")
+	for k in 3:
+		_swishes.append(load("res://moon_sounds/swish_%d.wav" % k))
 	for k in 3:
 		_knocks.append(load("res://moon_sounds/knock_%d.wav" % k))
 	for k in 2:
 		_deeps.append(load("res://moon_sounds/deep_%d.wav" % k))
-	for k in 10:
+	for k in 24:
 		var p := AudioStreamPlayer3D.new()
 		p.bus = BUS
 		p.unit_size = 24.0
@@ -92,6 +113,7 @@ func _beside(file: String) -> AudioStream:
 func enter(yes: bool) -> void:
 	here = yes
 	_queue.clear()
+	_plucks.clear()
 	if yes:
 		air.play()
 	else:
@@ -137,6 +159,9 @@ func step(dt: float) -> void:
 	while not _queue.is_empty() and _queue[0][0] <= _clock:
 		var q: Array = _queue.pop_front()
 		_ring(_glass, place.actors.fourth.position, q[1], q[2])
+	while not _plucks.is_empty() and _plucks[0][0] <= _clock:
+		var q: Array = _plucks.pop_front()
+		_ring(_pluck, q[3], q[1], q[2])
 
 
 func _ring(stream: AudioStream, at: Vector3, pitch: float, loud_db: float) -> void:
@@ -155,6 +180,46 @@ func _ring(stream: AudioStream, at: Vector3, pitch: float, loud_db: float) -> vo
 func note(freq: float, loud: float, at: Vector3) -> void:
 	heard.note += 1
 	_ring(_bell, at, freq / BELL, -15.0 + linear_to_db(maxf(loud, 0.01)))
+
+
+# A crystal rings, a loose rock is plucked. Clear enough to hear over the song.
+func sing(freq: float, loud: float, at: Vector3, stone: bool) -> void:
+	heard.sing += 1
+	if stone:
+		_ring(_pluck, at, freq / PLUCK, -2.0 + linear_to_db(maxf(loud, 0.01)))
+	else:
+		_ring(_bell, at, freq / BELL, -3.5 + linear_to_db(maxf(loud, 0.01)))
+
+
+func pluck_later(freq: float, wait: float, loud: float, at: Vector3) -> void:
+	heard.pluck += 1
+	_plucks.append([_clock + wait, freq / PLUCK, -5.0 + linear_to_db(loud), at])
+	_plucks.sort_custom(func(x, y): return x[0] < y[0])
+
+
+func tok(freq: float, at: Vector3) -> void:
+	heard.tok += 1
+	_ring(_tok, at, freq / PLUCK, -6.0)
+
+
+func drop(freq: float, at: Vector3) -> void:
+	heard.drop += 1
+	_ring(_drop, at, freq / DROP, -6.0)
+
+
+func swish(at: Vector3, loud: float, big: float) -> void:
+	heard.swish += 1
+	_ring(_swishes[rng.randi() % 3], at, lerpf(1.25, 0.8, clampf(big / 4.0, 0.0, 1.0)), -9.0 + linear_to_db(loud))
+
+
+func shimmer(at: Vector3, loud: float) -> void:
+	heard.shimmer += 1
+	_ring(_shimmer, at, 1.0, -8.0 + linear_to_db(loud))
+
+
+func ship(at: Vector3) -> void:
+	heard.ship += 1
+	_ring(_ship, at, 1.0, -9.0)
 
 
 func chord(at: Vector3) -> void:

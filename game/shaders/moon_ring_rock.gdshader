@@ -8,7 +8,9 @@ uniform float bob = 0.18;  // how far they rise and sink, in metres
 uniform float crust = 0.0;  // 1 for the loose boulders; less, but not nothing, for the stone you fly yourself
 uniform float basalt = 0.0;  // 1 for the dark stone you fly yourself
 uniform float warm = 0.0;  // how brightly its veins glow after a bump
+uniform vec4 part = vec4(0.0, -1000.0, 0.0, 0.0);  // who flies past, and how far the small pieces move aside
 varying flat vec4 who;
+varying flat vec3 note;  // the colour of the note a loose boulder sings, while it sings
 varying vec3 at;
 varying vec3 own;
 varying vec3 world_n;
@@ -16,11 +18,25 @@ varying vec3 wake;
 
 void vertex() {
 	who = INSTANCE_CUSTOM;
+	note = vec3(0.0);
+	if (who.r < -0.5) {
+		// D teal, E blue, G gold, A coral, B violet
+		const vec3 cols[5] = vec3[](vec3(0.028, 0.791, 0.552), vec3(0.078, 0.434, 1.0), vec3(1.0, 0.565, 0.063), vec3(1.0, 0.195, 0.147), vec3(0.474, 0.198, 1.0));
+		note = cols[int(-who.r - 0.5)] * floor(who.a) * 0.01;
+		who.a = fract(who.a);
+		who.r = 0.0;
+	}
 	own = VERTEX;
 	at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	float up = sin(clock * 0.4 + who.g * 40.0) * bob * (1.0 - crust);
 	at.y += up;
 	vec3 mid = MODEL_MATRIX[3].xyz;
+	if (part.w > 0.001) {
+		vec3 off = mid - part.xyz;
+		float d = length(off);
+		float k = 1.0 - smoothstep(2.0, 14.0, d);
+		at += off / max(d, 0.5) * k * k * part.w;
+	}
 	wake = who.r > 0.5 || crust > 0.5 ? wake_on(mid, clock) * (who.r > 0.5 ? 1.0 : 0.35) : vec3(0.0);
 	world_n = mat3(MODEL_MATRIX) * NORMAL;
 	VERTEX = (inverse(MODEL_MATRIX) * vec4(at, 1.0)).xyz;
@@ -80,6 +96,7 @@ void fragment() {
 			col = stone * all_light(at, n, 1.0);
 		}
 		col += wake * 0.12;
+		col += note * (0.42 + 0.9 * pow(1.0 - facing, 1.6) + 0.35 * g2) * glow_scale;
 	}
 	ALBEDO = min(col, vec3(1.6));
 }

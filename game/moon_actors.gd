@@ -11,6 +11,8 @@ const NODES := 128
 const REACH := 13.5
 const REACH_FAR := 18.0
 const PATH := 26
+const TRAIL := 24.0  # how many of those places the star's trail runs through
+const TRAIL_LIFE := 3.4  # seconds it lasts at full speed
 
 var place: Node
 var m: Node3D
@@ -46,6 +48,18 @@ var halo_at: MultiMeshInstance3D
 # ribbons
 var ribbon: MeshInstance3D
 var ribbon_mat := ShaderMaterial.new()
+var swirls: MeshInstance3D  # the star's living trail
+var swirl_mat := ShaderMaterial.new()
+var _curl := PackedFloat32Array()
+var trail_life := 2.0
+var _spill := 0.0
+var _roll := 0.0  # until the next curl, in metres
+var _roll_side := 1.0
+var _whirl := 0.0  # seconds left of a little spiral of sparkles
+var _whirl_a := 0.0
+var _spin := 0.0
+var _whirl_rest := 0.0
+var _whirl_side := 1.0
 var _path: Array[Vector4] = []
 var _path_t := 0.0
 var _path_life := 1.6
@@ -208,6 +222,29 @@ func _build_ribbon() -> void:
 	ribbon = place._show(_strip(48), ribbon_mat, self)
 	for k in PATH:
 		_path.append(Vector4.ZERO)
+	# nine strands, each a long strip
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	var col := PackedColorArray()
+	for s in 9:
+		for q in 150:
+			for k: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(0, 1), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]:
+				v.append(Vector3.ZERO)
+				uv.append(Vector2((q + k.x) / 150.0, k.y))
+				col.append(Color(s / 16.0, 0, 0))
+	var a := []
+	a.resize(Mesh.ARRAY_MAX)
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_TEX_UV] = uv
+	a[Mesh.ARRAY_COLOR] = col
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
+	mesh.custom_aabb = AABB(Vector3(-400, -100, -400), Vector3(800, 400, 800))
+	swirl_mat.shader = preload("res://shaders/moon_swirl.gdshader")
+	swirl_mat.render_priority = 1
+	swirl_mat.set_shader_parameter("count", TRAIL)
+	swirls = place._show(mesh, swirl_mat, self)
+	_curl.resize(PATH)
 
 
 func _build_lines() -> void:
@@ -324,6 +361,7 @@ func select(now: int) -> void:
 		fourth.set_active(now == Pilot.SURPRISE)
 	halo_at.visible = now == Pilot.BIRD
 	ribbon.visible = now in [Pilot.BIRD, Pilot.STAR, Pilot.ASTEROID]
+	swirls.visible = now == Pilot.STAR
 	if fresh and ribbon.visible:
 		_fresh_ribbon()
 
@@ -365,9 +403,12 @@ func _fresh_ribbon() -> void:
 	for k in PATH:
 		_path[k] = Vector4(at.x, at.y, at.z, k * 0.001)
 	_path_t = 0.0
+	_curl.fill(0.0)
+	_whirl = 0.0
+	trail_life = 2.0
 	var how := {
 		Pilot.BIRD: [24.0, 1.6, 0.55, 0.42, Color("b0eeff"), Color("ffe8a8"), 0.0],
-		Pilot.STAR: [20.0, 1.8, 0.9, 0.55, Color("ffe89e"), Color("ff8ec7"), 0.0],
+		Pilot.STAR: [TRAIL, TRAIL_LIFE, 0.7, 0.20, Color("ffe89e"), Color("ff8ec7"), 0.0],  # only a faint heart for the swirls
 		Pilot.ASTEROID: [16.0, 2.4, 2.2, 0.30, Color("9ad8f0"), Color("6fa6d8"), 1.0],
 	}
 	var h: Array = how[kind]
@@ -397,6 +438,7 @@ func act(dt: float, up: bool, _steering: bool) -> void:
 				_flare_t = 0.0
 				_call_t = 5.0
 				place.ear.chord(m.pilot.pos)
+				place.play.answer(m.pilot.pos)
 		Pilot.ASTEROID:
 			if pressed and _push_t > 2.5:
 				_push_t = 0.0
@@ -480,9 +522,11 @@ func step(dt: float) -> void:
 		halo_at.position = m.pilot.pos
 	if ribbon.visible:
 		_grow_ribbon(dt)
+	if swirls.visible:
+		_grow_swirls(dt)
 	if kind == Pilot.BIRD and near_lines >= 16 and _chime_rest <= 0.0:
 		_chime_rest = 5.0
-		place.ear.note([1318.51, 1567.98][randi() % 2], 0.4, m.pilot.pos)
+		place.ear.note([1318.51, 1567.98][randi() % 2], 0.55, m.pilot.pos)
 
 
 func _grow_ribbon(dt: float) -> void:
@@ -497,8 +541,67 @@ func _grow_ribbon(dt: float) -> void:
 		_path_t = fmod(_path_t, every)
 		_path.pop_back()
 		_path.insert(1, Vector4(p.x, p.y, p.z, _path_t))
+		if kind == Pilot.STAR:
+			_curl.remove_at(PATH - 1)
+			_curl.insert(1, _curl[0])
 	_path[0] = Vector4(p.x, p.y, p.z, 0.0)
 	ribbon_mat.set_shader_parameter("path", PackedVector4Array(_path))
+
+
+# The star's trail: longer the faster it flies, and it spills sparkles all the way.
+func _grow_swirls(dt: float) -> void:
+	var p: RefCounted = m.pilot
+	var tune: Dictionary = Pilot.TUNE[Pilot.STAR]
+	var calm: bool = place.still()
+	var fast: float = clampf(inverse_lerp(tune.slow, tune.fast, p.speed), 0.0, 1.0)
+	trail_life = lerpf(trail_life, lerpf(1.7, TRAIL_LIFE, fast), minf(dt * 0.9, 1.0))
+	var hard: float = clampf(-p.turn_vel / (tune.turn * 1.1), -1.0, 1.0)
+	_curl[0] = lerpf(_curl[0], hard, minf(dt * 5.0, 1.0))
+	swirl_mat.set_shader_parameter("path", PackedVector4Array(_path))
+	swirl_mat.set_shader_parameter("curl", _curl)
+	swirl_mat.set_shader_parameter("life", trail_life)
+	swirl_mat.set_shader_parameter("clock", clock)
+	swirl_mat.set_shader_parameter("swirl", 0.2 if calm else 1.0)
+	ribbon_mat.set_shader_parameter("life", trail_life)
+	var play: Node3D = place.play
+	var rng: RandomNumberGenerator = play.rng
+	var f: Vector3 = p.forward()
+	var side := f.cross(Vector3.UP).normalized()
+	var up := side.cross(f)
+	_spill += dt * p.speed * (1.5 if calm else 7.0)
+	while _spill >= 1.0:
+		_spill -= 1.0
+		var a := rng.randf() * TAU
+		var out := side * cos(a) + up * sin(a)
+		play.spark(p.pos - f * rng.randf() * p.speed * dt + out * rng.randf_range(0.15, 0.95), -f * rng.randf_range(0.0, 1.2) + out * rng.randf_range(0.2, 1.3) + side * hard * 2.2,
+			[Color(1.0, 0.78, 0.42), Color(1.0, 0.45, 0.62), Color(0.72, 0.62, 1.0), Color(0.75, 0.92, 1.0)][rng.randi() % 4], pow(rng.randf(), 2.0) * 0.40 + 0.13, rng.randf_range(2.0, 4.6), 0.22)
+	# curls roll off to both sides; in a turn they come thicker, grow bigger and fly outward
+	_roll += p.speed * dt * (1.0 + 1.4 * absf(hard)) * (0.3 if calm else 1.0)
+	if _roll > 3.0:
+		_roll = 0.0
+		_roll_side = -_roll_side
+		var a := rng.randf_range(-0.9, 0.9) + (0.0 if _roll_side > 0.0 else PI)
+		var out := side * cos(a) + up * sin(a)
+		play.curl(p.pos - f * 0.8 + out * 0.5, out * rng.randf_range(0.7, 1.7) + side * hard * 2.6, [Color(1.0, 0.70, 0.30), Color(1.0, 0.36, 0.55), Color(0.56, 0.40, 1.0), Color(0.24, 0.80, 0.86)][rng.randi() % 4],
+			rng.randf_range(0.65, 1.35) * (1.0 + 0.5 * absf(hard)), trail_life * rng.randf_range(1.0, 1.35), (0.0 if _roll_side > 0.0 else 0.5) + rng.randf_range(-0.12, 0.12), _roll_side, 0.8)
+	# a sharp turn throws off a little spiral
+	_whirl_rest = maxf(_whirl_rest - dt, 0.0)
+	if absf(p.turn_vel) > 0.62 and _whirl_rest <= 0.0 and not calm:
+		_whirl_rest = 2.2
+		_whirl = 0.75
+		_whirl_side = signf(p.turn_vel)
+		_whirl_a = 0.0
+		play.seen.spiral += 1
+		for q in 4:
+			place.ear.pluck_later(play.pitch(7 + q), 0.09 * q, 0.22, p.pos)
+	if _whirl > 0.0:
+		_whirl -= dt
+		_spin += dt * 64.0
+		while _spin >= 1.0:
+			_spin -= 1.0
+			_whirl_a += 0.42 * _whirl_side
+			var out := side * cos(_whirl_a) + up * sin(_whirl_a)
+			play.spark(p.pos + out * 0.8, out * lerpf(4.6, 1.6, _whirl / 0.75) - f * 0.6, [Color(1.0, 0.80, 0.45), Color(1.0, 0.5, 0.7)][int(absf(_whirl_a) / PI) % 2], 0.30, 3.2, 0.06, 1.2)
 
 
 func light(_p: Dictionary, _night: float) -> void:
@@ -507,7 +610,7 @@ func light(_p: Dictionary, _night: float) -> void:
 	bird.set_shader_parameter("sun_dir", place.World.SUN_DIR)
 	bird.set_shader_parameter("waves", m.bird_mat.get_shader_parameter("waves"))
 	bird.set_shader_parameter("near_fade", m.bird_mat.get_shader_parameter("near_fade"))
-	for mat in [bird, streak_mat, line_mat, node_mat, ribbon_mat, star_mat, corona_mat, hero_mat, halo_mat]:
+	for mat in [bird, streak_mat, line_mat, node_mat, ribbon_mat, swirl_mat, star_mat, corona_mat, hero_mat, halo_mat]:
 		mat.set_shader_parameter("glow_scale", place.glow)
 
 

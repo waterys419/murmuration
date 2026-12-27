@@ -7,6 +7,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 uniform float strength = 1.0;
 uniform vec3 mood_col = vec3(1.0);
 uniform float mood = 0.0;
+uniform vec4 ripples[4];  // where somebody came through, and when
 varying vec3 at;
 
 void vertex() {
@@ -41,6 +42,13 @@ void fragment() {
 	col *= light * 0.6 + vec3(0.55);
 	col *= smoothstep(0.06, 0.95, grooves * arcs) * (1.0 + grain * 1.6);
 	col += wake_on(at, clock) * 0.10 * (ice + stone * 0.4);
+	for (int i = 0; i < 4; i++) {
+		float age = clock - ripples[i].w;
+		if (age > 0.0 && age < 4.0) {
+			float d = distance(at.xz, ripples[i].xz);
+			col += vec3(0.55, 0.85, 1.0) * exp(-pow((d - age * 11.0 - 1.0) / (1.0 + age), 2.0)) * (1.0 - age / 4.0) * 1.5;
+		}
+	}
 	col += star_on(at, vec3(0.0, sign(to.y), 0.0)) * 0.12 * (ice + stone + dust);
 	ALBEDO = min(col * 0.27 * open * mix(0.16, 1.0, smoothstep(30.0, 150.0, dist)) * smoothstep(4.0, 24.0, dist) * strength * mix(0.6, 1.0, glow_scale), vec3(0.4));
 }
