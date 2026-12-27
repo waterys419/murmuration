@@ -30,6 +30,11 @@ func run(from: Node) -> void:
 	m.set_place(m.MARSH)
 	m.set_sky(m.ORDER.front())
 	m.ev = 0.0
+	# everyone awake and in the air, whatever was tried before
+	m.phase = m.FLY
+	m.phase_t = 0.0
+	m.flock.lift_off()
+	m.flock.set_count(3120)
 	# all of it, or only a third with --westpart=1 to 3, so that they can run side by side
 	var part := 0
 	for a in OS.get_cmdline_user_args():
@@ -42,12 +47,15 @@ func run(from: Node) -> void:
 		_gaits()
 		_jump_and_rear()
 		_train()
+		_driving()
 	if part in [0, 2]:
 		_walls()
 		_camera()
 		_dust()
 		_storm()
 		_shooting()
+		_counting()
+		_solid_rocks()
 	if part in [0, 3]:
 		_sounds()
 		_alone()
@@ -489,6 +497,17 @@ func _sounds() -> void:
 	h.put(Vector3(0, 0, -30), 0.0)
 	_go(Vector2(0, 1), 1, 3.0)
 	ok(e.heard.dirt > n.dirt + 6 and e.heard.wood == n.wood, "hooves on dirt")
+	# the gun: never the same shot twice running
+	var before := -1
+	var kinds := {}
+	for k in 40:
+		e.shot(Vector3.ZERO)
+		ok(e.last_shot != before, "another sound each time")
+		before = e.last_shot
+		kinds[before] = true
+	ok(kinds.size() >= 3 and e.kept["shot_0"].get_length() > 3.0, "%d different shots, with an echo" % kinds.size())
+	for p in e.bangs:
+		p.stop()
 	n = e.heard.duplicate()
 	h.put(Vector3(-11.05, 0, 6.0), 0.0)
 	_go(Vector2(0, 1), 0, 4.0)
@@ -835,6 +854,264 @@ func _shooting() -> void:
 	m.set_place(m.LAKE)
 	ok(f.n == whole and f.mm.visible_instance_count == whole, "all of them in the next place")
 	ok(not law.shoot(), "no shooting there")
+
+
+# You at the throttle: it only goes one way, keeps its speed, slows for bends, whistles and rings,
+# stops where you like and never for the depot, and it still never runs into anybody.
+func _driving() -> void:
+	_enter()
+	var tr: Node3D = w.train
+	var h: Node3D = w.horse
+	h.put(Vector3(0, 0, -40), 0.0)
+	m.start_flying(m.Pilot.BIRD)
+	t._key(KEY_T)
+	ok(w.driving and tr.driven and w.busy() and m.pilot.mode == m.Pilot.NONE and m._presence_state().contains("train"), "T puts you in the engine")
+	t._key(KEY_H)
+	ok(w.riding and not w.driving and not tr.driven, "H from there gets you on the horse")
+	t._key(KEY_T)
+	ok(w.driving and not w.riding, "and T back")
+	t._key(KEY_G)
+	ok(w.law.on and not w.driving, "G makes you the sheriff")
+	t._key(KEY_T)
+	t._key(KEY_T)
+	ok(not w.busy() and m.pilot.mode == m.Pilot.BIRD, "T again gives you your bird back")
+	m.stop_flying()
+	t._tap(JOY_BUTTON_DPAD_DOWN)
+	ok(w.driving, "down on the D-pad")
+	var heard: Dictionary = w.ear.heard.duplicate()
+	w.ear.whistle.stop()
+	t._tap(JOY_BUTTON_A)
+	t._tap(JOY_BUTTON_X)
+	ok(w.ear.heard.whistle == heard.whistle + 1 and w.ear.heard.get("ring", 0) == heard.get("ring", 0) + 1, "A whistles and X rings")
+	t._tap(JOY_BUTTON_LEFT_STICK)
+	ok(w.in_cab, "the left stick clicks into the cab")
+	for i in 60:
+		w.step(DT)
+		w.camera(DT)
+	var c: Dictionary = tr.cars[0]
+	ok(m.cam.global_position.distance_to(West.to_world(c.pos)) < 10.0 and absf(m.cam.global_basis.x.y) < 0.0005, "the eye is at the cab, and level")
+	t._tap(JOY_BUTTON_LEFT_STICK)
+	m.pad_rt_v = 1.0
+	tr.speed = 2.0
+	tr._aim = 2.0
+	for i in 60:
+		w.step(DT)
+	ok(tr.speed > 2.8, "RT goes faster (%.1f)" % tr.speed)
+	m.pad_rt_v = 0.0
+	m.pad_lt_v = 1.0
+	for i in 200:
+		w.step(DT)
+	ok(tr.speed == 0.0, "LT brakes to a stand")
+	m.pad_lt_v = 0.0
+	t._tap(JOY_BUTTON_B)
+	ok(not w.busy(), "B gets off")
+	m._use_pad(false)
+	m.ride_btn.get_child(2).pressed.emit()
+	ok(w.driving, "the menu button")
+	heard = w.ear.heard.duplicate()
+	w.ear.whistle.stop()
+	t._key(KEY_SPACE)
+	t._key(KEY_B)
+	ok(w.ear.heard.whistle == heard.whistle + 1 and w.ear.heard.get("ring", 0) == heard.get("ring", 0) + 1, "Space whistles and B rings")
+	t._key(KEY_C)
+	ok(w.in_cab, "C for the cab")
+	t._key(KEY_C)
+	# held keys: faster, then it keeps its speed, then it brakes, and it never goes backward
+	tr.at = 20.0
+	tr.speed = 0.0
+	tr.take_over()
+	t._hold(KEY_W, true)
+	for i in 300:
+		w.step(DT)
+	t._hold(KEY_W, false)
+	var fast: float = tr.speed
+	for i in 120:
+		w.step(DT)
+	ok(fast > 5.0 and absf(tr.speed - fast) < 0.2, "W gathers speed and it keeps it (%.1f, %.1f)" % [fast, tr.speed])
+	t._hold(KEY_S, true)
+	var was: float = tr.at
+	var back := 0.0
+	for i in 600:
+		var before: float = tr.at
+		w.step(DT)
+		back = maxf(back, fposmod(before - tr.at, West.rail_length()) if tr.at < before else 0.0)
+	t._hold(KEY_S, false)
+	ok(tr.speed == 0.0 and back == 0.0 and tr.at != was, "S brakes to a stand, and never goes backward")
+	# twice round, flat out: past the depot without a stop, slower in the bends, and a calm picture
+	w.drive = {"go": 1.0}
+	tr.at = 100.0
+	var went := 0.0
+	var top := 0.0
+	var bend := 0.0
+	var stood := 0.0
+	var spin := 0.0
+	var sharp := 0.0
+	var last_spin := 0.0
+	var roll := 0.0
+	var rise := 0.0
+	var inside := 0
+	w.camera(1.0)
+	var eye: Vector3 = m.cam.global_position
+	var yaw: float = w.cam_yaw
+	h.put(Vector3(0, 0, -40), 0.0)
+	for lap in 2:
+		if lap == 1:
+			w.switch_cab()
+			eye = m.cam.global_position
+			yaw = w.cam_yaw
+			last_spin = 0.0
+		went = 0.0
+		var i := 0
+		while went < West.rail_length() and i < 12000:
+			i += 1
+			var before: float = tr.at
+			w.step(DT)
+			w.camera(DT)
+			went += fposmod(tr.at - before, West.rail_length())
+			top = maxf(top, tr.speed)
+			if absf(tr._bend_at(tr.at)) > 0.001 and absf(tr._bend_at(tr.at - 12.0)) > 0.001:
+				bend = maxf(bend, tr.speed)
+			if lap == 1 and tr.speed < 0.5:
+				stood += DT
+			var rate: float = angle_difference(yaw, w.cam_yaw) / DT
+			spin = maxf(spin, absf(rate))
+			sharp = maxf(sharp, absf(rate - last_spin) / DT)
+			last_spin = rate
+			yaw = w.cam_yaw
+			roll = maxf(roll, absf(m.cam.global_basis.x.y))
+			rise = maxf(rise, absf(m.cam.global_position.y - eye.y) / DT)
+			eye = m.cam.global_position
+			if lap == 0 and tr.top_at(West.to_town(eye), 0.3) * West.SCALE > eye.y:
+				inside += 1
+	t._p("driving: %.1f m/s at most, %.1f in the bends, stood still %.0f s, camera turns %.2f rad/s eased by %.1f, up and down %.2f/s, inside a coach %d" % [top, bend, stood, spin, sharp, rise, inside])
+	ok(top > 11.0 and top <= tr.TOP + 0.01 and bend < tr.BENDS + 0.4 and stood == 0.0, "past the depot unless you brake, and easy round the bends")
+	ok(spin < 0.6 and sharp < 8.0 and roll < 0.0005 and rise < 6.0 and inside == 0, "a calm picture from the engine")
+	# somebody on the rails: he stops however hard you push
+	var hit := 0
+	for at in [200.0, 340.0, 520.0, 5.0]:
+		tr.at = fposmod(at - 66.0, West.rail_length())
+		tr.speed = tr.TOP
+		tr.take_over()
+		var on: Vector3 = West.rail_at(at)[0]
+		var least := INF
+		var hard := 0.0
+		for i in 1500:
+			tr.throttle = 1.0
+			var v: float = tr.speed
+			tr.step(DT, [on])
+			hard = maxf(hard, (v - tr.speed) / DT)
+			least = minf(least, (tr.cars[0].pos + tr.cars[0].dir * 5.0).distance_to(on))
+		if least < 1.0 or tr.speed > 0.05:
+			hit += 1
+		ok(hard < 9.0, "without a jerk (%.1f)" % hard)
+	ok(hit == 0, "never runs anybody over, flat out (%d)" % hit)
+	# he steps out right in front of it: it stands still on the spot rather than touch him
+	tr.at = 200.0
+	tr.speed = tr.TOP
+	tr.take_over()
+	var close: Vector3 = West.rail_at(209.0)[0]
+	for i in 200:
+		tr.throttle = 1.0
+		tr.step(DT, [close])
+	ok((tr.cars[0].pos + tr.cars[0].dir * 4.9).distance_to(close) > 0.3 and tr.speed == 0.0, "not even at the last moment")
+	# getting off gives it back to its timetable, wherever it is
+	w.drive = {}
+	for from in [100.0, tr.depot() - 12.0, tr.depot(), tr.depot() + 3.0]:
+		if not w.driving:
+			w.start_train()
+		tr.at = fposmod(from, West.rail_length())
+		tr.speed = tr.TOP if from != tr.depot() else 0.0
+		tr.wait = 0.0
+		tr.calls.clear()
+		w.stop_ride()
+		var calls := 0
+		var jolt := 0.0
+		var time := 0.0
+		while calls == 0 and time < 260.0:
+			var v: float = tr.speed
+			tr.step(0.05, [])
+			jolt = maxf(jolt, absf(v - tr.speed) / 0.05)
+			time += 0.05
+			calls += tr.calls.count("stop")
+			tr.calls.clear()
+		ok(not tr.driven and calls == 1 and tr.wait > 0.0 and jolt < 9.0, "calls at the depot again from %.0f (after %.0f s, %.1f)" % [from, time, jolt])
+	ok(not w.busy(), "and you are out")
+
+
+# The number in the corner: from nothing each time, and the best is kept.
+func _counting() -> void:
+	_enter()
+	var law: Node = w.law
+	law.best = 0
+	w.start_law()
+	ok(law.hits == 0 and law.best == 0, "starts at nothing")
+	var sight: Control = m.ui.find_children("*", "Control", true, false).filter(func(n): return n.get_script() == w.Sight)[0]
+	var f: Flock = m.flock
+	var shot := 0
+	var tries := 0
+	var view: Vector2 = m.get_viewport().get_visible_rect().size
+	law.man.put(Vector3(0, 0, 0), 0.0)
+	law.camera(1.0)
+	while shot < 3 and tries < 200:
+		tries += 1
+		for i in 12:
+			w.step(0.04)
+			f.step(0.04)
+			law.camera(0.04)
+		for i in f.n:
+			var p := Vector3(f.px[i], f.py[i], f.pz[i])
+			if m.cam.is_position_behind(p) or p.distance_to(m.cam.global_position) > 200.0:
+				continue
+			var q: Vector2 = m.cam.unproject_position(p) / view
+			if q.x > 0.1 and q.x < 0.9 and q.y > 0.02 and q.y < 0.7:
+				law.control = {"spot": q}
+				law.spot = q
+				shot += 1 if law.shoot() else 0
+				break
+	sight._process(0.1)
+	ok(shot == 3 and law.hits == 3 and law.best == 3, "counts every bird (%d, %d)" % [shot, law.hits])
+	ok(sight.visible and sight.count.text == "3" and sight.best.text == "best 3", "and shows it")
+	law.shoot()
+	w.stop_ride()
+	sight._process(0.1)
+	ok(not sight.visible, "only while you are the sheriff")
+	w.start_law()
+	sight._process(0.1)
+	ok(law.hits == 0 and law.best >= 3 and sight.count.text == "0", "from nothing the next time, and the best stays")
+	law.control = {}
+	w.stop_ride()
+	m.west_best = 0
+	law.best = 0
+	m.load_settings()
+	ok(law.best >= 3, "the best is kept with the settings (%d)" % law.best)
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.settings_path))
+	m.west_best = 0
+	law.best = 0
+
+
+# Every rock is drawn from its outside. Turned inside out you look through the near wall at the far one.
+func _solid_rocks() -> void:
+	var seen := 0
+	for node in w.out_there.find_children("*", "MeshInstance3D", true, false) + w.town.find_children("*", "MultiMeshInstance3D", true, false):
+		if node.material_override != w.desert.rock_mat:
+			continue
+		var mesh: Mesh = node.mesh if node is MeshInstance3D else node.multimesh.mesh
+		var box := mesh.get_aabb()
+		if box.size.x > 2000.0:
+			continue  # the ring of mountains has no middle
+		seen += 1
+		var f := mesh.get_faces()
+		var out := 0
+		var all := 0
+		var mid := box.get_center()
+		for i in range(0, f.size(), 3):
+			var n := (f[i + 2] - f[i]).cross(f[i + 1] - f[i])
+			if n.length() < 0.000001:
+				continue
+			all += 1
+			out += 1 if n.dot((f[i] + f[i + 1] + f[i + 2]) / 3.0 - mid) > 0.0 else 0
+		ok(out > all * 0.9, "a rock is solid from outside (%d of %d)" % [out, all])
+	ok(seen > 25, "all the rocks looked at (%d)" % seen)
 
 
 func _settings() -> void:

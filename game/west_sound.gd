@@ -8,6 +8,7 @@ const West := preload("res://west.gd")
 const PIANO := "saloon-piano.mp3"
 const SONG := "high-prairie.mp3"
 const PIANO_NEAR := 9.0  # metres from the saloon doors where the piano is at its loudest
+const SHOTS := 5  # how many different shots there are
 const PIANO_FAR := 34.0  # and where it can no longer be heard
 
 var place: Node
@@ -32,6 +33,7 @@ var bus := 0
 var here := false
 var piano_k := 0.0  # how near the piano is, 0 to 1
 var heard := {"dirt": 0, "wood": 0, "creak": 0, "whistle": 0, "bell": 0, "chuff": 0, "shot": 0, "boot": 0}  # for the self test
+var last_shot := 0
 var own_song: AudioStream  # one put beside the game
 var _train_wait := 40.0
 var _hoof_i := 0
@@ -58,12 +60,12 @@ func build(from: Node) -> void:
 	for file in ["chuff", "boot_dirt", "boot_wood"]:
 		for k in 4:
 			kept["%s_%d" % [file, k]] = load("res://west_sounds/%s_%d.wav" % [file, k])
-	for file in ["shot", "thud"]:
-		for k in 3:
-			kept["%s_%d" % [file, k]] = load("res://west_sounds/%s_%d.wav" % [file, k])
-	for file in ["pof", "reload"]:
+	for row in [["shot", SHOTS], ["thud", 3], ["load", 3]]:
+		for k in int(row[1]):
+			kept["%s_%d" % [row[0], k]] = load("res://west_sounds/%s_%d.wav" % [row[0], k])
+	for file in ["pof", "empty"]:
 		kept[file] = load("res://west_sounds/%s.wav" % file)
-	for list in [[engine, 4, 16.0], [boots, 4, 9.0], [bangs, 4, 45.0], [small, 5, 26.0]]:
+	for list in [[engine, 4, 16.0], [boots, 4, 9.0], [bangs, 7, 45.0], [small, 5, 26.0]]:
 		for k in int(list[1]):
 			var p := AudioStreamPlayer3D.new()
 			_set_at(p, null, list[2])
@@ -145,7 +147,7 @@ func step(dt: float) -> void:
 	wind.pitch_scale = 0.94 + 0.1 * clampf(gust, 0.0, 1.2)
 	gale.volume_db = linear_to_db(maxf(storm, 0.0001)) - 7.0
 	# the piano: only near the saloon, and duller through the wall when you are off to one side
-	var ears: Vector3 = place.cam_at if place.riding else West.to_world(place.law.man.pos) if place.law.on else (place.m.pilot.pos if place.m.pilot.mode != 0 else eye)
+	var ears: Vector3 = place.cam_at if place.riding or place.driving else West.to_world(place.law.man.pos) if place.law.on else (place.m.pilot.pos if place.m.pilot.mode != 0 else eye)
 	var d := ears.distance_to(piano.position) / West.SCALE
 	piano_k = lerpf(piano_k, 1.0 - smoothstep(PIANO_NEAR, PIANO_FAR, d), minf(dt * 2.5, 1.0))
 	piano.volume_db = linear_to_db(maxf(piano_k * piano_k, 0.0001)) - 7.0
@@ -184,6 +186,23 @@ func _train(dt: float) -> void:
 	t.calls.clear()
 
 
+# You at the cord: it blows when you pull it, and starts afresh if you pull again.
+func my_whistle() -> void:
+	if whistle.playing and whistle.get_playback_position() < 0.5:
+		return
+	whistle.volume_db = -12.0
+	whistle.pitch_scale = 1.0
+	whistle.play()
+	_train_wait = 30.0
+	heard.whistle += 1
+
+
+func my_bell() -> void:
+	engine_bell.volume_db = -12.0
+	engine_bell.play()
+	heard.ring = heard.get("ring", 0) + 1
+
+
 # The next free one of a few players plays a sound at a place.
 func _next(list: Array[AudioStreamPlayer3D], stream: AudioStream, at: Vector3, loud: float, pitch: float) -> void:
 	var p: AudioStreamPlayer3D = list.pop_front()
@@ -200,8 +219,11 @@ func boot(at: Vector3, hard: float, on_wood: bool) -> void:
 	heard.boot += 1
 
 
+# A crack, a boom and the echo off the rocks. Never the same one twice running, and each at a
+# slightly different pitch.
 func shot(at: Vector3) -> void:
-	_next(bangs, kept["shot_%d" % (rng.randi() % 3)], at, -8.0, rng.randf_range(0.95, 1.05))
+	last_shot = (last_shot + 1 + rng.randi() % (SHOTS - 1)) % SHOTS
+	_next(bangs, kept["shot_%d" % last_shot], at, -10.0, rng.randf_range(0.94, 1.06))
 	heard.shot += 1
 
 
@@ -214,7 +236,12 @@ func pof(at: Vector3) -> void:
 
 
 func reload(at: Vector3) -> void:
-	_next(small, kept["reload"], at, -15.0, 1.0)
+	_next(small, kept["load_%d" % (rng.randi() % 3)], at, -11.0, 1.0)
+	heard["load"] = heard.get("load", 0) + 1
+
+
+func empty(at: Vector3) -> void:
+	_next(small, kept["empty"], at, -14.0, rng.randf_range(0.96, 1.04))
 
 
 # How much the town's song steps back for the piano, 1 for not at all.

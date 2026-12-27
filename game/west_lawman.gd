@@ -29,7 +29,8 @@ var spot := Vector2(0.5, 0.40)  # where he points, as a part of the screen
 var left := SHOTS
 var loading := 0.0
 var shots := 0
-var hits := 0
+var hits := 0  # since you became him; the corner of the picture shows it
+var best := 0  # the most there ever were, kept with the settings
 var owed := 0  # birds still to come back
 var feather_mat := ShaderMaterial.new()
 
@@ -212,6 +213,8 @@ func start() -> void:
 	_path.clear()
 	left = SHOTS
 	loading = 0.0
+	shots = 0
+	hits = 0
 	_steer = 0.0
 	_up = 0.0
 	_pan = Vector2.ZERO
@@ -299,7 +302,11 @@ func reload() -> void:
 
 # One shot. Returns true if a bird was hit.
 func shoot() -> bool:
-	if not on or _cool > 0.0 or loading > 0.0 or m.menu.visible:
+	if not on or _cool > 0.0 or m.menu.visible:
+		return false
+	if loading > 0.0:
+		_cool = 0.30
+		hub.ear.empty(West.to_world(man.muzzle()))
 		return false
 	if left <= 0:
 		reload()
@@ -337,6 +344,9 @@ func shoot() -> bool:
 	var at := Vector3(f.px[hit_bird], f.py[hit_bird], f.pz[hit_bird])
 	var v := Vector3(f.vx[hit_bird], f.vy[hit_bird], f.vz[hit_bird])
 	hits += 1
+	if hits > best:
+		best = hits
+		m.save_settings()
 	_burst(at, v)
 	_take(hit_bird)
 	hub.ear.pof(at)

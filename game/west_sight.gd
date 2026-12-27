@@ -1,28 +1,70 @@
 extends Control
 ## Where the sheriff points: a small ring with a dot, and one short tick for each shot he has left.
+## In the top left corner, how many birds he has shot since you became him, and the best there ever was.
+
+const PALE := Color(1.0, 0.94, 0.80, 0.92)
+const DARK := Color(0.10, 0.06, 0.04, 0.55)
 
 var law: Node
+var count := Label.new()
+var best := Label.new()
+var italic: Font  # the slanted letters the rest of the game uses
+var _seen := 0
+var _swell := 0.0
 
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for q in [[count, 40, Vector2(84, 26)], [best, 20, Vector2(86, 76)]]:
+		var l: Label = q[0]
+		l.position = q[2]
+		if italic:
+			l.add_theme_font_override("font", italic)
+		l.add_theme_font_size_override("font_size", q[1])
+		l.add_theme_color_override("font_color", PALE)
+		l.add_theme_color_override("font_outline_color", Color(0.10, 0.06, 0.04, 0.45))
+		l.add_theme_constant_override("outline_size", 7)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(l)
+	best.modulate.a = 0.75
 
 
-func _process(_dt: float) -> void:
+func _process(dt: float) -> void:
 	var show_: bool = law.on and not law.m.menu.visible
 	if show_ != visible:
 		visible = show_
+		if not show_:
+			count.text = ""
+			best.text = ""
 	if show_:
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not law.m.test_mode:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
+		if law.hits != _seen:
+			_swell = 1.0 if law.hits > _seen else 0.0
+			_seen = law.hits
+		_swell = maxf(_swell - dt * 1.6, 0.0)
+		count.text = str(law.hits)
+		best.text = "best %d" % law.best
+		best.visible = law.best > 0
 		queue_redraw()
 
 
 func _draw() -> void:
 	var c: Vector2 = law.spot * size
-	var dark := Color(0.10, 0.06, 0.04, 0.55)
-	var pale := Color(1.0, 0.94, 0.80, 0.92)
+	var dark := DARK
+	var pale := PALE
+	# a small starling beside the number; it opens its wings a little when the number grows
+	var at := Vector2(50, 56)
+	var up := smoothstep(0.0, 1.0, _swell) * 5.0
+	for k in 2:
+		var ink: Color = dark if k == 0 else pale
+		var fat := 1.6 if k == 0 else 0.0
+		var body := PackedVector2Array()
+		for q: Vector2 in [Vector2(0, -13), Vector2(4, -6), Vector2(20, -8 - up), Vector2(27, 1 - up), Vector2(12, 1), Vector2(5, 6), Vector2(4, 14), Vector2(0, 11),
+				Vector2(-4, 14), Vector2(-5, 6), Vector2(-12, 1), Vector2(-27, 1 - up), Vector2(-20, -8 - up), Vector2(-4, -6)]:
+			body.append(at + q + q.normalized() * fat)
+		draw_colored_polygon(body, ink)
 	draw_arc(c, 15.0, 0.0, TAU, 40, dark, 4.5, true)
 	draw_arc(c, 15.0, 0.0, TAU, 40, pale, 2.0, true)
 	draw_circle(c, 3.6, dark)

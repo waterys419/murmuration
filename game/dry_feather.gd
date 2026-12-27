@@ -15,7 +15,7 @@ const VERSION := 2  # shown in the menu of the test build
 const Sight := preload("res://west_sight.gd")
 const NAME := "Dry Feather"
 const S := West.SCALE
-const LIMIT := 430.0  # how far out you may go, for birds and for the horse
+const LIMIT := 396.0  # how far out you may go: the last of the grass and the cactuses is just beyond
 const LABELS := {"golden hour": "late afternoon", "blue dusk": "red sunset", "storm coming": "dust storm", "first snow": "starry night"}
 const MOODS := {
 	"golden hour": {
@@ -50,6 +50,8 @@ const NIGHT := {
 }
 const DUST_WORDS := ["off", "a little", "some", "lots"]
 const RIDE_HINT := "W goes, S slows and backs up, A and D turn.   Shift gallops, Ctrl walks.   Space jumps, R rears up.   H gets off."
+const DRIVE_HINT := "W goes faster, S brakes.   Space blows the whistle, B rings the bell.   C looks out of the cab.   Right drag looks around.   T gets off."
+const DRIVE_PAD := "RT goes faster, LT brakes.   A blows the whistle, X rings the bell.   Click the left stick for the cab.   Right stick looks around.   Down on the D-pad gets off."
 const RIDE_PAD := "Left stick rides and turns.   RT gallops, LT walks.   A jumps, X rears up.   Right stick looks around.   Back gets off."
 
 var m: Node3D
@@ -90,6 +92,13 @@ var cam_y := 0.0
 var cam_near := 1.0
 var ride_dist := 10.4
 var _steer := 0.0
+
+# driving the train
+var driving := false
+var drive := {}  # the self test can drive with this: {"go": -1 to 1}
+var in_cab := false
+var train_dist := 28.0
+var _lift := 0.0
 
 # when nobody rides him
 var goal := Vector3.ZERO
@@ -168,12 +177,14 @@ func build(main: Node3D) -> void:
 	horse.build(horse_mat)
 	horse.town = west
 	town.add_child(horse)
+	horse.fence = LIMIT / S
 	horse.put(Vector3(1.0, 0, 3.0), 0.4)
 	man_mat.shader = preload("res://shaders/sheriff.gdshader")
 	gun_mat.shader = man_mat.shader
 	law = Lawman.new()
 	add_child(law)
 	law.build(self, gun_mat, man_mat)
+	law.man.fence = LIMIT / S
 	west.train = train
 	dust = Dust.new()
 	out_there.add_child(dust)
@@ -463,7 +474,9 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float) -> void:
 	for mat in [man_mat, gun_mat]:
 		mat.set_shader_parameter("fill", 0.26 * dim * (0.4 if float(p.stars) > 0.5 else 1.0))
 	law.feather_mat.set_shader_parameter("day", dim * (0.4 if float(p.stars) > 0.5 else 1.0))
-	desert.light(env.fog_light_color.lerp(p.horizon, 0.5), st if dust_level > Dust.NONE else 0.0, dim, sd, (p.horizon as Color).lerp(p.sun, 0.4) * dim)
+	# far rock fades into the same air as the sky behind it, by night too
+	var air: Color = env.fog_light_color.lerp(p.horizon, 0.5).lerp((p.horizon as Color).lerp(p.mid, 0.6), maxf(night, smoothstep(0.5, 1.0, float(p.stars))) * (1.0 - st))
+	desert.light(air, st if dust_level > Dust.NONE else 0.0, dim, sd, (p.horizon as Color).lerp(p.sun, 0.4) * dim)
 	grass_mat.set_shader_parameter("clock", clock)
 	grass_mat.set_shader_parameter("wind", dust.gust + wind * 0.4)
 
@@ -481,8 +494,10 @@ func step(dt: float) -> void:
 	else:
 		_wander(dt)
 	horse.step(dt)
-	_keep_in(dt)
 	law.step(dt)
+	_keep_in()
+	if driving:
+		_drive_input()
 	train.step(dt, [horse.pos, law.man.pos])
 	var v: Vector3 = horse.forward() * horse.speed * S
 	horse_mat.set_shader_parameter("flow", Vector3(0, 0.012, 0.030).rotated(Vector3.UP, horse.yaw) * clampf(absf(horse.speed), 0.0, 11.0) + Dust.WIND * 0.03 * dust.gust)
@@ -499,23 +514,14 @@ func step(dt: float) -> void:
 	_mind_speed(dt)
 
 
-# He can roam far out over the prairie, but he turns for home before the edge of it.
-func _keep_in(_dt: float) -> void:
-	var w := West.to_world(horse.pos)
-	var r := Vector2(w.x, w.z).length()
-	if r > LIMIT:
-		var k := LIMIT / r
-		var q := West.to_town(Vector3(w.x * k, 0, w.z * k))
-		horse.pos.x = q.x
-		horse.pos.z = q.z
-
-
-func _edge_turn() -> float:
-	var w := West.to_world(horse.pos)
-	var k := smoothstep(LIMIT * 0.86, LIMIT, Vector2(w.x, w.z).length())
-	if k <= 0.0:
-		return 0.0
-	return clampf(-angle_difference(horse.yaw, atan2(w.x, w.z)) * 1.5, -1.0, 1.0) * k
+# The horse and the sheriff turn along the edge of the prairie by themselves. This only makes sure.
+func _keep_in() -> void:
+	for who in [horse, law.man]:
+		var off: Vector3 = (who.pos - West.MIDDLE) * Vector3(1, 0, 1)
+		if off.length() > LIMIT / S:
+			off = off.normalized() * (LIMIT / S)
+			who.pos.x = West.MIDDLE.x + off.x
+			who.pos.z = West.MIDDLE.z + off.z
 
 
 # Hanging signs, the saloon's doors and the church bell all move by themselves.
@@ -559,6 +565,14 @@ func _flock(dt: float) -> void:
 		var lag := Vector2(f.center.x - ahead.x, f.center.z - ahead.z).length()
 		f.hurry = lerpf(f.hurry, 1.0 + 0.45 * smoothstep(3.0, 10.0, horse.speed) + 0.5 * smoothstep(35.0, 120.0, lag), minf(dt, 1.0))
 		f.lift = move_toward(f.lift, 27.0, dt * 4.0)
+	elif driving:
+		# they go along with the train
+		var nose: Vector3 = West.to_world(train.cars[0].pos + train.cars[0].dir * train.speed * 1.5)
+		f.follow = f.follow.move_toward(Vector3(nose.x, 0, nose.z), dt * 34.0)
+		f.roam = move_toward(f.roam, 0.36, dt * 0.2)
+		var lag := Vector2(f.center.x - nose.x, f.center.z - nose.z).length()
+		f.hurry = lerpf(f.hurry, 1.0 + 0.45 * smoothstep(3.0, 10.0, train.speed) + 0.5 * smoothstep(35.0, 120.0, lag), minf(dt, 1.0))
+		f.lift = move_toward(f.lift, 30.0, dt * 4.0)
 	elif law.on:
 		# over the street in front of him, where he can see them
 		var a: float = law.cam_yaw
@@ -708,9 +722,9 @@ func start_ride() -> void:
 		return
 	if m.menu.visible:
 		m.toggle_menu()
-	if law.on:
+	if busy():
 		m.soft_cut()
-		law.stop()
+		_leave()
 	else:
 		was_flying = m.pilot.mode
 		m.soft_cut()
@@ -734,9 +748,9 @@ func start_law() -> void:
 		return
 	if m.menu.visible:
 		m.toggle_menu()
-	if riding:
+	if busy():
 		m.soft_cut()
-		_let_go()
+		_leave()
 	else:
 		was_flying = m.pilot.mode
 		m.soft_cut()
@@ -747,9 +761,42 @@ func start_law() -> void:
 	m.show_ride_hint()
 
 
-# Is one of the two you?
+# Up into the engine: from here on you are the driver.
+func start_train() -> void:
+	if not here or driving:
+		return
+	if m.menu.visible:
+		m.toggle_menu()
+	if busy():
+		m.soft_cut()
+		_leave()
+	else:
+		was_flying = m.pilot.mode
+		m.soft_cut()
+		m.stop_flying()
+	driving = true
+	in_cab = false
+	train.take_over()
+	m.look_yaw = 0.0
+	m.look_pitch = 0.0
+	camera(1.0)
+	m.show_ride_hint()
+
+
+# Is one of the three you: the rider, the sheriff or the driver?
 func busy() -> bool:
-	return riding or law.on
+	return riding or law.on or driving
+
+
+# Stop being whichever of them you are.
+func _leave() -> void:
+	if riding:
+		_let_go()
+	elif law.on:
+		law.stop()
+	elif driving:
+		driving = false
+		train.hand_back()
 
 
 func _let_go() -> void:
@@ -765,10 +812,7 @@ func _let_go() -> void:
 func stop_ride(back := true) -> void:
 	if not busy():
 		return
-	if riding:
-		_let_go()
-	else:
-		law.stop()
+	_leave()
 	if not back:
 		return
 	m.soft_cut()
@@ -800,6 +844,47 @@ func switch_law() -> void:
 		start_law()
 
 
+func switch_train() -> void:
+	if driving:
+		stop_ride()
+	else:
+		start_train()
+
+
+# W and S, or the triggers and the left stick.
+func _drive_input() -> void:
+	var want := 0.0
+	if not drive.is_empty():
+		want = drive.get("go", 0.0)
+	elif not m.menu.visible:
+		if m.pad_active:
+			want = clampf(m.pad_rt_v - m.pad_lt_v - m._stick(m.pad_walk).y, -1.0, 1.0)
+		else:
+			want = m._key_axis(KEY_S, KEY_DOWN, KEY_W, KEY_UP)
+	train.throttle = want
+
+
+func blow_whistle() -> void:
+	if driving:
+		train.blow()
+		ear.my_whistle()
+
+
+func ring_bell() -> void:
+	if driving:
+		ear.my_bell()
+
+
+# Out of the cab window, or behind the engine.
+func switch_cab() -> void:
+	if driving:
+		m.soft_cut()
+		in_cab = not in_cab
+		m.look_yaw = 0.0
+		m.look_pitch = 0.0
+		camera(1.0)
+
+
 func _ride_input(dt: float) -> void:
 	horse.graze = move_toward(horse.graze, 0.0, dt * 1.6)
 	horse.look = lerpf(horse.look, 0.0, minf(dt * 2.0, 1.0))
@@ -820,7 +905,7 @@ func _ride_input(dt: float) -> void:
 			want.y = m._key_axis(KEY_S, KEY_DOWN, KEY_W, KEY_UP)
 			pace = 2 if Input.is_physical_key_pressed(KEY_SHIFT) else (0 if Input.is_physical_key_pressed(KEY_CTRL) else 1)
 	_steer = move_toward(_steer, want.x, dt * (3.0 if absf(want.x) > 0.05 else 4.5))
-	horse.steer = clampf(_steer + _edge_turn(), -1.0, 1.0)
+	horse.steer = _steer
 	horse.go = want.y
 	horse.pace = pace
 
@@ -828,6 +913,8 @@ func _ride_input(dt: float) -> void:
 func jump() -> void:
 	if riding:
 		horse.jump()
+	else:
+		blow_whistle()
 
 
 func rear() -> void:
@@ -835,6 +922,8 @@ func rear() -> void:
 		horse.rear()
 	elif law.on:
 		law.reload()
+	else:
+		ring_bell()
 
 
 # The riding camera: level, and slow to turn. It keeps the horse in the same place in the picture
@@ -842,6 +931,9 @@ func rear() -> void:
 func camera(dt: float) -> void:
 	if law.on:
 		law.camera(dt)
+		return
+	if driving:
+		_train_camera(dt)
 		return
 	var snap := dt >= 1.0
 	if snap:
@@ -877,3 +969,45 @@ func camera(dt: float) -> void:
 	m.cam.global_position = p
 	var look := cam_at + Vector3(0, 0.55, 0) - Vector3(sin(a), 0, cos(a)) * 3.0
 	m.cam.look_at(look, Vector3.UP)
+
+
+# Behind the engine and well above it, so that you see the track ahead over its stack. Always
+# level, slow to come round, and it never copies the rocking of the cars.
+func _train_camera(dt: float) -> void:
+	var snap := dt >= 1.0
+	var engine: Dictionary = train.cars[0]
+	var heading := atan2(-engine.dir.x, -engine.dir.z)
+	if snap:
+		cam_yaw = heading
+		cam_turn = 0.0
+	else:
+		m._ease_look(dt)
+		var off := angle_difference(cam_yaw, heading)
+		var w := 3.4 if in_cab else 2.1
+		cam_turn += (off * w * w - cam_turn * 2.0 * w) * dt
+		cam_turn = clampf(cam_turn, -1.1, 1.1)
+		cam_yaw = wrapf(cam_yaw + cam_turn * dt, -PI, PI)
+	var a: float = cam_yaw + m.look_yaw
+	var right := Vector3(cos(heading), 0, -sin(heading))
+	if in_cab:
+		# leaning out of the window on the right-hand side, past the boiler
+		var eye := West.to_world(engine.pos + right * 1.78 - engine.dir * 1.98 + Vector3.UP * 2.80)
+		m.cam.global_position = eye
+		m.cam.global_basis = Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, clampf(-0.05 - m.look_pitch, -0.7, 0.6))
+		cam_at = eye
+		_lift = 0.0
+		return
+	cam_at = West.to_world(engine.pos) + Vector3(0, 4.6, 0)
+	var up: float = clampf(0.34 + m.look_pitch, 0.02, 1.2)
+	var back := Vector3(sin(a) * cos(up), sin(up), cos(a) * cos(up))
+	var goal_ := cam_at + back * train_dist
+	var k: float = maxf(west.clear(West.to_town(cam_at), West.to_town(goal_), 0.24), 0.25)
+	cam_near = k if snap else cam_near + clampf((k - cam_near) * (6.0 if k < cam_near else 1.1), -1.3, 0.8) * dt
+	var p := cam_at + back * train_dist * cam_near
+	# up and over the roofs of its own coaches
+	var roof: float = train.top_at(West.to_town(p), 1.2) * S
+	var need := maxf(roof + 1.6 - p.y, 0.0) if roof > 0.0 else 0.0
+	_lift = need if snap else lerpf(_lift, need, minf(dt * 3.0, 1.0))
+	p.y = maxf(p.y + _lift, 0.9)
+	m.cam.global_position = p
+	m.cam.look_at(cam_at + Vector3(0, 0.8, 0) - Vector3(sin(a), 0, cos(a)) * 7.0, Vector3.UP)

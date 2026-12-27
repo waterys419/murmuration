@@ -6,6 +6,8 @@ extends Node3D
 const West := preload("res://west.gd")
 const Toy := preload("res://toy.gd")
 const FAST := 8.5
+const TOP := 12.0  # as fast as it goes when somebody is at the throttle
+const BENDS := 9.0  # and round the bends
 const REST := 26.0  # seconds at the depot
 const CARS := [["engine", 8.4, 5.2], ["tender", 5.4, 3.0], ["coach", 11.6, 8.0], ["coach", 11.6, 8.0], ["caboose", 7.8, 5.0]]  # how long each is, and how far apart its wheels
 const GAP := 0.55
@@ -22,6 +24,10 @@ var at := 0.0  # how far along the loop its front is
 var speed := 0.0
 var wait := 0.0  # seconds still to stand at the depot
 var held := false  # it has stopped for somebody
+var driven := false  # somebody is at the throttle: no timetable
+var throttle := 0.0  # 1 opens it, -1 is the brake, 0 leaves the speed as it is
+var _aim := 0.0  # the speed the driver has asked for
+var _through := false  # let go too close and too fast to stop at the depot: it goes by this time
 var cars: Array[Dictionary] = []
 var wheels: Array[Dictionary] = []
 var rods: Array[Node3D] = []
@@ -365,15 +371,20 @@ func step(dt: float, who: Array) -> void:
 			room = minf(room, ahead - 7.0)
 	held = room < 24.0
 	var to_depot := fposmod(depot() - at, long)
+	if to_depot > 90.0:
+		_through = false
 	var want := FAST
-	if wait > 0.0:
+	var was := speed
+	if driven:
+		want = _drive(dt)
+	elif wait > 0.0:
 		wait -= dt
 		want = 0.0
 		_bell = 0.0
 		if wait <= 3.0 and wait + dt > 3.0:
 			calls.append("whistle")
 	else:
-		if to_depot < 75.0 and to_depot > 0.02:
+		if to_depot < 75.0 and to_depot > 0.02 and not _through:
 			want = minf(want, sqrt(maxf(2.0 * 0.62 * to_depot, 0.0)) + 0.12)
 			_bell -= dt
 			if _bell <= 0.0 and to_depot > 6.0 and to_depot < 45.0:
@@ -386,23 +397,27 @@ func step(dt: float, who: Array) -> void:
 		if _held_t <= 0.0 and speed > 0.3:
 			calls.append("whistle")
 			_held_t = 9.0
-		want = minf(want, sqrt(maxf(2.0 * 1.6 * room, 0.0)))
+		want = minf(want, sqrt(maxf(2.0 * 1.6 * (room - 0.5), 0.0)))
 	_held_t -= dt
 	var rate := 0.42 if want > speed else (2.6 if held else 1.0)
+	if driven:
+		rate = 1.3 if want > speed else (3.2 if held else (2.4 if throttle < 0.0 else 1.3))
 	speed = move_toward(speed, want, rate * dt)
 	if room < 0.5:
 		speed = 0.0
+	if driven and speed <= 0.0 and was > 0.0:
+		calls.append("stop")
 	var go := speed * dt
-	if wait <= 0.0 and to_depot > 0.0 and go >= to_depot - 0.03 and to_depot < 1.0:
+	if not driven and not _through and wait <= 0.0 and to_depot > 0.0 and go >= to_depot - 0.03 and to_depot < 1.0:
 		go = to_depot
 		speed = 0.0
 		wait = REST
 		calls.append("stop")
 	at = fposmod(at + go + (0.0001 if wait > 0.0 and wait <= dt else 0.0), long)
-	if wait <= 0.0 and to_depot < 0.001:
+	if not driven and wait <= 0.0 and to_depot < 0.001:
 		at = fposmod(at + 0.02, long)
-	# before each road it blows for the crossing
-	for c in West.CROSSINGS:
+	# before each road it blows for the crossing; a driver does that himself
+	for c in West.CROSSINGS if not driven else []:
 		var d := fposmod(_along(c[0]) - at, long)
 		if d < 58.0 and d + go >= 58.0:
 			calls.append("whistle")
@@ -423,6 +438,44 @@ func step(dt: float, who: Array) -> void:
 			_puff(Vector3(1.25 * (1.0 if rng.randf() < 0.5 else -1.0), 0.8, -2.6), Vector3(0, 0.2, 0), 0.4, 0.3, 2.0, 2.0)
 	_sway += dt * speed
 	_place()
+
+
+# At the throttle: it gathers speed while you hold it open, keeps it when you let go, and brakes.
+func _drive(dt: float) -> float:
+	wait = 0.0
+	if throttle > 0.05:
+		_aim = minf(maxf(_aim, speed) + 1.3 * throttle * dt, TOP)
+	elif throttle < -0.05:
+		_aim = maxf(minf(_aim, speed) + 2.4 * throttle * dt, 0.0)
+	if held:
+		_aim = minf(_aim, speed)
+	# it eases off for the bends by itself, a little before each one
+	for ahead: float in [0.0, 14.0, 28.0]:
+		if absf(_bend_at(at + ahead)) > 0.001:
+			return minf(_aim, BENDS)
+	return _aim
+
+
+func take_over() -> void:
+	driven = true
+	throttle = 0.0
+	wait = 0.0
+	_aim = speed
+
+
+# Back to the timetable, from wherever it is and however fast it goes.
+func hand_back() -> void:
+	driven = false
+	throttle = 0.0
+	wait = 0.0
+	var room := fposmod(depot() - at, West.rail_length())
+	_through = room < 90.0 and speed * speed > 2.0 * 0.6 * room
+
+
+# Steam from the whistle, on top of the dome.
+func blow() -> void:
+	for k in 5:
+		_puff(Vector3(0.1, 3.5, -1.6), Vector3(rng.randfn() * 0.3, 3.2 + k * 0.5, 0), 0.30, 0.42, 1.8, 2.2)
 
 
 # The curve of the track just there.

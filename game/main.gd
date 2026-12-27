@@ -99,7 +99,7 @@ var moon_fly: HBoxContainer
 var sky_fly: HBoxContainer
 var dust_buttons: Array[Button] = []
 var dust_row: HBoxContainer
-var ride_btn: HBoxContainer  # the horse and the sheriff
+var ride_btn: HBoxContainer  # the horse, the sheriff and the train
 var water_plane: MeshInstance3D
 var mirror_flock: Array[MultiMeshInstance3D] = []
 var falcon_wanted := true  # what the menu switch says; the calm places keep the falcon away
@@ -225,7 +225,8 @@ var clips: Node
 func _ready() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	Engine.max_fps = 60
-	test_mode = "--selftest" in OS.get_cmdline_user_args() or "--calmtest" in OS.get_cmdline_user_args() or "--westtest" in OS.get_cmdline_user_args() or "--moontest" in OS.get_cmdline_user_args()
+	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest"]:
+		test_mode = test_mode or flag in OS.get_cmdline_user_args()
 	if test_mode:
 		settings_path = "user://selftest_settings.cfg"
 	pal_a = SKIES[preset]
@@ -246,11 +247,11 @@ func _ready() -> void:
 	_place_camera(1.0)
 	_say("evening over the marsh", 1.5)
 	if not test_mode and ProjectSettings.get_setting("application/config/name") != "Murmuration":
-		# the test build opens in the new place, with the sound on
-		set_place(MOON)
+		# the test build opens in the town, with the sound on
+		set_place(WEST)
 		fade_rect.visible = false
 		sound_btn.button_pressed = true
-		_say("the ringed moon.   Press Esc and choose who to fly as", 1.5)
+		_say("Dry Feather.   Press T to drive the train, or Esc for the menu and the ringed moon", 1.5)
 	if test_mode:
 		var tr: Node = load("res://selftest.gd").new()
 		add_child(tr)
@@ -437,6 +438,7 @@ func _build_world() -> void:
 	west.chose_dust = west_dust_chosen
 	add_child(west)
 	west.build(self)
+	west.law.best = west_best
 	moon = Moon.new()
 	add_child(moon)
 	moon.build(self)
@@ -1252,9 +1254,11 @@ func stop_flying() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 
 
-# The horse and his rider, in Dry Feather only.
+# The horse and his rider, the sheriff and the driver, in Dry Feather only.
 func show_ride_hint() -> void:
-	if west.law.on:
+	if west.driving:
+		hint.text = DryFeather.DRIVE_PAD if pad_active else DryFeather.DRIVE_HINT
+	elif west.law.on:
 		hint.text = west.law.PAD if pad_active else west.law.HINT
 	else:
 		hint.text = DryFeather.RIDE_PAD if pad_active else DryFeather.RIDE_HINT
@@ -1297,6 +1301,8 @@ func show_dust() -> void:
 
 func _presence_state() -> String:
 	if west and west.busy():
+		if west.driving:
+			return "driving the train"
 		return "riding The Horse With No Name" if west.riding else "keeping the peace as the sheriff"
 	match pilot.mode:
 		Pilot.BIRD: return "flying as starlight" if moon.here else "flying as the brightest star"
@@ -1518,6 +1524,7 @@ func set_camera_stays(on: bool) -> void:
 # How much dust Dry Feather has, and whether that was your own choice.
 var west_dust := 3
 var west_dust_chosen := false
+var west_best := 0  # the most birds the sheriff ever shot in one go
 
 
 func recentre_camera() -> void:
@@ -1590,6 +1597,9 @@ func load_settings() -> void:
 	calm_rumble = bool(cfg.get_value("settings", "rumble", true))
 	west_dust_chosen = cfg.has_section_key("settings", "west_dust")
 	west_dust = clampi(int(cfg.get_value("settings", "west_dust", 3)), 0, 3)
+	west_best = maxi(int(cfg.get_value("west", "best", 0)), 0)
+	if west:
+		west.law.best = west_best
 	moon_less_dust = bool(cfg.get_value("moon", "less_dust", false))
 	moon_less_glow = bool(cfg.get_value("moon", "less_glow", false))
 	moon_surprise_found = bool(cfg.get_value("moon", "surprise_found", false))
@@ -1610,6 +1620,9 @@ func save_settings() -> void:
 		cfg.set_value("settings", "rumble", calm.rumble)
 	if west_dust_chosen:
 		cfg.set_value("settings", "west_dust", west_dust)
+	if west and west.law.best > 0:
+		west_best = west.law.best
+		cfg.set_value("west", "best", west_best)
 	# the moon's own lines appear only once one of them has been changed
 	if moon_less_dust or moon_less_glow or moon_surprise_found or cfg.has_section("moon"):
 		cfg.set_value("moon", "less_dust", moon_less_dust)
@@ -1751,6 +1764,10 @@ func _input(e: InputEvent) -> void:
 			JOY_BUTTON_DPAD_UP:
 				if west.here and not menu.visible:
 					west.switch_law()
+			JOY_BUTTON_DPAD_DOWN:
+				if west.here and not menu.visible:
+					west.switch_train()
+			JOY_BUTTON_LEFT_STICK: west.switch_cab()
 			JOY_BUTTON_Y: save_clip()
 			JOY_BUTTON_X:
 				if west.busy():
@@ -1786,13 +1803,20 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_F: toggle_fullscreen()
 			KEY_F9: save_clip()
 			KEY_L: _land_button()
-			KEY_H, KEY_R, KEY_G when west.here and not menu.visible:
+			KEY_H, KEY_R, KEY_G, KEY_T when west.here and not menu.visible:
 				if e.keycode == KEY_H:
 					west.switch()
+				elif e.keycode == KEY_T:
+					west.switch_train()
 				elif e.keycode == KEY_G:
 					west.switch_law()
 				else:
 					west.rear()
+			KEY_B, KEY_C when west.driving and not menu.visible:
+				if e.keycode == KEY_B:
+					west.ring_bell()
+				else:
+					west.switch_cab()
 			KEY_W, KEY_SPACE, KEY_UP, KEY_S, KEY_DOWN, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT, KEY_SHIFT, KEY_CTRL:
 				if west.busy():
 					if e.keycode == KEY_SPACE and not menu.visible:
@@ -1849,6 +1873,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			var k := 0.92 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.08
 			if west.law.on:
 				west.law.dist = clampf(west.law.dist * k, 4.4, 11.0)
+			elif west.driving:
+				west.train_dist = clampf(west.train_dist * k, 20.0, 62.0)
 			elif west.riding:
 				west.ride_dist = clampf(west.ride_dist * k, 6.0, 20.0)
 			elif flying and moon.here:
@@ -2089,6 +2115,7 @@ func _build_ui() -> void:
 	root.add_child(hint)
 	var sight := DryFeather.Sight.new()
 	sight.law = west.law
+	sight.italic = italic
 	root.add_child(sight)
 	menu = PanelContainer.new()
 	menu.set_anchors_preset(Control.PRESET_CENTER)
@@ -2111,7 +2138,7 @@ func _build_ui() -> void:
 	var line := Label.new()
 	line.text = LINE
 	if ProjectSettings.get_setting("application/config/name") != "Murmuration" and not test_mode:
-		line.text = "The Ringed Moon, test version.   Dry Feather is in here too."
+		line.text = "Version 2.1, test version.   New: the train in Dry Feather, and music on the ringed moon."
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	line.add_theme_font_override("font", italic)
@@ -2287,6 +2314,7 @@ func _build_ui() -> void:
 	ride_btn.add_theme_constant_override("separation", 12)
 	_button(ride_btn, "ride The Horse With No Name", func(): west.start_ride())
 	_button(ride_btn, "be the sheriff", func(): west.start_law())
+	_button(ride_btn, "drive the train", func(): west.start_train())
 	ride_btn.visible = false
 	vb.add_child(ride_btn)
 	vb.add_child(_gap(2))
