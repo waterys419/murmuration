@@ -821,6 +821,7 @@ func _shooting() -> void:
 		if law.left == 0 or law.loading > 0.0:
 			for i in 60:
 				w.step(0.04)
+				law.camera(0.04)  # the camera follows him while he loads, as it does in the game
 			continue
 		var n := f.n
 		var eye: Transform3D = m.cam.global_transform

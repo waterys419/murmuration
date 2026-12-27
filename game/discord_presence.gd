@@ -14,7 +14,7 @@ var _retry_left := 0.0
 
 
 func _ready() -> void:
-	var testing := "--selftest" in OS.get_cmdline_user_args() or "--calmtest" in OS.get_cmdline_user_args() or "--westtest" in OS.get_cmdline_user_args() or "--moontest" in OS.get_cmdline_user_args()
+	var testing := "--selftest" in OS.get_cmdline_user_args() or "--calmtest" in OS.get_cmdline_user_args() or "--westtest" in OS.get_cmdline_user_args() or "--moontest" in OS.get_cmdline_user_args() or "--edgetest" in OS.get_cmdline_user_args()
 	if ProjectSettings.get_setting("application/config/name") != "Murmuration" and not testing:
 		_app_id = ""  # a test build keeps quiet about what is in it
 	if _app_id.is_empty():
