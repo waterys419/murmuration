@@ -11,6 +11,7 @@ const SOFT := 31.0  # higher = the shapes melt less
 
 const COAT := Color(0.38, 0.205, 0.12)
 const BLACK := Color(0.045, 0.032, 0.028)
+const MUZZLE := Color(0.125, 0.09, 0.08)  # soft and dark, with a little grey in it
 const STAR := Color(0.85, 0.78, 0.7)
 
 enum { HIPS, CHEST, NECK, CREST, HEAD, TAIL_A, TAIL_B, TAIL_C, TAIL_D, LEGS }
@@ -27,6 +28,7 @@ const SPINE := Vector2(-0.16, 1.30)
 const NECK_AT := Vector2(0.42, 1.38)
 const CREST_AT := Vector2(0.72, 1.66)
 const POLL := Vector2(1.02, 1.93)
+const EYE := Vector2(1.158, 1.848)  # keep in step with horse.gdshader
 const TAIL := [Vector2(-0.90, 1.41), Vector2(-1.01, 1.33), Vector2(-1.07, 1.10), Vector2(-1.09, 0.84), Vector2(-1.08, 0.56)]
 
 var shapes := []  # [a, b, radius a, radius b, squash, colour a, colour b, bone]
@@ -99,15 +101,15 @@ func build() -> ArrayMesh:
 	_shape(HEAD, _p(1.03, 1.935), _p(1.135, 1.835), 0.090, 0.098, 0.84)
 	for s in [-1.0, 1.0]:
 		_shape(HEAD, _p(1.10, 1.79, s * 0.025), _p(1.16, 1.715, s * 0.022), 0.088, 0.074, 0.62)
-		_shape(HEAD, _p(1.14, 1.875, s * 0.058), _p(1.155, 1.86, s * 0.060), 0.034, 0.032)
-		_shape(HEAD, _p(1.455, 1.475, s * 0.026), _p(1.475, 1.45, s * 0.024), 0.040, 0.034, 0.9, BLACK, BLACK)
-	_shape(HEAD, _p(1.15, 1.835), _p(1.42, 1.515), 0.077, 0.051, 0.78, COAT, COAT.lerp(BLACK, 0.55))
-	_shape(HEAD, _p(1.42, 1.50), _p(1.462, 1.445), 0.054, 0.047, 0.92, BLACK, BLACK)
-	_shape(HEAD, _p(1.20, 1.65), _p(1.385, 1.435), 0.043, 0.030, 0.8, COAT.lerp(BLACK, 0.3), BLACK)
+		_shape(HEAD, _p(1.13, 1.868, s * 0.062), _p(1.17, 1.84, s * 0.062), 0.043, 0.041)  # the bone round his eye
+		_shape(HEAD, _p(1.455, 1.475, s * 0.026), _p(1.475, 1.45, s * 0.024), 0.040, 0.034, 0.9, MUZZLE, MUZZLE)
+	_shape(HEAD, _p(1.15, 1.835), _p(1.42, 1.515), 0.077, 0.051, 0.78, COAT, COAT.lerp(MUZZLE, 0.55))
+	_shape(HEAD, _p(1.42, 1.50), _p(1.462, 1.445), 0.054, 0.047, 0.92, MUZZLE, MUZZLE)
+	_shape(HEAD, _p(1.20, 1.65), _p(1.385, 1.435), 0.043, 0.030, 0.8, COAT.lerp(MUZZLE, 0.3), MUZZLE)
 	for bone in [EAR_L, EAR_R]:
 		var s := -1.0 if bone == EAR_L else 1.0
-		_shape(bone, _p(0.998, 1.985, s * 0.055), _p(1.0, 2.05, s * 0.068), 0.026, 0.03, 0.8)
-		_shape(bone, _p(1.0, 2.05, s * 0.068), _p(1.035, 2.15, s * 0.062), 0.030, 0.007, 0.8, COAT, COAT.lerp(BLACK, 0.8))
+		_shape(bone, _p(0.998, 1.985, s * 0.058), _p(1.0, 2.05, s * 0.076), 0.025, 0.029, 0.8)
+		_shape(bone, _p(1.0, 2.05, s * 0.076), _p(1.035, 2.15, s * 0.084), 0.030, 0.007, 0.8, COAT, COAT.lerp(BLACK, 0.8))
 	# the root of the tail
 	_shape(TAIL_A, _p(-0.88, 1.40), _p(-0.99, 1.33), 0.052, 0.036, 1.0, COAT, BLACK)
 	for leg in 4:
@@ -327,10 +329,29 @@ func _parts(mesh: ArrayMesh) -> void:
 	var head := Toy.new()
 	head.paint(Color(0.02, 0.014, 0.012), 6)
 	for s in [-1.0, 1.0]:
-		head.ball(_p(1.158, 1.862, s * 0.079), Vector3(0.016, 0.019, 0.024), 12, 8)
-		head.ball(_p(1.488, 1.47, s * 0.036), Vector3(0.010, 0.020, 0.013), 8, 6)
+		_eye(head, s)
+		# nostril: a soft dark comma with a rim
+		var hole := _skin(_p(1.462, 1.462), Vector3(s, 0.06, -0.62))
+		var way := Vector3(s, 0.06, -0.62).normalized()
+		head.paint(Color(0.012, 0.007, 0.006), 9)
+		head.ball(hole - way * 0.003, Vector3(0.008, 0.017, 0.012), 12, 8)
+		head.paint(MUZZLE.lightened(0.10), 9)
+		var rim := []
+		for k in 11:
+			var a := lerpf(-0.6, 4.1, k / 10.0)
+			rim.append(hole + Vector3.UP * sin(a) * 0.021 + (_p(1, 0) - way * _p(1, 0).dot(way)).normalized() * cos(a) * 0.016 + way * 0.001)
+		head.tube(rim, [0.002, 0.004, 0.005, 0.0055, 0.0055, 0.0055, 0.0055, 0.005, 0.005, 0.004, 0.002], 6)
+		# the line of his mouth, turned up a little at the corner
+		head.paint(Color(0.03, 0.02, 0.018), 9)
+		var lips := []
+		for q: Vector2 in [Vector2(1.472, 1.418), Vector2(1.44, 1.416), Vector2(1.41, 1.432), Vector2(1.385, 1.462), Vector2(1.372, 1.488)]:
+			lips.append(_skin(_p(q.x, q.y), side_of(s)))
+		head.tube(lips, _same(5, 0.0032), 5)
 	head.paint(STAR, 9)
-	head.tube([_p(1.196, 1.905), _p(1.215, 1.885), _p(1.245, 1.85)], [0.012, 0.021, 0.006], 10, true, 0.45, Vector3.RIGHT)
+	var star := []
+	for q: Vector2 in [Vector2(1.10, 1.90), Vector2(1.12, 1.87), Vector2(1.145, 1.835), Vector2(1.17, 1.80)]:
+		star.append(_skin(_p(q.x, q.y), _p(0.72, 0.69)) - _p(0.72, 0.69) * 0.004)
+	head.tube(star, [0.008, 0.024, 0.019, 0.005], 10, true, 0.3, Vector3.RIGHT)
 	_bridle(head)
 	_hang(head, func(_q: Vector3) -> Dictionary: return {HEAD: 1.0})
 	_mane()
@@ -348,6 +369,77 @@ func _parts(mesh: ArrayMesh) -> void:
 	arr[Mesh.ARRAY_WEIGHTS] = pw
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	print("horse hair and tack: points ", pv.size(), " triangles ", pi_.size() / 3)
+
+
+# Where his skin is, going out from a point inside him.
+func _skin(from: Vector3, dir: Vector3) -> Vector3:
+	var lo := 0.0
+	var hi := 0.3
+	dir = dir.normalized()
+	for k in 24:
+		var x := (lo + hi) * 0.5
+		var sum := 0.0
+		for b in shapes:
+			sum += exp(-SOFT * _reach(b, from + dir * x).x)
+		if sum > 1.0:
+			lo = x
+		else:
+			hi = x
+	return from + dir * lo
+
+
+static func side_of(s: float) -> Vector3:
+	return Vector3(s, 0, 0)
+
+
+# A big soft eye that stands out from his cheek. The lids, the brown of it and the light in it are
+# drawn by horse.gdshader from where a point is on the ball: along the eye, and up.
+func _eye(t: RefCounted, s: float) -> void:
+	var side := Vector3(s, 0, 0)
+	var on := func(f: float, y: float) -> Vector3: return _skin(_p(f, y), side)
+	var out: Vector3 = ((on.call(EYE.x + 0.03, EYE.y) - on.call(EYE.x - 0.03, EYE.y)) as Vector3).cross(on.call(EYE.x, EYE.y + 0.03) - on.call(EYE.x, EYE.y - 0.03))
+	out = (out * signf(out.x) * s).normalized()
+	out = (out + _p(0.62, 0.06)).normalized()  # turned forward, so he looks at you from the front too
+	var c: Vector3 = on.call(EYE.x, EYE.y) - out * 0.010
+	var along := (_p(0.86, -0.5) - out * _p(0.86, -0.5).dot(out)).normalized()
+	var up := out.cross(along).normalized()
+	up *= signf(up.y)
+	t.paint(COAT, 12)
+	var first: int = t.v.size()
+	for j in 15:
+		var ph := PI * 0.62 * j / 14.0
+		for k in 29:
+			var th := TAU * k / 28.0
+			var a := sin(ph) * cos(th)
+			var b := sin(ph) * sin(th)
+			var d := along * a * 0.040 + up * b * 0.036 + out * cos(ph) * 0.031
+			var nn := along * a / 0.040 + up * b / 0.036 + out * cos(ph) / 0.031
+			t.point(c + d, nn, Vector2(a, b))
+	for j in 14:
+		for k in 28:
+			var q := first + j * 29 + k
+			if s * out.cross(along).y * signf(out.x) > 0.0:
+				t.tri(q, q + 1, q + 29)
+				t.tri(q + 1, q + 30, q + 29)
+			else:
+				t.tri(q, q + 29, q + 1)
+				t.tri(q + 1, q + 29, q + 30)
+	# the soft fold of the upper lid, and lashes under it
+	t.paint(COAT.lerp(BLACK, 0.45), 9)
+	var fold := []
+	for k in 11:
+		var a := lerpf(-0.93, 0.93, k / 10.0)
+		var b := 0.62 - 0.55 * a * a
+		var z := sqrt(maxf(1.0 - a * a - b * b, 0.0))
+		fold.append(c + along * a * 0.042 + up * b * 0.039 + out * (z * 0.031 + 0.002))
+	t.tube(fold, [0.002, 0.005, 0.0068, 0.0076, 0.008, 0.008, 0.008, 0.0074, 0.0064, 0.005, 0.002], 7)
+	t.paint(BLACK, 9)
+	for k in 6:
+		var a := lerpf(-0.66, 0.2, k / 5.0)
+		var b := 0.48 - 0.5 * a * a
+		var z := sqrt(maxf(1.0 - a * a - b * b, 0.0))
+		var root := c + along * a * 0.042 + up * b * 0.039 + out * (z * 0.031 + 0.005)
+		t.tube([root, root + out * 0.007 - up * 0.002 - along * 0.003, root + out * 0.012 + up * 0.001 - along * 0.008], [0.0016, 0.0014, 0.0005], 4, false)
 
 
 func _hoof(t: RefCounted, a: Vector3, b: Vector3) -> void:
@@ -514,13 +606,22 @@ func _bridle(t: RefCounted) -> void:
 	t.paint(Color(0.2, 0.1, 0.05), 9)
 	var down := (_p(1.42, 1.50) - _p(1.12, 1.85)).normalized()
 	var up := down.cross(Vector3.RIGHT).normalized()
-	for ring in [[_p(1.30, 1.617), 0.060, 0.088], [_p(1.115, 1.845), 0.090, 0.121]]:
+	for mid: Vector3 in [_p(1.30, 1.617), _p(1.075, 1.905)]:  # noseband and browband
 		var path := []
 		for k in 25:
-			path.append((ring[0] as Vector3) + Vector3.RIGHT * cos(TAU * k / 24.0) * float(ring[1]) + up * sin(TAU * k / 24.0) * float(ring[2]))
-		t.tube(path, _same(25, 0.008), 6, false)
+			var way := Vector3.RIGHT * cos(TAU * k / 24.0) + up * sin(TAU * k / 24.0)
+			if mid.y > 1.8 and way.dot(up) < 0.4:
+				continue
+			path.append(_skin(mid, way) + way * 0.003)
+		if mid.y > 1.8:
+			# from ear to ear over his brow only
+			path.sort_custom(func(p: Vector3, q: Vector3) -> bool: return p.x < q.x)
+		t.tube(path, _same(path.size(), 0.008), 6, false)
 	for s in [-1.0, 1.0]:
-		t.tube([_p(1.045, 1.99, s * 0.055), _p(1.085, 1.86, s * 0.091), _p(1.20, 1.69, s * 0.075), _p(1.375, 1.475, s * 0.052)], _same(4, 0.008), 6, false)
+		var strap := []
+		for q: Vector2 in [Vector2(1.03, 1.975), Vector2(1.045, 1.90), Vector2(1.075, 1.82), Vector2(1.13, 1.75), Vector2(1.20, 1.68), Vector2(1.29, 1.58), Vector2(1.375, 1.475)]:
+			strap.append(_skin(_p(q.x, q.y), side_of(s)) + side_of(s) * 0.003)
+		t.tube(strap, _same(7, 0.008), 6, false)
 		t.paint(Color(0.5, 0.45, 0.38), 6)
 		t.ball(_p(1.375, 1.475, s * 0.055), Vector3(0.008, 0.021, 0.021), 10, 6)
 		t.paint(Color(0.2, 0.1, 0.05), 9)

@@ -71,6 +71,8 @@ var _ear := Vector2.ZERO
 var _ear_goal := Vector2.ZERO
 var _ear_wait := 1.0
 var _swish := 0.0
+var _blink_wait := 3.0
+var _blink_t := 9.0
 var _swish_wait := 3.0
 var _speed_soft := 0.0
 var _rest: Array[Transform3D] = []
@@ -504,6 +506,7 @@ func _pose(dt: float) -> void:
 	_now[Horse.CREST] = crest * _rest[Horse.CREST]
 	_now[Horse.HEAD] = head * _rest[Horse.HEAD]
 	_ears(dt, head, run)
+	_eyes(dt)
 	_tail(dt, hips, run, trot)
 	for i in 4:
 		_leg(i, frame, hips if i % 2 == 0 else chest, dt)
@@ -512,6 +515,17 @@ func _pose(dt: float) -> void:
 		var q := _now[b]
 		skel.set_bone_pose_position(b, q.origin - position)
 		skel.set_bone_pose_rotation(b, q.basis.get_rotation_quaternion())
+
+
+# He blinks now and then, and lets his lids sink a little when he dozes with his head down.
+func _eyes(dt: float) -> void:
+	_blink_wait -= dt
+	if _blink_wait <= 0.0:
+		_blink_wait = rng.randf_range(2.2, 6.5)
+		_blink_t = 0.0
+	_blink_t += dt
+	if skin_node.material_override is ShaderMaterial:
+		(skin_node.material_override as ShaderMaterial).set_shader_parameter("blink", maxf(sin(clampf(_blink_t / 0.26, 0.0, 1.0) * PI), 0.25 * graze))
 
 
 func _ears(dt: float, head: Transform3D, run: float) -> void:
