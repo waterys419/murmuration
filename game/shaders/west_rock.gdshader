@@ -32,7 +32,7 @@ void fragment() {
 	float cliff = 1.0 - smoothstep(0.24, 0.52, n.y + (sn_noise(wpos.xz * 0.2) - 0.5) * 0.2);
 	vec2 side = vec2(dot(wpos.xz, vec2(-n.z, n.x)), wpos.y);
 	col *= 1.0 - 0.38 * cliff * smoothstep(0.45, 0.8, sn_noise(side * vec2(0.22, 0.012))) ;
-	vec3 sand = mix(vec3(0.47, 0.29, 0.16), vec3(0.40, 0.33, 0.18), sn_noise(wpos.xz * 0.05));
+	vec3 sand = mix(vec3(0.47, 0.235, 0.12), vec3(0.41, 0.28, 0.15), sn_noise(wpos.xz * 0.05));
 	sand *= 0.78 + 0.4 * sn_noise(wpos.xz * 0.35);
 	col = mix(sand, col, cliff);
 	if (far > 0.7) {
@@ -49,5 +49,7 @@ void fragment() {
 	k = clamp(k + 0.25 * exp(-max(wpos.y, 0.0) * 0.022) * smoothstep(250.0, 900.0, dist), 0.0, 0.97);
 	float toward = max(dot(normalize(wpos - CAMERA_POSITION_WORLD), sun_dir), 0.0);
 	vec3 lit_air = mix(air, sun_col, 0.75 * pow(toward, 3.0)) * (1.0 + 0.55 * pow(toward, 6.0));
-	FOG = vec4(lit_air, clamp(k + 0.22 * pow(toward, 4.0) * smoothstep(300.0, 900.0, dist), 0.0, 0.97));
+	// only the mountains may melt into the air; a plateau always stays a solid thing in front of the sky
+	float most = far > 0.7 ? 0.97 : 0.66;
+	FOG = vec4(lit_air, clamp(k + 0.22 * pow(toward, 4.0) * smoothstep(300.0, 900.0, dist), 0.0, most));
 }

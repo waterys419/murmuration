@@ -61,6 +61,7 @@ func _n(x: float, y: float, z: float) -> float:
 
 
 # Rings of points about a middle, joined into a skin. ring(j, angle) says where each point is.
+# Every triangle goes round clockwise as you see it from outside: that is the side that is drawn.
 func _rings(rows: int, seg: int, ring: Callable, near: float) -> ArrayMesh:
 	var v := PackedVector3Array()
 	var uv := PackedVector2Array()
@@ -73,7 +74,7 @@ func _rings(rows: int, seg: int, ring: Callable, near: float) -> ArrayMesh:
 	for j in rows - 1:
 		for k in seg:
 			var q := j * (seg + 1) + k
-			idx.append_array(PackedInt32Array([q, q + seg + 1, q + 1, q + 1, q + seg + 1, q + seg + 2]))
+			idx.append_array(PackedInt32Array([q, q + 1, q + seg + 1, q + 1, q + seg + 2, q + seg + 1]))
 	var st := SurfaceTool.new()
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
