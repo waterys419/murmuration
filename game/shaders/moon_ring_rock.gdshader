@@ -5,7 +5,8 @@ render_mode unshaded, fog_disabled;
 #include "res://shaders/moon_light.gdshaderinc"
 #include "res://shaders/moon_wake.gdshaderinc"
 uniform float bob = 0.18;  // how far they rise and sink, in metres
-uniform float crust = 0.0;  // 1 for the loose boulders and the stone you fly yourself
+uniform float crust = 0.0;  // 1 for the loose boulders; less, but not nothing, for the stone you fly yourself
+uniform float basalt = 0.0;  // 1 for the dark stone you fly yourself
 uniform float warm = 0.0;  // how brightly its veins glow after a bump
 varying flat vec4 who;
 varying vec3 at;
@@ -67,14 +68,14 @@ void fragment() {
 		float vein = 1.0 - smoothstep(0.0, 0.035, abs(noise3(own * 1.7 + seed + 3.0) - 0.5));
 		stone = mix(stone, srgb(vec3(0.761, 0.698, 0.6)), vein * 0.55 * smoothstep(0.4, 0.6, g1));
 		if (crust > 0.0) {
-			float cold = smoothstep(0.50, 0.60, noise3(own * 1.3 + seed * 2.0) + n.y * 0.10) * crust;
+			float cold = smoothstep(0.54, 0.62, noise3(own * 1.3 + seed * 2.0) * mix(0.72, 1.0, crust) + n.y * 0.08);
 			vec3 frost = srgb(vec3(0.549, 0.851, 0.973));
-			stone = mix(stone, frost * (0.35 + 0.5 * g2), cold * 0.8);
+			stone = mix(stone * mix(1.0, 0.30, basalt), frost * (0.25 + 0.45 * g2) * mix(0.35, 1.0, crust), cold * 0.75);
 			col = stone * all_light(at, n, 1.0);
 			vec3 h = normalize(sun_dir + view);
-			col += sun_light * pow(max(dot(n, h), 0.0), 40.0) * 0.35 * cold;
+			col += sun_light * pow(max(dot(n, h), 0.0), 40.0) * 0.35 * cold * crust;
 			vec3 seam = mix(srgb(vec3(0.886, 0.718, 0.471)), srgb(vec3(0.298, 0.910, 0.816)), smoothstep(0.35, 0.65, noise3(own * 1.1 + seed)));
-			col += seam * vein * (0.10 + 1.1 * warm + who.a * 1.2) * glow_scale;
+			col += seam * vein * (0.10 + 0.5 * (1.0 - crust) + 1.1 * warm + who.a * 1.2) * glow_scale;
 		} else {
 			col = stone * all_light(at, n, 1.0);
 		}

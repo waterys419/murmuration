@@ -13,23 +13,23 @@ const ROOST := World.ROOST
 const LABELS := {"golden hour": "amber rings", "blue dusk": "aurora tide", "storm coming": "rose nebula", "first snow": "still starlight"}
 # The first lines are what every place has. The rest are the moon's own: the sun's strength and colour,
 # a breath of colour in the sky, how strong the clouds, the curtains, the stars and the lines between
-# birds are, and how much of the clouds' pink, teal and gold comes out.
+# birds are, and which colour the clouds lean to, and how far.
 const BASE := {
 	"zenith": Color(0.012, 0.02, 0.063), "mid": Color(0.027, 0.043, 0.118), "horizon": Color(0.03, 0.045, 0.12),
 	"sun": Color(1.0, 0.96, 0.88), "cloud_lit": Color(0.1, 0.1, 0.16), "cloud_dark": Color(0.02, 0.02, 0.05),
 	"cover": 0.0, "elev": 18.0, "az": 118.0, "glow": 0.0, "fog": 0.0, "deep": Color(0.01, 0.012, 0.02),
 	"light": 0.0, "wind": 0.1, "snow": false, "storm": false, "bird": Color(0.03, 0.03, 0.05),
 	"shine": 1.35, "tint": Color(0, 0, 0), "nebula": 1.0, "aurora": 0.75, "stars": 1.0, "lines": 1.0,
-	"pink": 1.0, "teal": 1.0, "gold": 1.0,
+	"lean": Color(1.0, 0.68, 0.3), "leaning": 0.0,
 }
 const MOODS := {
-	"golden hour": {"sun": Color(1.0, 0.90, 0.72), "shine": 1.35, "tint": Color(0.10, 0.055, 0.025), "nebula": 1.12, "gold": 1.5, "pink": 0.95, "teal": 0.75, "aurora": 0.75},
+	"golden hour": {"sun": Color(1.0, 0.90, 0.72), "shine": 1.35, "tint": Color(0.10, 0.055, 0.025), "nebula": 1.1, "lean": Color(1.0, 0.7, 0.34), "leaning": 0.38, "aurora": 0.75},
 	"blue dusk": {"zenith": Color(0.014, 0.018, 0.08), "mid": Color(0.02, 0.05, 0.13), "sun": Color(0.86, 0.93, 1.0), "shine": 0.95,
-		"tint": Color(0.01, 0.075, 0.085), "nebula": 1.05, "teal": 1.6, "pink": 0.6, "gold": 0.55, "aurora": 1.35},
+		"tint": Color(0.01, 0.075, 0.085), "nebula": 1.1, "lean": Color(0.16, 0.88, 0.80), "leaning": 0.62, "aurora": 1.35},
 	"storm coming": {"mid": Color(0.05, 0.03, 0.11), "sun": Color(1.0, 0.86, 0.88), "shine": 1.05, "tint": Color(0.12, 0.03, 0.075), "nebula": 1.3,
-		"pink": 1.65, "gold": 1.15, "teal": 0.45, "aurora": 0.7},
+		"lean": Color(1.0, 0.45, 0.66), "leaning": 0.62, "aurora": 0.7},
 	"first snow": {"zenith": Color(0.008, 0.012, 0.045), "mid": Color(0.016, 0.026, 0.08), "sun": Color(0.95, 0.97, 1.0), "shine": 1.1,
-		"tint": Color(0.005, 0.01, 0.03), "nebula": 0.55, "aurora": 0.45, "stars": 1.35, "lines": 1.2},
+		"tint": Color(0.005, 0.01, 0.03), "nebula": 0.55, "lean": Color(0.5, 0.66, 1.0), "leaning": 0.55, "aurora": 0.45, "stars": 1.35, "lines": 1.2},
 }
 # Later on, the sky settles a little deeper. It never goes black, and the sun does not set.
 const NIGHT := {
@@ -684,7 +684,7 @@ func apply_sky(p: Dictionary, night: float) -> void:
 	var s: Color = (p.sun as Color).srgb_to_linear()
 	var shine: float = float(p.shine) * (1.0 - night * 0.3) * 2.3
 	var sun_light := Vector3(s.r, s.g, s.b) * shine
-	var boost := Vector3(p.pink, p.teal, p.gold)
+	var lean: Color = (p.lean as Color).srgb_to_linear()
 	var who: RefCounted = m.pilot
 	var star_on: float = actors.star_power()
 	for mat in lit:
@@ -696,10 +696,11 @@ func apply_sky(p: Dictionary, night: float) -> void:
 	earth_mat.set_shader_parameter("sun_light", Vector3.ONE)
 	earth_mat.set_shader_parameter("drift", drift * 0.002)
 	ring_mat.set_shader_parameter("bob", 0.0 if still() else 0.18)
-	nebula_mat.set_shader_parameter("boost", boost)
+	for mat in [nebula_mat, sheet_mat]:
+		mat.set_shader_parameter("mood_col", Vector3(lean.r, lean.g, lean.b))
+		mat.set_shader_parameter("mood", p.leaning)
 	nebula_mat.set_shader_parameter("strength", float(p.nebula) * (0.45 if m.moon_less_dust else 1.0))
 	nebula_mat.set_shader_parameter("drift", drift * 0.012)
-	sheet_mat.set_shader_parameter("boost", boost)
 	sheet_mat.set_shader_parameter("strength", lerpf(0.6, 1.0, clampf(float(p.nebula), 0.0, 1.0)) * (0.7 if m.moon_less_dust else 1.0))
 	aurora_mat.set_shader_parameter("strength", float(p.aurora) * (1.0 + night * 0.15))
 	aurora_mat.set_shader_parameter("drift", drift * 0.04)

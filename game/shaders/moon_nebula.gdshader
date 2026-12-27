@@ -3,7 +3,8 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 // Soft clouds of coloured light in the rings. Each one turns to face you, but always stays upright.
 #include "res://shaders/moon_light.gdshaderinc"
 uniform float strength = 1.0;
-uniform vec3 boost = vec3(1.0);  // how much of pink, teal and gold this mood brings out
+uniform vec3 mood_col = vec3(1.0);  // the colour this mood leans to, and how far
+uniform float mood = 0.0;
 uniform float drift = 0.0;
 varying flat vec4 who;
 varying flat float near_k;
@@ -37,13 +38,10 @@ void fragment() {
 	float c = noise2(p * 1.6) * 0.52 + noise2(p * 3.4 + 4.0) * 0.28 + noise2(p * 7.3 + 9.0) * 0.14 + noise2(p * 15.0) * 0.06;
 	float body = smoothstep(0.26, 0.86, c) * pow(max(1.0 - d, 0.0), 1.6);
 	vec3 col = who.rgb * who.rgb;
-	float pink = clamp(col.r - max(col.g, col.b * 0.6), 0.0, 1.0);
-	float teal = clamp(col.g - col.r, 0.0, 1.0);
-	float gold = clamp(min(col.r, col.g) - col.b, 0.0, 1.0);
-	float mood = 1.0 + (boost.r - 1.0) * pink + (boost.g - 1.0) * teal + (boost.b - 1.0) * gold;
+	col = mix(col, mood_col * (0.75 + 0.5 * fract(who.a * 5.0)), mood);
 	// darker, bluer hollows, and a paler heart
 	col = mix(col, vec3(0.044, 0.018, 0.107), 0.45 * (1.0 - c));
 	col += vec3(0.25) * smoothstep(0.62, 0.85, c) * body;
 	float a = mix(0.20, 0.27, outer);
-	ALBEDO = min(col * body * a * strength * mood * near_k * mix(0.55, 1.0, glow_scale), vec3(0.35));
+	ALBEDO = min(col * body * a * strength * near_k * mix(0.55, 1.0, glow_scale), vec3(0.35));
 }

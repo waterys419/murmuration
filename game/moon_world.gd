@@ -115,6 +115,15 @@ func _relief() -> void:
 	list.append_array(CRATERS)
 	for c in list:
 		_crater(c[0], c[1], c[2], c[3], c[4])
+	# a level bed on the hill for the first wreck
+	for j in range(80, 144):
+		var z := j + 0.5 - GH
+		for i in range(56, 120):
+			var x := i + 0.5 - GH
+			var d := Vector2(x - W1.x, z - W1.z)
+			var e := Vector2(d.dot(Vector2(0.62, -0.78)) / 14.0, d.dot(Vector2(0.78, 0.62)) / 6.5).length()
+			if e < 1.9:
+				relief[j * GN + i] = lerpf(relief[j * GN + i], 9.2 + 0.5 * noise.get_noise_2d(x * 5.0, z * 5.0) - round_height(x * x + z * z), 1.0 - smoothstep(0.7, 1.9, e))
 	for j in GN:
 		var z := j + 0.5 - GH
 		for i in GN:
@@ -660,7 +669,7 @@ func _wrecks() -> void:
 	var t := Toy.new()
 	var lay := func(at: Vector3, heading: float, tilt: float, dip: float) -> Transform3D:
 		return Transform3D(Basis(Vector3.UP, heading) * Basis(Vector3.BACK, tilt) * Basis(Vector3.RIGHT, dip), at)
-	t.xf = lay.call(W1 + Vector3(0, -0.4, 0), 2.2, deg_to_rad(14.0), 0.1)
+	t.xf = lay.call(W1 + Vector3(0, 0.2, 0), 2.47, deg_to_rad(14.0), 0.05)
 	_ship(t, 20.0, 4.0, 0.0, 1.0, 0.56, 1)
 	t.xf = lay.call(W2, 0.7, deg_to_rad(-24.0), -0.18)
 	_ship(t, 22.0, 4.4, 0.0, 0.62, 2.0, 2)

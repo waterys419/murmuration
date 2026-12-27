@@ -5,7 +5,8 @@ render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabl
 #include "res://shaders/moon_light.gdshaderinc"
 #include "res://shaders/moon_wake.gdshaderinc"
 uniform float strength = 1.0;
-uniform vec3 boost = vec3(1.0);
+uniform vec3 mood_col = vec3(1.0);
+uniform float mood = 0.0;
 varying vec3 at;
 
 void vertex() {
@@ -25,10 +26,11 @@ void fragment() {
 	float arcs = 0.72 + 0.28 * noise2(vec2(cos(a), sin(a)) * 5.0 + r * 0.02);
 	vec3 col = vec3(0.24, 0.60, 0.95) * ice + vec3(0.78, 0.46, 0.30) * stone * 0.62;
 	float t = fract(a / TAU * 2.0 + 0.1 * sin(a * 2.0)) * 3.0;
-	vec3 pink = vec3(0.85, 0.16, 0.42) * boost.r;
-	vec3 teal = vec3(0.05, 0.62, 0.50) * boost.g;
-	vec3 gold = vec3(0.90, 0.46, 0.10) * boost.b;
+	vec3 pink = vec3(0.85, 0.16, 0.42);
+	vec3 teal = vec3(0.05, 0.62, 0.50);
+	vec3 gold = vec3(0.90, 0.46, 0.10);
 	vec3 veil = t < 1.0 ? mix(pink, teal, smoothstep(0.2, 0.9, t)) : (t < 2.0 ? mix(teal, gold, smoothstep(0.2, 0.9, t - 1.0)) : mix(gold, pink, smoothstep(0.2, 0.9, t - 2.0)));
+	veil = mix(veil, mood_col * 0.9, mood);
 	col += veil * dust * 0.8;
 	col = mix(col, veil, 0.22 * (ice + stone));
 	// grains that catch the sun
