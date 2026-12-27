@@ -3,7 +3,8 @@
 An evening over a marsh, and a sky full of starlings. No bird leads: each one only watches a
 handful of neighbours, and the whole sky moves as one. Made with Godot 4.7.
 
-There are three places to watch them: the marsh, the old city rooftops and a mountain lake.
+There are four places to watch them: the marsh, the old city rooftops, a mountain lake and Dry Feather,
+an old western town. Four more are made for resting, one of them on the moon.
 Press Esc for the menu, where you can change the place, the sky, the size of the flock and more.
 
 ## Music
@@ -27,6 +28,11 @@ The menu's second row of places is made just for resting:
   snowfall and northern lights that move slowly and lean and brighten a little with the flock.
   Snow puffs off the branches when birds pass close or land.
 
+- **The ringed moon:** our moon with rings of ice, crystals and glowing clouds, and the Earth far
+  behind it. The birds are made of starlight and draw constellations when they fly close together.
+  Press 1 to fly as starlight, 2 as a star, 3 as an asteroid and 4 as ???. Space does something
+  different for each one. The view always stays level.
+
 Nothing hunts in these places and nothing flashes. The light, the glow and the flock slowly
 breathe, about six times a minute. Sound is warm and muffled down low, and wide and airy up high.
 The sky buttons show a calm mood of each place instead of the usual skies.
@@ -36,6 +42,18 @@ The sky buttons show a calm mood of each place instead of the usual skies.
 - **Less motion:** a menu switch that turns down the breathing, the glow and the northern lights.
 - **Soft controller rumble:** a very soft pulse on each wingbeat in the calm places, when you fly
   with a controller. On unless you turn it off.
+
+## Dry Feather
+
+A dusty town at the end of the railroad line, with a saloon, a train that calls at the depot, and
+storms that roll in from the prairie.
+
+- **The Horse With No Name:** press H to ride. W goes, Shift gallops, Ctrl walks, S slows down and
+  backs up, A and D turn, Space jumps and R rears up. When you do not ride he looks after himself.
+- **The sheriff:** press G. W and S walk, A and D turn, Shift runs, the mouse points, the left button
+  shoots and R loads. A bird you hit goes off in feathers, and new ones fly in later.
+- **Dust:** off, a little, some or lots, in the menu. Turn it down if the picture gets jerky.
+- **Music:** "High Prairie" by Waterys.
 
 ## Watching
 
@@ -91,4 +109,6 @@ Run the checks headless from the `game` folder:
 
 ```
 godot --headless --path . -- --selftest
+godot --headless --path . -- --westtest
+godot --headless --path . -- --moontest
 ```
