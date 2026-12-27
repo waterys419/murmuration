@@ -6,8 +6,11 @@ extends RefCounted
 ## loads that, and horse_rig.gd moves the bones.
 
 const Toy := preload("res://toy.gd")
-const STEP := 0.0185
-const SOFT := 31.0  # higher = the shapes melt less
+var STEP := 0.0185  # how fine the net is
+var SOFT := 31.0  # higher = the shapes melt less
+var LOOSE := 19.0  # higher = each bone keeps more to itself
+var box_lo := Vector3(-0.44, 0.0, -1.62)
+var box_hi := Vector3(0.44, 2.24, 1.16)
 
 const COAT := Color(0.38, 0.205, 0.12)
 const BLACK := Color(0.045, 0.032, 0.028)
@@ -154,9 +157,10 @@ func _foot(bone: int, a: Vector3, b: Vector3) -> void:
 
 
 func _field() -> void:
-	_lo = Vector3(-0.44, 0.0, -1.62)
-	var hi := Vector3(0.44, 2.24, 1.16)
-	_n = Vector3i(((hi - _lo) / STEP).ceil())
+	_lo = box_lo
+	_n = Vector3i(((box_hi - _lo) / STEP).ceil())
+	_f = PackedFloat32Array()
+	_c = PackedVector3Array()
 	_f.resize(_n.x * _n.y * _n.z)
 	_c.resize(_f.size())
 	for b in shapes:
@@ -190,7 +194,7 @@ func _reach(b: Array, p: Vector3) -> Vector2:
 
 
 # Surface nets: one point in every cell the surface passes through, four round every crossing.
-func _net(mesh: ArrayMesh) -> void:
+func _net(mesh: ArrayMesh, kind := 0) -> void:
 	var v := PackedVector3Array()
 	var nn := PackedVector3Array()
 	var cc := PackedColorArray()
@@ -246,7 +250,8 @@ func _net(mesh: ArrayMesh) -> void:
 				q.reverse()
 			idx.append_array(PackedInt32Array([q[0], q[2], q[1], q[0], q[3], q[2]]))
 	var kinds := PackedVector2Array()
-	kinds.resize(v.size())
+	for p in v:
+		kinds.append(Vector2(kind, p.x))
 	var rest := PackedVector2Array()
 	for p in v:
 		rest.append(Vector2(p.z, p.y))
@@ -266,7 +271,7 @@ func _net(mesh: ArrayMesh) -> void:
 			var out := p - (a + (tip - a) * dh.y)
 			out.x /= float(b[4]) * float(b[4])
 			g += out.normalized() * w
-			pull[b[7]] = pull.get(b[7], 0.0) + exp(-19.0 * dh.x)  # softer than the shape, so bends stay round
+			pull[b[7]] = pull.get(b[7], 0.0) + exp(-LOOSE * dh.x)  # softer than the shape, so bends stay round
 		nn.append(g.normalized() if g.length_squared() > 1e-12 else Vector3.UP)
 		_weigh(pull, bones, weights)
 	var arr := []
