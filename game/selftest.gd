@@ -29,6 +29,10 @@ func _check_west() -> void:
 	await load("res://west_test.gd").new().run(self)
 
 
+func _check_moon() -> void:
+	await load("res://moon_test.gd").new().run(self)
+
+
 func _stats(tag: String) -> void:
 	var f: Flock = m.flock
 	var us := Time.get_ticks_usec()
@@ -474,10 +478,16 @@ func _run() -> void:
 		_p("west tests done; failures=%d" % failures)
 		get_tree().quit(1 if failures > 0 else 0)
 		return
+	if "--moontest" in OS.get_cmdline_user_args():
+		await _check_moon()
+		_p("moon tests done; failures=%d" % failures)
+		get_tree().quit(1 if failures > 0 else 0)
+		return
 	await _check_controller()
 	await _check_lake()
 	await _check_calm()
 	await _check_west()
+	await _check_moon()
 	_stats("start")
 	_check_presence("flying as the wind")
 	for name in m.ORDER:
