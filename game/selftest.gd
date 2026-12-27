@@ -1363,8 +1363,9 @@ func _check_songs() -> void:
 	var was: String = m.place
 	m.music.play()
 	for key in m.PLACE_SONGS:
-		if key == m.MOON and not ResourceLoader.exists(m.PLACE_SONGS[key]):
-			# no song of its own yet: a few held notes, which follow the music switch
+		var path: String = m._place_song_path(key)
+		if key == m.MOON and path == "":
+			# last fallback if no song is found: a few held notes, which follow the music switch
 			m.place = key
 			m._mix_music(m.MUSIC_FADE * 0.5)
 			ok = m.moon.ear.held.playing and absf(m.place_mix - 0.5) < 0.01 and not m.music.stream_paused
@@ -1381,7 +1382,39 @@ func _check_songs() -> void:
 			if not ok:
 				_p("FAIL the held notes of the ringed moon"); failures += 1
 			continue
-		ok = ResourceLoader.exists(m.PLACE_SONGS[key])
+		var switched := false
+		if m.music.stream and path == m.music.stream.resource_path:
+			# already playing in the normal round: keep it on music, never double it on place_music
+			m.place = key
+			m._mix_music(m.MUSIC_FADE * 0.5)
+			ok = m.place_mix == 0.0 and m.place_music.stream == null and not m.place_music.playing
+			ok = ok and not m.music.stream_paused and is_equal_approx(m.music.volume_db, m.MUSIC_DB) and not m.moon.ear.held.playing
+			m._next_song()
+			ok = ok and m.music.stream == first
+			m.music_on = false
+			m._mix_music(0.1)
+			ok = ok and m.music.stream_paused
+			m.music_on = true
+			m._mix_music(0.1)
+			ok = ok and not m.music.stream_paused
+			# arriving from another place's song fades cleanly back into music
+			m.place = m.WEST
+			m._mix_music(m.MUSIC_FADE * 2.0)
+			m.place_music.play()
+			m.place = key
+			m._mix_music(m.MUSIC_FADE * 0.5)
+			ok = ok and absf(m.place_mix - 0.5) < 0.01 and not m.music.stream_paused
+			m._mix_music(m.MUSIC_FADE)
+			ok = ok and m.place_mix == 0.0 and m.place_music.stream == null and not m.music.stream_paused and is_equal_approx(m.music.volume_db, m.MUSIC_DB)
+			m.place = m.MARSH
+			m._mix_music(m.MUSIC_FADE)
+			ok = ok and m.place_mix == 0.0 and m.place_music.stream == null and not m.music.stream_paused
+			if not ok:
+				_p("FAIL the song of " + key + " when already playing"); failures += 1
+			m._next_song()
+			m.music.play()
+			switched = true
+		ok = path != "" and ResourceLoader.exists(path)
 		m.place = key
 		m._mix_music(m.MUSIC_FADE * 0.5)
 		m.place_music.play()
@@ -1396,6 +1429,10 @@ func _check_songs() -> void:
 		m.place = m.MARSH
 		m._mix_music(m.MUSIC_FADE * 2.0)
 		ok = ok and m.place_mix == 0.0 and m.place_music.stream == null and not m.music.stream_paused and is_equal_approx(m.music.volume_db, m.MUSIC_DB)
+		ok = ok and not first.loop
+		if switched:
+			m._next_song()
+			m.music.play()
 		m.place = was
 		if not ok:
 			_p("FAIL the song of " + key); failures += 1

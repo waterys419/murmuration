@@ -208,10 +208,11 @@ var songs: Array[AudioStream] = []
 var song_at := 0
 # a place can have a song of its own: it fades in as you arrive, and the others carry on when you leave
 const PLACE_SONGS := {"winter wonderland": "res://music/lanterns-in-the-snow.mp3", "Dry Feather": "res://music/high-prairie.mp3",
-	"the ringed moon": "res://music/ringed-moon.mp3"}
+	"the ringed moon": ["res://music/ringed-moon.mp3", "res://music/golden-hour.mp3"]}
 const MUSIC_DB := -8.0
 const MUSIC_FADE := 4.0
 var place_music: AudioStreamPlayer
+var place_songs := {}  # path -> looped copy for a song also in SONGS
 var place_mix := 0.0  # 0 = the songs that take turns, 1 = the place's own
 var music_on := true
 var falcon_btn: CheckButton
@@ -753,26 +754,49 @@ func _apply_lake(p: Dictionary, sd: Vector3, glow: float, night: float, dark: fl
 	lake_mist_mat.set_shader_parameter("density", 0.26 if p.storm or p.snow else 0.08)
 
 
+func _place_song_path(where: String = place) -> String:
+	var entry: Variant = PLACE_SONGS.get(where, "")
+	if entry is Array:
+		for path: String in entry:
+			if ResourceLoader.exists(path):
+				return path
+		return ""
+	return entry if entry != "" and ResourceLoader.exists(entry) else ""
+
+
 func _place_song() -> AudioStream:
-	var path: String = PLACE_SONGS.get(place, "")
 	if place == WEST and west.ear.own_song:
 		return west.ear.own_song
 	if place == MOON and moon.ear.own_song:
 		return moon.ear.own_song
-	if path == "" or not ResourceLoader.exists(path):
+	var path := _place_song_path()
+	if path == "":
 		return null
+	if path in SONGS:
+		if not place_songs.has(path):
+			var copy: AudioStreamMP3 = load(path).duplicate()
+			copy.loop = true
+			place_songs[path] = copy
+		return place_songs[path]
 	var song: AudioStreamMP3 = load(path)
 	song.loop = true
 	return song
 
 
+func _same_song(a: AudioStream, b: AudioStream) -> bool:
+	return a != null and b != null and (a == b or place_songs.get(a.resource_path) == b or place_songs.get(b.resource_path) == a)
+
+
 func _mix_music(dt: float) -> void:
 	var own := _place_song() if PLACE_SONGS.has(place) else null
+	# if the round is already playing this song, let it carry on instead of playing it twice
+	var same: bool = place_music.stream != own and _same_song(music.stream, own)
+	var want: AudioStream = null if same else own
 	# a different song waits until the last one has faded out
-	if own and place_music.stream != own and place_mix <= 0.0:
-		place_music.stream = own
-	var here: bool = own != null and place_music.stream == own
-	# the ringed moon has no song yet: until it does, the others step back for a few soft held notes
+	if want and place_music.stream != want and place_mix <= 0.0:
+		place_music.stream = want
+	var here: bool = want != null and place_music.stream == want
+	# last fallback for the ringed moon if no song is found: a few soft held notes
 	var held: bool = place == MOON and own == null and place_music.stream == null
 	here = here or held
 	place_mix = move_toward(place_mix, 1.0 if here else 0.0, dt / MUSIC_FADE)
@@ -790,14 +814,18 @@ func _mix_music(dt: float) -> void:
 		place_music.stop()
 		if not here:
 			place_music.stream = null
+	if place_mix <= 0.0 and place_music.stream == null and music.stream and not music.playing and music_on and not test_mode:
+		music.play()
 
 
 func _next_song() -> void:
 	if songs.is_empty():
 		return
-	song_at = (song_at + 1) % songs.size()
-	music.stream = songs[song_at]
-	if not test_mode:
+	var own := _place_song() if PLACE_SONGS.has(place) else null
+	if not _same_song(music.stream, own):
+		song_at = (song_at + 1) % songs.size()
+		music.stream = songs[song_at]
+	if not test_mode and not _same_song(music.stream, place_music.stream):
 		music.play()
 
 
