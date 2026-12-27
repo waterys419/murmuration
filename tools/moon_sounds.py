@@ -178,5 +178,74 @@ def deep():
         save(f"deep_{k}", np.stack(out, 1), 0.7)
 
 
-for make in [air, held, bell, glass, chord, hums, knocks, deep]:
+def pluck():
+    """A small metal tongue, plucked: what the loose rocks sing with. 587.33 Hz."""
+    t = np.arange(int(2.6 * R)) / R
+    f = 587.33
+    x = np.sin(TAU * f * t) * np.exp(-t * 2.6) + 0.42 * np.sin(TAU * f * 2 * t + 0.3) * np.exp(-t * 5.5)
+    x += 0.22 * np.sin(TAU * f * 5.42 * t) * np.exp(-t * 16) + 0.10 * np.sin(TAU * f * 0.5 * t) * np.exp(-t * 3)
+    x += 0.06 * shaped(len(t), lambda g: (g > 1500) * (g < 7000), 71) * np.exp(-t * 90)
+    save("pluck", x * np.minimum(t / 0.002, 1) * np.clip((2.6 - t) / 0.4, 0, 1), 0.7)
+
+
+def tok():
+    """A wooden bar, tapped: touching something. 587.33 Hz."""
+    t = np.arange(int(0.9 * R)) / R
+    f = 587.33
+    x = np.sin(TAU * f * t) * np.exp(-t * 8) + 0.30 * np.sin(TAU * f * 3.93 * t) * np.exp(-t * 26) + 0.10 * np.sin(TAU * f * 9.2 * t) * np.exp(-t * 60)
+    save("tok", x * np.minimum(t / 0.0015, 1) * np.clip((0.9 - t) / 0.2, 0, 1), 0.7)
+
+
+def drop():
+    """A drop into still water, for the thin veil of dust: it lands and slides up to its note, 783.99 Hz."""
+    t = np.arange(int(1.6 * R)) / R
+    f = 783.99 * (1 - 0.42 * np.exp(-t / 0.028))
+    ph = TAU * np.cumsum(f) / R
+    x = np.sin(ph) * np.exp(-t * 4.2) + 0.25 * np.sin(2 * ph) * np.exp(-t * 9)
+    save("drop", x * np.minimum(t / 0.004, 1) * np.clip((1.6 - t) / 0.3, 0, 1), 0.6)
+
+
+def swish():
+    """Slipping past something: a breath of air that rises and is gone. Three of them."""
+    for k in range(3):
+        n = int(0.75 * R)
+        t = np.arange(n) / R
+        u = t / 0.75
+        x = 0
+        for q in range(4):  # a few narrow bands, one after the other, make it sweep
+            mid = 420 * (1.0 + 0.12 * k) * 1.5 ** q
+            x = x + shaped(n, lambda g, m=mid: np.exp(-((g - m) / (m * 0.22)) ** 2), 80 + k * 7 + q) * np.exp(-((u - 0.24 - 0.13 * q) / 0.17) ** 2) / (1 + 0.5 * q)
+        save(f"swish_{k}", x * np.sin(np.pi * u) ** 0.8, 0.5)
+
+
+def shimmer():
+    """A handful of tiny bells let fall together, all from the same five notes."""
+    n = int(3.4 * R)
+    t = np.arange(n) / R
+    r = np.random.default_rng(91)
+    out = np.zeros((n, 2))
+    for k in range(22):
+        f = r.choice([1174.66, 1318.51, 1567.98, 1760.0, 1975.53, 2349.32, 2637.02])
+        u = np.maximum(t - 0.05 * k * r.uniform(0.7, 1.2), 0)
+        y = (np.sin(TAU * f * u) + 0.2 * np.sin(TAU * f * 2.756 * u) * np.exp(-u * 4)) * np.exp(-u * 3.0) * np.minimum(u / 0.004, 1) * r.uniform(0.3, 1.0) / (1 + 0.04 * k)
+        pan = r.uniform(0.2, 0.8)
+        out[:, 0] += y * (1 - pan)
+        out[:, 1] += y * pan
+    save("shimmer", out * np.clip((3.4 - t) / 0.6, 0, 1)[:, None], 0.6)
+
+
+def ship():
+    """The bell of an old ship, far away and half asleep. 293.66 Hz."""
+    t = np.arange(int(5.5 * R)) / R
+    f = 293.66
+    x = 0
+    for k, a, d in [(0.5, 0.35, 0.5), (1.0, 1.0, 0.7), (2.0, 0.5, 1.1), (3.0, 0.35, 1.7), (4.02, 0.18, 2.6), (6.01, 0.08, 4.0)]:
+        x = x + a * np.sin(TAU * f * k * t + k) * np.exp(-t * d) * (1 + 0.10 * np.sin(TAU * 0.9 * t + k))
+    save("ship", x * np.minimum(t / 0.006, 1) * np.clip((5.5 - t) / 1.0, 0, 1), 0.7)
+
+
+import sys
+new = [pluck, tok, drop, swish, shimmer, ship]
+# with --new only the later ones are made again
+for make in new if "--new" in sys.argv else [air, held, bell, glass, chord, hums, knocks, deep] + new:
     make()
