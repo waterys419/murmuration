@@ -131,7 +131,7 @@ func build(main: Node3D) -> void:
 		var node := _show(town, q[2], wood_mat)
 		node.transform = q[1]
 		match q[0]:
-			"sign": signs.append({"node": node, "rest": q[1], "a": 0.0, "v": 0.0, "seed": rng.randf() * 9.0})
+			"sign": signs.append({"node": node, "rest": q[1], "a": 0.0, "v": 0.0, "side": 0.0, "turned": 0.0, "seed": rng.randf() * 9.0})
 			"door": doors.append({"node": node, "rest": q[1], "side": 1.0, "a": 0.0, "v": 0.0})
 			"door left": doors.append({"node": node, "rest": q[1], "side": -1.0, "a": 0.0, "v": 0.0})
 			"bell": bell = node
@@ -291,6 +291,24 @@ func _solid() -> void:
 	var tf := Transform3D(Basis.from_scale(Vector3.ONE * S), -West.MIDDLE * S)
 	for piece: Mesh in west.pieces:
 		faces.append_array(tf * piece.get_faces())
+	# every gable, chimney and shop front as it really is, not only the plain boxes above
+	var top := g.top
+	var n: int = g.n
+	var far := West.to_world(Vector3(0, 0, West.TRACK + 3.0)).z  # not the wires along the railway
+	for i in range(0, faces.size(), 3):
+		var a := faces[i]
+		var b := faces[i + 1]
+		var c := faces[i + 2]
+		if a.z < far or maxf(a.y, maxf(b.y, c.y)) < 2.2:
+			continue
+		var many := mini(ceili(sqrt(maxf(a.distance_squared_to(b), maxf(b.distance_squared_to(c), c.distance_squared_to(a)))) / 1.6), 24)
+		for j in many + 1:
+			for k in many + 1 - j:
+				var p := a + (b - a) * (float(j) / many) + (c - a) * (float(k) / many)
+				var cell := int((p.z + g.half) * 0.5) * n + int((p.x + g.half) * 0.5)
+				if p.y > top[cell]:
+					top[cell] = p.y
+	g.top = top
 	for c: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 		faces.append(Vector3(c.x * 600.0, 0, c.y * 600.0))
 	g.landing_mesh = TriangleMesh.new()
@@ -426,7 +444,10 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float) -> void:
 		m.sun.light_energy *= 1.0 - 0.45 * st
 	var lit: Color = env.fog_light_color.lerp(p.sun, 0.35) * lerpf(1.02, 0.5, night) * (0.45 if float(p.stars) > 0.5 else 1.0)
 	var shade: Color = env.fog_light_color.lerp(p.mid, 0.4) * 0.6 * dim * (0.45 if float(p.stars) > 0.5 else 1.0)
-	dust.light(sd, lit, shade, env.fog_light_color)
+	# the dust is the colour of the street, whatever the sky does
+	var clay := Color(1.0, 0.83, 0.62)
+	dust.light(sd, lit * clay, shade * clay, env.fog_light_color)
+	dust.thin = 1.0 - 0.72 * maxf(smoothstep(0.4, 1.0, float(p.stars)), night * 0.7)
 	var glow := lerpf(float(p.lamps), 1.35, maxf(night, low * 0.4)) + st * 0.3
 	wood_mat.set_shader_parameter("lamps", glow)
 	wood_mat.set_shader_parameter("day", dim * (0.3 if float(p.stars) > 0.5 else 1.0))
@@ -490,13 +511,16 @@ func _edge_turn() -> float:
 func _swing(dt: float) -> void:
 	var gust: float = dust.gust
 	for s in signs:
-		var push := gust * gust * (0.55 + 0.45 * sin(clock * 0.9 + s.seed)) * 1.5 + 0.5 * gust * sin(clock * 2.3 + s.seed * 3.0)
+		var push := gust * gust * (0.55 + 0.45 * sin(clock * 0.9 + s.seed)) * 1.5 + 0.9 * gust * sin(clock * 2.3 + s.seed * 3.0)
 		s.v += (push - s.a * 16.0 - s.v * 0.5) * dt
-		var was: float = s.a
+		var was: float = s.side
+		s.side = signf(s.v)
 		s.a = clampf(s.a + s.v * dt, -0.5, 0.5)
 		s.node.transform = s.rest * Transform3D(Basis(Vector3.RIGHT, s.a), Vector3.ZERO)
-		if (was > 0.0) != (s.a > 0.0) and absf(s.v) > 0.22:
-			ear.creak(West.to_world(s.rest.origin), absf(s.v))
+		if s.side != was:  # it swings back, and the hook complains
+			if absf(s.a - s.turned) > 0.035:
+				ear.creak(West.to_world(s.rest.origin), absf(s.a - s.turned) * 6.0)
+			s.turned = s.a
 	for d in doors:
 		var push := 0.9 * gust * sin(clock * 1.4 + float(d.side)) * maxf(sin(clock * 0.23), 0.0)
 		d.v += (push - float(d.a) * 9.0 - d.v * 1.1) * dt
@@ -767,11 +791,15 @@ func camera(dt: float) -> void:
 	var up: float = clampf(0.17 + m.look_pitch, -0.12, 1.1)
 	var back := Vector3(sin(a) * cos(up), sin(up), cos(a) * cos(up))
 	var goal_ := cam_at + back * ride_dist
-	# come closer, gently, when a wall is in the way
+	# come closer, gently, when a wall is in the way, right up to the saddle if need be
 	var k: float = west.clear(West.to_town(cam_at), West.to_town(goal_), 0.24)
-	k = maxf(k, 0.24)
-	cam_near = k if snap else lerpf(cam_near, k, minf(dt * (7.0 if k < cam_near else 1.1), 1.0))
+	k = maxf(k, 0.05)
+	if snap:
+		cam_near = k
+	else:  # gently, whatever happens
+		cam_near += clampf((k - cam_near) * (6.0 if k < cam_near else 1.1), -1.3, 0.8) * dt
 	var p := cam_at + back * ride_dist * cam_near
+	p.y += 0.6 * (1.0 - smoothstep(0.05, 0.4, cam_near))  # up over the saddle when there is no room behind him
 	p.y = maxf(p.y, 0.7)
 	m.cam.global_position = p
 	var look := cam_at + Vector3(0, 0.55, 0) - Vector3(sin(a), 0, cos(a)) * 3.0

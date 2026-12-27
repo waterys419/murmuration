@@ -126,6 +126,10 @@ func put(at: Vector3, heading: float) -> void:
 	rear_k = 0.0
 	jump_t = -1.0
 	free_k = 0.0
+	accel = 0.0
+	_speed_soft = 0.0
+	_pitch = 0.0
+	_lean = 0.0
 	_sink = 0.0
 	_sink_v = 0.0
 	stride = 0.0
@@ -134,6 +138,7 @@ func put(at: Vector3, heading: float) -> void:
 	for leg in 4:
 		var l := legs[leg]
 		l.foot = _home(leg, pos, yaw)
+		l.toe = l.foot
 		l.down = true
 		l.stay = true
 	_pose(0.0)
@@ -227,9 +232,9 @@ func _drive(dt: float) -> void:
 	var old := pos
 	pos += forward() * speed * dt
 	if town:
-		# two round bodies: his chest and his haunches
+		# three round bodies: his chest, his haunches and his belly
 		var y := air_y if in_air else 0.0
-		for f: float in [0.62, -0.62]:
+		for f: float in [0.62, -0.62, 0.0]:
 			var c := pos + forward() * f
 			var out: Vector3 = town.push_out(c, 0.46, y)
 			pos += Vector3(out.x - c.x, 0, out.z - c.z)

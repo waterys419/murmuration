@@ -27,6 +27,7 @@ var storm := 0.0  # how much of the storm is here, 0 to 1
 var storm_far := 0.0  # its front can be seen coming
 var storm_on := false  # the menu can ask for one that stays
 var storms := true
+var thin := 1.0  # clear nights have less of it in the air
 var less_motion := false
 var made := 0  # puffs so far, for the self test
 var puff_mat := ShaderMaterial.new()
@@ -223,7 +224,7 @@ func step(dt: float, eye: Vector3) -> void:
 	sheet_mat.set_shader_parameter("middle", Vector3(eye.x, 0, eye.z))
 	sheet_mat.set_shader_parameter("strength", 0.75 + 1.4 * storm)
 	haze_mat.set_shader_parameter("drift", drift)
-	haze_mat.set_shader_parameter("thick", float(LEVELS[level].thick) * (1.0 + 0.45 * storm))
+	haze_mat.set_shader_parameter("thick", float(LEVELS[level].thick) * lerpf(thin, 1.45, storm))
 	haze_mat.set_shader_parameter("tall", 5.5 + 6.0 * storm)
 	_devils(dt)
 	_weeds(dt)
@@ -270,7 +271,7 @@ func _storm(dt: float) -> void:
 	if wall.visible:
 		wall.position = -WIND.normalized() * lerpf(1150.0, 90.0, pow(u, 0.85))
 		wall_mat.set_shader_parameter("strength", storm_far)
-		wall_mat.set_shader_parameter("far_k", lerpf(0.62, 0.1, u))
+		wall_mat.set_shader_parameter("far_k", lerpf(0.42, 0.06, u))
 
 
 func storm_left() -> bool:

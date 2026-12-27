@@ -434,7 +434,7 @@ func _ledge(x0: float, x1: float, y: float, trim: Color) -> void:
 
 
 func _body(w: float, h: float, deep: float, color: Color, wear: float, behind := 0.2) -> void:
-	t.paint(_shade(color, 0.9), SIDING, wear + 0.1)
+	t.paint(_shade(color, 0.9), SIDING, minf(wear + 0.1, 0.95))
 	t.box(Vector3(0, h * 0.5, -deep * 0.5 - behind * 0.5), Vector3(w, h, deep), 0.02)
 	var rise := w * 0.2
 	_wall(Vector3(-w * 0.5, 0, -deep - behind * 0.5), Vector3(w * 0.5, 0, -behind * 0.5), h + rise * 0.6)
@@ -443,7 +443,7 @@ func _body(w: float, h: float, deep: float, color: Color, wear: float, behind :=
 		_slab(Vector3(s * (w * 0.5 + 0.35), h - 0.14, -deep - 0.5), Vector3(s * (w * 0.5 + 0.35), h - 0.14, -0.15), Vector3(0, h + rise, -deep - 0.5), 0.1, SHAKE)
 	# the back gable
 	var i: int = t.v.size()
-	t.paint(_shade(color, 0.9), SIDING, wear + 0.1)
+	t.paint(_shade(color, 0.9), SIDING, minf(wear + 0.1, 0.95))
 	for p: Vector3 in [Vector3(-w * 0.5, h, -deep - 0.1), Vector3(w * 0.5, h, -deep - 0.1), Vector3(0, h + rise, -deep - 0.1)]:
 		t.point(p, Vector3.FORWARD)
 	t.tri(i, i + 1, i + 2)

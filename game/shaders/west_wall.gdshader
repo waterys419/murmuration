@@ -23,6 +23,8 @@ void fragment() {
 	float body = 1.0 - smoothstep(top - 0.16, top + 0.05, up);
 	float lump = sn_noise(q * 1.3 + vec2(0.0, clock * 0.1) + n * 2.0);
 	vec3 col = mix(shade_col, lit_col, clamp(n * 1.1 + up * 0.45 - 0.2 + (lump - 0.5) * 0.7, 0.0, 1.0));
+	// it carries earth: browner than any cloud, and darkest at its foot
+	col *= mix(vec3(0.62, 0.44, 0.30), vec3(0.98, 0.80, 0.60), clamp(up * 1.1 + (lump - 0.5) * 0.6, 0.0, 1.0));
 	ALBEDO = mix(col, haze_col, far_k);
-	ALPHA = body * strength * smoothstep(0.0, 0.08, UV.x) * smoothstep(1.0, 0.92, UV.x);
+	ALPHA = min(body * 1.25, 1.0) * strength * smoothstep(0.0, 0.08, UV.x) * smoothstep(1.0, 0.92, UV.x);
 }
