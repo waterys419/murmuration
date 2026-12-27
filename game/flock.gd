@@ -86,6 +86,12 @@ var lift := 46.0
 var floor_h := 14.0
 # A slow swell of how far apart they keep, from -1 to 1. Zero leaves them as they always were.
 var breath := 0.0
+# In Dry Feather it can keep over a rider: where it gathers, how widely it roams, how much faster it
+# may fly to keep up, and where its grid of neighbours stands. At rest these change nothing.
+var follow := Vector3.ZERO
+var roam := 1.0
+var hurry := 1.0
+var org := Vector3.ZERO
 
 # turn impulses that ripple through the flock on their own
 var imp_pos := Vector3.ZERO
@@ -322,14 +328,16 @@ func step(dt: float) -> void:
 	var ldive := dive
 
 	var nn := n
+	var min_x := MINX + org.x
+	var min_z := MINZ + org.z
 	var i := 0
 	var tc := 0
 	# --- bin everyone into the grid
 	while i < nn:
 		if lland[i] == 0:
-			var ix := clampi(int((lpx[i] - MINX) * INV_CELL), 1, GX - 2)
+			var ix := clampi(int((lpx[i] - min_x) * INV_CELL), 1, GX - 2)
 			var iy := clampi(int((lpy[i] - MINY) * INV_CELL), 1, GY - 2)
-			var iz := clampi(int((lpz[i] - MINZ) * INV_CELL), 1, GZ - 2)
+			var iz := clampi(int((lpz[i] - min_z) * INV_CELL), 1, GZ - 2)
 			var idx := ix + iy * GX + iz * GXY
 			if lcnt[idx] == 0.0:
 				ltouch[tc] = idx
@@ -339,7 +347,7 @@ func step(dt: float) -> void:
 			lqx[idx] += lpx[i]; lqy[idx] += lpy[i]; lqz[idx] += lpz[i]
 		i += 1
 
-	var base := lerpf(10.5, 15.5, restless)
+	var base := lerpf(10.5, 15.5, restless) * hurry
 	var ka := lerpf(2.2, 3.4, restless)
 	var amax := lerpf(28.0, 46.0, restless)
 	var jit := lerpf(1.5, 6.0, restless)
@@ -434,9 +442,9 @@ func step(dt: float) -> void:
 		var ux := lvx[i]
 		var uy := lvy[i]
 		var uz := lvz[i]
-		var gfx := (x - MINX) * INV_CELL
+		var gfx := (x - min_x) * INV_CELL
 		var gfy := (y - MINY) * INV_CELL
-		var gfz := (z - MINZ) * INV_CELL
+		var gfz := (z - min_z) * INV_CELL
 		var ix := clampi(int(gfx), 1, GX - 2)
 		var iy := clampi(int(gfy), 1, GY - 2)
 		var iz := clampi(int(gfz), 1, GZ - 2)
@@ -724,9 +732,10 @@ func _update_target(dt: float) -> void:
 	var sp := lerpf(0.10, 0.2, restless)
 	path_phase += Vector3(0.83, 0.61, 1.0) * dt * sp
 	var home := Vector3(HOME.x, lift, HOME.z) + Vector3.UP * roost_c.y
+	home += follow
 	if roosting:
 		home = roost_c + Vector3(0, 34.0 - roost_prog * 14.0, 0)
-	var reach := 70.0 if not roosting else 28.0
+	var reach := 70.0 * roam if not roosting else 28.0
 	for k in NB:
 		var ph := path_phase - Vector3.ONE * (lag * k / (NB - 1.0))
 		var goal := home + Vector3(

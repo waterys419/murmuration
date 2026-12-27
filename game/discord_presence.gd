@@ -14,6 +14,8 @@ var _retry_left := 0.0
 
 
 func _ready() -> void:
+	if ProjectSettings.get_setting("application/config/name") != "Murmuration":
+		_app_id = ""  # a test build keeps quiet about what is in it
 	if _app_id.is_empty():
 		set_process(false)
 		print("Discord IPC: disabled, no application ID")

@@ -3,8 +3,10 @@ render_mode cull_back;
 // Everything built in the western town. UV.x says which material, UV.y one extra number, UV2 is a
 // pattern in metres. Boards line up with the world, so neighbouring pieces match.
 #include "res://shaders/snow_fx.gdshaderinc"
+#include "res://shaders/west_space.gdshaderinc"
 uniform vec3 dust_col : source_color = vec3(0.68, 0.52, 0.36);
 uniform float lamps = 0.6;
+uniform float day = 1.0;
 varying vec3 wpos;
 varying vec3 wn;
 varying flat int kind;
@@ -38,15 +40,15 @@ vec3 boards(vec2 uv, float w, float lap) {
 }
 
 void vertex() {
-	wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wpos = in_town((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz);
 	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 	kind = int(UV.x + 0.5);
 }
 
 void fragment() {
 	vec3 n = normalize(wn);
-	vec3 view = normalize(CAMERA_POSITION_WORLD - wpos);
-	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	vec3 view = normalize(in_town(CAMERA_POSITION_WORLD) - wpos);
+	float dist = length(wpos - in_town(CAMERA_POSITION_WORLD));
 	float near = 1.0 - smoothstep(40.0, 110.0, dist);
 	vec3 col = sn_lin(max(COLOR.rgb, vec3(0.0)));
 	vec3 raw = vec3(0.25, 0.195, 0.15);  // bare weathered wood
@@ -101,7 +103,7 @@ void fragment() {
 		vec3 room = mix(vec3(0.035, 0.022, 0.015), vec3(1.0, 0.52, 0.17) * 0.9, UV.y * lamps * exp(-dot(UV2 - vec2(0.1, 0.1), UV2 - vec2(0.1, 0.1)) * 0.9));
 		float cur = smoothstep(0.45, 0.6, abs(UV2.x) + 0.2 * UV2.y);
 		room = mix(room, vec3(0.2, 0.14, 0.095) * (0.2 + UV.y * 0.4) * (0.7 + 0.3 * sin(UV2.x * 40.0)), cur * 0.8);
-		emit = mix(room, sky * 0.7, f) * 0.6;
+		emit = mix(room, sky * 0.7 * day, f) * 0.6;
 		col = vec3(0.03);
 		rough = 0.25;
 		spec = 0.5;

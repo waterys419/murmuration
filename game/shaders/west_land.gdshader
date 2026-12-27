@@ -1,11 +1,12 @@
 shader_type spatial;
 // The dirt of main street with ruts and hoof marks, running out into dry prairie.
 #include "res://shaders/snow_fx.gdshaderinc"
+#include "res://shaders/west_space.gdshaderinc"
 uniform float street_half = 9.0;
 uniform float street_near = 60.0;
 uniform float street_far = -150.0;
 varying vec3 wpos;
-void vertex() { wpos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void vertex() { wpos = in_town((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz); }
 float town(vec2 p) {
 	float w = 0.5 * (sn_noise(p * 0.11) - 0.5) * 9.0;
 	float a = 1.0 - smoothstep(street_half + 6.0, street_half + 19.0, abs(p.x) + w);
@@ -39,7 +40,7 @@ float height(vec2 p, float t) {
 }
 void fragment() {
 	vec2 p = wpos.xz;
-	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	float dist = length(wpos - in_town(CAMERA_POSITION_WORLD));
 	float t = town(p);
 	float near = 1.0 - smoothstep(25.0, 75.0, dist);
 	float h = height(p, t);

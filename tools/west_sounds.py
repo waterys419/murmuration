@@ -1,0 +1,248 @@
+"""Makes every sound of Dry Feather from nothing but sums: wind, creaks, hooves, a far train,
+the church bell and a few plain stand-in notes for the saloon piano.
+Run from the repo:  python3 tools/west_sounds.py   (needs numpy). Writes game/west_sounds/*.wav"""
+import os, sys, wave
+import numpy as np
+
+R = 32000
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "game", "west_sounds")
+rng = np.random.default_rng(1873)
+
+
+def save(name, x, peak=0.8):
+    x = np.asarray(x, dtype=float)
+    x = x / max(np.abs(x).max(), 1e-9) * peak
+    pcm = np.clip(np.round(x * 32767), -32768, 32767).astype("<i2")
+    with wave.open(os.path.join(OUT, name + ".wav"), "wb") as f:
+        f.setnchannels(1 if x.ndim == 1 else 2)
+        f.setsampwidth(2)
+        f.setframerate(R)
+        f.writeframes(pcm.tobytes())
+    print(f"{name:14s} {len(x)/R:6.2f} s  rms {np.sqrt((x**2).mean()):.3f}")
+
+
+def shaped(n, gain, seed=None):
+    """Noise with a given spectrum. It wraps round, so it loops with no seam."""
+    r = rng if seed is None else np.random.default_rng(seed)
+    f = np.fft.rfftfreq(n, 1 / R)
+    s = np.fft.rfft(r.standard_normal(n)) * gain(f)
+    x = np.fft.irfft(s, n)
+    return x / x.std()
+
+
+def band(lo, hi, soft=0.35):
+    def g(f):
+        f = np.maximum(f, 1.0)
+        a = 1 / (1 + (lo / f) ** (2 / soft)) if lo > 0 else 1.0
+        return a / (1 + (f / hi) ** (2 / soft))
+    return g
+
+
+def slow(n, parts, seed):
+    """A smooth wander between 0 and 1 that also wraps round."""
+    r = np.random.default_rng(seed)
+    t = np.arange(n) / n
+    x = sum(np.sin(2 * np.pi * (k * t + r.random())) / k ** 0.6 for k in range(1, parts + 1))
+    return (x - x.min()) / (x.max() - x.min())
+
+
+def wind(seconds, howl, low, hiss, seed):
+    n = int(seconds * R)
+    out = []
+    swell = slow(n, 5, seed)
+    for ch in range(2):
+        body = shaped(n, lambda f: band(40, low)(f) / np.sqrt(np.maximum(f, 30)), seed + ch * 7)
+        x = body * (0.35 + 0.65 * swell)
+        # three soft voices that rise and fall in pitch as gusts pass round the corners
+        for k, (base, depth) in enumerate([(310, 0.5), (480, 0.4), (730, 0.35)]):
+            w = slow(n, 4, seed + 20 + k)
+            f0 = base * (1 + depth * (w - 0.5) * 2 * 0.5)
+            # a wandering narrow band: noise moved up to a moving middle
+            nb = shaped(n, lambda f: np.exp(-(f / 26.0) ** 2), seed + 40 + k + ch * 11)
+            ph = np.cumsum(2 * np.pi * f0 / R)
+            ph += (np.round(ph[-1] / (2 * np.pi)) * 2 * np.pi - ph[-1]) * np.arange(n) / n
+            x = x + howl * nb * np.sin(ph) * w ** 2 * swell * (0.8 ** k)
+        x = x + hiss * shaped(n, lambda f: band(2200, 9000)(f), seed + 90 + ch) * (0.2 + 0.8 * slow(n, 9, seed + 60) * swell)
+        out.append(x)
+    return np.stack(out, 1)
+
+
+def env(n, attack, decay):
+    t = np.arange(n) / R
+    return np.minimum(t / attack, 1.0) * np.exp(-t / decay)
+
+
+def burst(n, lo, hi, attack, decay):
+    m = max(n, 4096)
+    return shaped(m, band(lo, hi))[:n] * env(n, attack, decay)
+
+
+def hoof_dirt(k):
+    n = int(0.28 * R)
+    t = np.arange(n) / R
+    f = 64 + 14 * rng.random() + 58 * np.exp(-t / 0.018)
+    thump = np.sin(2 * np.pi * np.cumsum(f) / R) * env(n, 0.003, 0.042 + 0.012 * rng.random())
+    grit = burst(n, 260, 1500, 0.002, 0.026) * 0.20 + burst(n, 1500, 5200, 0.004, 0.034) * 0.045
+    late = np.zeros(n)
+    d = int((0.018 + 0.012 * rng.random()) * R)
+    late[d:] = burst(n - d, 500, 3000, 0.004, 0.03) * 0.07
+    return thump + grit + late
+
+
+def hoof_wood(k):
+    n = int(0.42 * R)
+    t = np.arange(n) / R
+    pitch = 0.9 + 0.2 * rng.random()
+    x = np.zeros(n)
+    for f, a, d in [(118, 0.9, 0.075), (196, 1.0, 0.060), (331, 0.7, 0.042), (523, 0.45, 0.030), (871, 0.28, 0.018), (1430, 0.16, 0.011)]:
+        f *= pitch * (1 + 0.03 * rng.standard_normal())
+        x += a * np.sin(2 * np.pi * f * t + rng.random()) * env(n, 0.0012, d)
+    x += burst(n, 900, 5000, 0.0008, 0.007) * 0.25
+    # the hollow under the boards answers a moment later
+    d = int(0.021 * R)
+    x[d:] += 0.35 * x[:-d]
+    return x
+
+
+def creak(k):
+    dur = 0.5 + 0.45 * rng.random()
+    n = int((dur + 0.15) * R)
+    m = int(dur * R)
+    t = np.arange(m) / m
+    rate = (46 + 34 * rng.random()) * (0.7 + 1.1 * np.sin(np.pi * t ** (0.7 + 0.5 * rng.random())) + 0.12 * np.sin(2 * np.pi * 3 * t))
+    ph = np.cumsum(rate) / R
+    x = np.zeros(n)
+    hits = np.flatnonzero(np.diff(np.floor(ph)) > 0)
+    for h in hits:
+        x[h] += (0.6 + 0.8 * rng.random()) * np.sin(np.pi * h / m) ** 0.7
+    # iron and dry wood ring at these places
+    f = np.fft.rfftfreq(n, 1 / R)
+    g = np.zeros_like(f)
+    for c, q, a in [(410, 9, 0.7), (760, 13, 1.0), (1230, 15, 0.75), (2100, 16, 0.4), (3300, 12, 0.18)]:
+        c *= 0.92 + 0.16 * rng.random()
+        g += a / np.sqrt(1 + (q * (f / c - c / np.maximum(f, 1))) ** 2)
+    return np.fft.irfft(np.fft.rfft(x) * g, n) * np.minimum(np.arange(n)[::-1] / (0.05 * R), 1)
+
+
+def room(x, seconds, wet, bright, seed, stereo=True):
+    """Put a sound in a space: a tail of fading noise."""
+    n = int(seconds * R)
+    t = np.arange(n) / R
+    out = []
+    for ch in range(2 if stereo else 1):
+        tail = shaped(n, band(90, bright), seed + ch) * np.exp(-t / (seconds * 0.22))
+        tail /= np.sqrt((tail ** 2).sum())
+        size = len(x) + n
+        y = np.fft.irfft(np.fft.rfft(x, size) * np.fft.rfft(tail, size), size)
+        dry = np.concatenate([x, np.zeros(n)])
+        out.append(dry * (1 - wet) + y * wet)
+    return np.stack(out, 1) if stereo else out[0]
+
+
+def whistle():
+    """Three-note steam whistle, two long, one short, one long, across miles of prairie."""
+    calls = [(0.0, 1.7), (2.2, 1.6), (4.2, 0.55), (5.1, 2.5)]
+    n = int(8.2 * R)
+    x = np.zeros(n)
+    for start, long in calls:
+        m = int(long * R)
+        t = np.arange(m) / R
+        press = np.minimum(t / 0.16, 1) * np.minimum((long - t) / 0.28, 1).clip(0) ** 0.8
+        bend = 0.955 + 0.045 * np.minimum(t / 0.22, 1) - 0.05 * np.maximum(0, 1 - (long - t) / 0.3) ** 2
+        y = np.zeros(m)
+        for f, a in [(277.2, 1.0), (349.2, 0.85), (415.3, 0.8), (554.4, 0.25)]:
+            ph = 2 * np.pi * np.cumsum(f * bend * (1 + 0.0025 * np.sin(2 * np.pi * 5.2 * t + f))) / R
+            y += a * (np.sin(ph) + 0.22 * np.sin(2 * ph) + 0.08 * np.sin(3 * ph))
+        y += shaped(max(m, 8192), band(300, 1800), 5)[:m] * 0.28
+        s = int(start * R)
+        x[s:s + m] += y * press
+    # far away: the high part is lost, and the land answers
+    f = np.fft.rfftfreq(n, 1 / R)
+    x = np.fft.irfft(np.fft.rfft(x) / (1 + (f / 850) ** 2), n)
+    y = room(x, 4.0, 0.72, 900, 31)
+    fade = np.minimum(np.arange(len(y))[::-1] / (1.2 * R), 1)
+    return y * fade[:, None]
+
+
+def bell():
+    n = int(8.5 * R)
+    t = np.arange(n) / R
+    x = np.zeros(n)
+    f0 = 233.0
+    for r, a, d in [(0.5, 0.45, 3.6), (1.0, 1.0, 2.5), (1.183, 0.7, 2.0), (1.506, 0.45, 1.5), (2.0, 0.8, 1.2), (2.514, 0.35, 0.8), (3.011, 0.25, 0.55), (4.166, 0.16, 0.3), (5.43, 0.1, 0.18)]:
+        for det in (-0.0009, 0.0009):
+            x += 0.5 * a * np.sin(2 * np.pi * f0 * r * (1 + det) * t + r) * np.exp(-t / d)
+    y = np.zeros(n)
+    y += x * np.minimum(t / 0.002, 1)
+    # the clapper swings back twice, softer
+    for when, a in [(1.75, 0.62), (3.5, 0.33)]:
+        s = int(when * R)
+        y[s:] += a * x[:n - s]
+    return y * np.minimum(np.arange(n)[::-1] / (1.5 * R), 1)
+
+
+def note(midi, long, hard):
+    """One struck piano string pair, an old one, a little out of tune."""
+    n = int((long + 0.5) * R)
+    t = np.arange(n) / R
+    f = 440 * 2 ** ((midi - 69) / 12)
+    x = np.zeros(n)
+    stiff = 0.0004
+    for cents, side in ((-7.0, 0.5), (6.0, 0.5)):
+        g = f * 2 ** (cents / 1200)
+        for k in range(1, 15):
+            fk = g * k * np.sqrt(1 + stiff * k * k)
+            if fk > 7000:
+                break
+            a = side / k ** (1.25 - 0.25 * hard) * abs(np.sin(np.pi * k / 7.3))
+            x += a * np.sin(2 * np.pi * fk * t + 0.7 * k) * (0.7 * np.exp(-t * (2.2 + 0.7 * k)) + 0.3 * np.exp(-t * (0.7 + 0.22 * k)))
+    x *= np.minimum(t / 0.0018, 1)
+    x += burst(n, 200, 1800, 0.001, 0.012) * 0.03
+    off = np.clip((long + 0.10 - t) / 0.10, 0, 1)
+    return x * off * hard
+
+
+def piano():
+    """Not a tune, only a place for one: plain chords, bass and off-beat, that go round."""
+    beat = 0.5
+    bars = [("C", [36, 43], [60, 64, 67]), ("C", [40, 43], [60, 64, 67]), ("F", [41, 36], [60, 65, 69]), ("F", [41, 45], [60, 65, 69]),
+            ("G", [43, 38], [59, 62, 65]), ("G", [43, 47], [59, 62, 65]), ("C", [36, 43], [60, 64, 67]), ("C", [36, 31], [60, 64, 67])]
+    total = int(len(bars) * 4 * beat * R)
+    x = np.zeros(total)
+    r = np.random.default_rng(3)
+
+    def put(at, midi, long, hard):
+        y = note(midi, long, hard)
+        s = int((at + 0.006 * r.standard_normal()) * R) % total
+        idx = (s + np.arange(len(y))) % total  # what rings past the end comes round to the start
+        np.add.at(x, idx, y)
+    for b, (_, bass, chord) in enumerate(bars):
+        for q in range(4):
+            at = (b * 4 + q) * beat
+            if q % 2 == 0:
+                put(at, bass[q // 2], beat * 0.9, 0.95)
+                put(at, bass[q // 2] + 12, beat * 0.8, 0.5)
+            else:
+                for m in chord:
+                    put(at, m, beat * 0.45, 0.5 + 0.08 * r.random())
+        # four soft notes up the same chord, once a bar
+        for k, m in enumerate([chord[0], chord[1], chord[2], chord[1]]):
+            put((b * 4 + k) * beat + beat * 0.5, m + 12, beat * 0.42, 0.34)
+    wet = room(np.concatenate([x, x, x]), 0.9, 0.25, 2600, 9, stereo=False)
+    y = wet[total:2 * total]
+    f = np.fft.rfftfreq(total, 1 / R)
+    return np.fft.irfft(np.fft.rfft(y) / (1 + (f / 3600) ** 4) ** 0.5, total)
+
+
+if __name__ == "__main__":
+    os.makedirs(OUT, exist_ok=True)
+    save("wind", wind(18, 0.55, 420, 0.05, 11), 0.7)
+    save("storm", wind(14, 0.75, 700, 0.30, 57), 0.8)
+    for k in range(5):
+        save(f"dirt_{k}", hoof_dirt(k), 0.8)
+        save(f"wood_{k}", hoof_wood(k), 0.8)
+    for k in range(5):
+        save(f"creak_{k}", creak(k), 0.6)
+    save("whistle", whistle(), 0.7)
+    save("bell", bell(), 0.7)
+    save("piano", piano(), 0.75)

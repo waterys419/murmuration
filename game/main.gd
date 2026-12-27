@@ -49,6 +49,8 @@ const Calm := preload("res://calm.gd")
 const MEADOW := Calm.MEADOW
 const WONDER := Calm.WONDER
 const FOREST := Calm.FOREST
+const DryFeather := preload("res://dry_feather.gd")
+const WEST := DryFeather.NAME
 const LINE := "No bird leads. Each one only watches a handful of neighbours, and the whole sky moves as one."
 
 var flock: Flock
@@ -84,6 +86,10 @@ var cam: Camera3D
 var snow: GPUParticles3D
 var sound: Node
 var calm: Node  # the three calm places and their quiet touches
+var west: Node  # Dry Feather, its dust and the horse
+var dust_buttons: Array[Button] = []
+var dust_row: HBoxContainer
+var ride_btn: Button
 var water_plane: MeshInstance3D
 var mirror_flock: Array[MultiMeshInstance3D] = []
 var falcon_wanted := true  # what the menu switch says; the calm places keep the falcon away
@@ -150,7 +156,7 @@ var settings_path := SETTINGS
 var edge_haze := 1.0
 # how much thicker the air gets at the edge (x) and up high (y), in each place
 const EDGE_HAZE := {MARSH: Vector2(1.0, 1.2), CITY: Vector2(3.5, 2.5), LAKE: Vector2(0.4, 0.4),
-	MEADOW: Vector2(0.8, 0.8), WONDER: Vector2(0.7, 0.6), FOREST: Vector2(0.9, 0.7)}
+	MEADOW: Vector2(0.8, 0.8), WONDER: Vector2(0.7, 0.6), FOREST: Vector2(0.9, 0.7), WEST: Vector2(1.6, 0.8)}
 var pitch := 0.0
 var hint_tween: Tween
 var menu_hint: Label
@@ -191,7 +197,7 @@ var music: AudioStreamPlayer
 var songs: Array[AudioStream] = []
 var song_at := 0
 # a place can have a song of its own: it fades in as you arrive, and the others carry on when you leave
-const PLACE_SONGS := {"winter wonderland": "res://music/lanterns-in-the-snow.mp3"}
+const PLACE_SONGS := {"winter wonderland": "res://music/lanterns-in-the-snow.mp3", "Dry Feather": "res://music/high-prairie.mp3"}
 const MUSIC_DB := -8.0
 const MUSIC_FADE := 4.0
 var place_music: AudioStreamPlayer
@@ -207,7 +213,7 @@ var clips: Node
 func _ready() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	Engine.max_fps = 60
-	test_mode = "--selftest" in OS.get_cmdline_user_args() or "--calmtest" in OS.get_cmdline_user_args()
+	test_mode = "--selftest" in OS.get_cmdline_user_args() or "--calmtest" in OS.get_cmdline_user_args() or "--westtest" in OS.get_cmdline_user_args()
 	if test_mode:
 		settings_path = "user://selftest_settings.cfg"
 	pal_a = SKIES[preset]
@@ -227,6 +233,12 @@ func _ready() -> void:
 	_apply_sky(0.0)
 	_place_camera(1.0)
 	_say("evening over the marsh", 1.5)
+	if not test_mode and ProjectSettings.get_setting("application/config/name") != "Murmuration":
+		# the test build opens in the new place, with the sound on
+		set_place(WEST)
+		fade_rect.visible = false
+		sound_btn.button_pressed = true
+		_say("late afternoon in Dry Feather.   Press H to ride", 1.5)
 	if test_mode:
 		var tr: Node = load("res://selftest.gd").new()
 		add_child(tr)
@@ -407,6 +419,11 @@ func _build_world() -> void:
 	calm.rumble = calm_rumble
 	add_child(calm)
 	calm.build(self, mirror)
+	west = DryFeather.new()
+	west.dust_level = west_dust
+	west.chose_dust = west_dust_chosen
+	add_child(west)
+	west.build(self)
 	grounds[MARSH].set_landing_mesh(lm, 0.35)
 	grounds[CITY].set_landing_mesh(rooftops.mesh)
 	grounds[LAKE].set_landing_mesh(built_lake.shore_mesh)
@@ -589,10 +606,10 @@ func _apply_sky(dt: float) -> void:
 	for key in pal_b.keys():
 		p[key] = _lerp_pal(pal_a, pal_b, m, key)
 	var calm_here: bool = calm.is_calm(place)
-	var night_sky: Dictionary = calm.night_sky(place) if calm_here else NIGHT_SKY
+	var night_sky: Dictionary = calm.night_sky(place) if calm_here else (DryFeather.NIGHT if west.here else NIGHT_SKY)
 	for key in night_sky.keys():
 		p[key] = (p[key] as Color).lerp(night_sky[key], night)
-	var elev := deg_to_rad(float(p.elev) - ev * 12.0)
+	var elev := deg_to_rad(float(p.elev) - ev * (12.0 if not west.here else float(p.elev) + 7.0))
 	var az := deg_to_rad(float(p.az))
 	var sd := Vector3(cos(elev) * sin(az), sin(elev), cos(elev) * cos(az))
 	var glow: float = p.glow * (1.0 - night * 0.8)
@@ -688,6 +705,8 @@ func _apply_sky(dt: float) -> void:
 	flock.restless = clampf(restless + (0.25 if p.storm else 0.0), 0.0, 1.0)
 	if calm_here:
 		calm.apply_sky(p, sd, night, wind, env.fog_light_color, env.fog_density)
+	if west.here:
+		west.apply_sky(p, sd, night, wind)
 
 
 func _apply_lake(p: Dictionary, sd: Vector3, glow: float, night: float, dark: float, wind: float) -> void:
@@ -719,6 +738,8 @@ func _apply_lake(p: Dictionary, sd: Vector3, glow: float, night: float, dark: fl
 
 func _place_song() -> AudioStream:
 	var path: String = PLACE_SONGS.get(place, "")
+	if place == WEST and west.ear.own_song:
+		return west.ear.own_song
 	if path == "" or not ResourceLoader.exists(path):
 		return null
 	var song: AudioStreamMP3 = load(path)
@@ -734,7 +755,7 @@ func _mix_music(dt: float) -> void:
 	var here: bool = own != null and place_music.stream == own
 	place_mix = move_toward(place_mix, 1.0 if here else 0.0, dt / MUSIC_FADE)
 	music.volume_db = MUSIC_DB + linear_to_db(maxf(cos(place_mix * PI * 0.5), 0.0001))
-	place_music.volume_db = MUSIC_DB + linear_to_db(maxf(sin(place_mix * PI * 0.5), 0.0001))
+	place_music.volume_db = MUSIC_DB + linear_to_db(maxf(sin(place_mix * PI * 0.5) * west.ear.duck(), 0.0001))
 	music.stream_paused = not music_on or place_mix >= 1.0
 	place_music.stream_paused = not music_on
 	if place_mix > 0.0:
@@ -758,13 +779,17 @@ func _next_song() -> void:
 func set_place(next: String) -> void:
 	if next == place or not place_buttons.has(next):
 		return
+	if west.here:
+		west.enter(false)
+	var was_west := place == WEST
 	place = next
+	var in_west := place == WEST
 	var city := place == CITY
 	var at_lake := place == LAKE
 	idle = 0.0
 	var calm_here: bool = calm.is_calm(place)
 	var was_calm: bool = calm.place != ""
-	if (calm_here or was_calm) and not test_mode:
+	if (calm_here or was_calm or in_west or was_west) and not test_mode:
 		_crossfade()
 	rooftops.visible = city
 	city_mirror.visible = city
@@ -781,9 +806,11 @@ func set_place(next: String) -> void:
 	sound.loon_time = -1.0
 	calm.enter(place)
 	env.sky.sky_material = calm.sky_mat if calm_here else sky_mat
-	water_plane.visible = calm.water_visible()
+	water_plane.visible = calm.water_visible() and not in_west
 	for instance in mirror_flock:
-		instance.visible = calm.mirror_visible()
+		instance.visible = calm.mirror_visible() and not in_west
+	if in_west:
+		west.enter(true)
 	if calm_here:
 		pal_a = calm.palette(place, preset)
 		pal_b = pal_a
@@ -794,13 +821,23 @@ func set_place(next: String) -> void:
 		pal_mix = 1.0
 		flock.lift = 46.0
 		flock.floor_h = 14.0
+	if in_west or was_west:
+		pal_a = _palette(preset)
+		pal_b = pal_a
+		pal_mix = 1.0
+	if in_west:
+		flock.lift = 34.0
+		flock.floor_h = 7.0
+		yaw = 0.16  # looking down the street
+	dust_row.visible = in_west
+	ride_btn.visible = in_west
 	_update_sky_labels()
 	falcon.auto = falcon_wanted and not calm_here
 	if falcon_btn:
 		falcon_btn.disabled = calm_here
 	if drift_btn:
 		drift_btn.visible = calm_here
-	flock.set_roost(City.GROVE if city else (Lake.ROOST if at_lake else (calm.roost_site() if calm_here else Flock.REEDS)))
+	flock.set_roost(City.GROVE if city else (Lake.ROOST if at_lake else (calm.roost_site() if calm_here else (Vector3.ZERO if in_west else Flock.REEDS))))
 	falcon.perch = City.PERCH if city else (Lake.PERCH if at_lake else Vector3.ZERO)
 	if pilot.mode == Pilot.HAWK:
 		falcon.state = Falcon.CIRCLE
@@ -830,16 +867,26 @@ func set_place(next: String) -> void:
 
 # The sky button's own words: in the calm places each one is a mood of that place.
 func sky_name() -> String:
-	return calm.label(place, preset) if calm else preset
+	return _mood(preset) if calm else preset
+
+
+func _mood(key: String) -> String:
+	return west.label(key) if place == WEST else calm.label(place, key)
+
+
+func _palette(key: String) -> Dictionary:
+	if place == WEST:
+		return west.palette(key)
+	return calm.palette(place, key) if calm.is_calm(place) else SKIES[key]
 
 
 func _update_sky_labels() -> void:
 	for k in sky_buttons.keys():
-		sky_buttons[k].text = calm.label(place, k)
+		sky_buttons[k].text = _mood(k)
 
 
 # A soft cross-fade from the last place to the new one, so the light never jumps.
-func _crossfade() -> void:
+func _crossfade(long := 1.6) -> void:
 	if fade_rect == null or DisplayServer.get_name() == "headless":
 		return
 	var img := get_viewport().get_texture().get_image()
@@ -851,7 +898,7 @@ func _crossfade() -> void:
 	if fade_tw:
 		fade_tw.kill()
 	fade_tw = create_tween()
-	fade_tw.tween_property(fade_rect, "modulate:a", 0.0, 1.6).set_trans(Tween.TRANS_SINE)
+	fade_tw.tween_property(fade_rect, "modulate:a", 0.0, long).set_trans(Tween.TRANS_SINE)
 	fade_tw.tween_callback(func(): fade_rect.visible = false)
 
 
@@ -863,7 +910,7 @@ func set_sky(name: String) -> void:
 	for key in pal_b.keys():
 		cur[key] = _lerp_pal(pal_a, pal_b, m, key)
 	pal_a = cur
-	pal_b = calm.palette(place, name) if calm.is_calm(place) else SKIES[name]
+	pal_b = _palette(name)
 	pal_mix = 0.0
 	preset = name
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
@@ -880,7 +927,8 @@ func start_roost() -> void:
 	phase_t = 0.0
 	flock.roosting = true
 	flock.roost_prog = 0.0
-	var where := {CITY: "down they go, into the pines", LAKE: "down they go, into the pines on the island"}
+	var where := {CITY: "down they go, into the pines", LAKE: "down they go, into the pines on the island",
+		WEST: "down they go, onto the roofs and the hitching rails"}
 	where.merge(Calm.ROOST_SAY)
 	_say(where.get(place, "down they go, into the reeds for the night"), 0.0)
 
@@ -908,7 +956,8 @@ func _update_phase(dt: float) -> void:
 				flock.land_everyone()
 				phase = NIGHT
 				phase_t = 0.0
-				var quiet := {CITY: "all settled. the city lights come on", LAKE: "all settled. the lake goes still"}
+				var quiet := {CITY: "all settled. the city lights come on", LAKE: "all settled. the lake goes still",
+					WEST: "all settled. the lamps burn low in Dry Feather"}
 				quiet.merge(Calm.NIGHT_SAY)
 				_say(quiet.get(place, "all settled. the marsh goes quiet"), 0.0)
 		NIGHT:
@@ -947,15 +996,16 @@ func _process(dt: float) -> void:
 
 	# cursor and wind: the mouse alone does nothing; a click puffs, holding blows. None while you fly.
 	var flying := pilot.mode != Pilot.NONE
+	var busy: bool = flying or west.riding
 	puff = maxf(puff - dt, 0.0)
-	var pad_wind := (pad_a or pad_rt) and not flying
+	var pad_wind := (pad_a or pad_rt) and not busy
 	var aim := get_viewport().get_visible_rect().get_center() if pad_wind else mouse
 	var ro := cam.project_ray_origin(aim)
 	var rd := cam.project_ray_normal(aim)
 	flock.ray_o = ro
 	flock.ray_d = rd
-	flock.cursor_on = cursor_scares and not flying and not pad_active and mouse_idle < 2.0 and not menu.visible and not rdrag
-	flock.wind_on = (lhold or puff > 0.0 or pad_wind) and not menu.visible and not flying
+	flock.cursor_on = cursor_scares and not busy and not pad_active and mouse_idle < 2.0 and not menu.visible and not rdrag
+	flock.wind_on = (lhold or puff > 0.0 or pad_wind) and not menu.visible and not busy
 	if flock.wind_on:
 		flock.gust = minf(flock.gust + dt * 60.0, 45.0)
 		var push := rd * 0.8 + cam.global_basis.x * drag_vel.x * 0.02 - cam.global_basis.y * drag_vel.y * 0.02
@@ -999,9 +1049,11 @@ func _process(dt: float) -> void:
 		flock.step(minf(sim_acc, 1.0 / 20.0))
 		sim_acc = 0.0
 		calm.after_flock()
+		west.after_flock()
 	bird_mat.set_shader_parameter("ahead", sim_acc)
 	bird_mat_m.set_shader_parameter("ahead", sim_acc)
 	calm.step(dt)
+	west.step(dt)
 	_apply_sky(dt)
 	_place_camera(dt)
 
@@ -1021,6 +1073,9 @@ func _process(dt: float) -> void:
 
 
 func _place_camera(dt: float) -> void:
+	if west.riding:
+		west.camera(dt)
+		return
 	if pilot.mode != Pilot.NONE:
 		_chase_camera(dt)
 		return
@@ -1041,7 +1096,7 @@ func _place_camera(dt: float) -> void:
 			flat = Vector3(Lake.ISLAND.x, 0, Lake.ISLAND.z) + off.normalized() * (Lake.ISLAND_R + 32.0)
 	if calm.is_calm(place):
 		flat = calm.keep_camera(flat)
-	var p := flat + Vector3(0, cam_h + (29.0 if place == CITY else calm.camera_lift()), 0)
+	var p := flat + Vector3(0, cam_h + (29.0 if place == CITY else (25.0 if west.here else calm.camera_lift())), 0)
 	cam.global_position = cam.global_position.lerp(p, minf(dt * 1.5, 1.0)) if dt < 1.0 else p
 	var look := focus - Vector3(0, 10.0, 0)
 	if look.distance_to(cam.global_position) > 1.0:
@@ -1056,6 +1111,9 @@ func _place_camera(dt: float) -> void:
 func start_flying(kind: int) -> void:
 	if menu.visible:
 		toggle_menu()
+	if west.riding:
+		west.stop_ride(false)
+		end_ride_hint()
 	if pilot.mode == kind:
 		return
 	var kept := Vector2(look_yaw, look_pitch) if pilot.mode != Pilot.NONE and camera_stays else Vector2.ZERO
@@ -1118,7 +1176,49 @@ func stop_flying() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 
 
+# The horse and his rider, in Dry Feather only.
+func show_ride_hint() -> void:
+	hint.text = DryFeather.RIDE_PAD if pad_active else DryFeather.RIDE_HINT
+	if hint_tween:
+		hint_tween.kill()
+	hint.modulate.a = 0.0
+	hint_tween = create_tween()
+	hint_tween.tween_property(hint, "modulate:a", 0.95, 0.4)
+	hint_tween.tween_interval(9.0)
+	hint_tween.tween_property(hint, "modulate:a", 0.0, 2.0)
+
+
+func end_ride_hint() -> void:
+	if pilot.mode != Pilot.NONE:
+		_show_fly_hint()
+		return
+	if hint_tween:
+		hint_tween.kill()
+	hint.modulate.a = 0.0
+	hint.text = PAD_HINT if pad_active else MOUSE_HINT
+
+
+func soft_cut() -> void:
+	if not test_mode:
+		_crossfade(0.9)
+
+
+func set_west_dust(k: int) -> void:
+	west.set_dust(k)
+	west_dust = k
+	west_dust_chosen = true
+	show_dust()
+	save_settings()
+
+
+func show_dust() -> void:
+	for i in dust_buttons.size():
+		dust_buttons[i].set_pressed_no_signal(i == west.dust_level)
+
+
 func _presence_state() -> String:
+	if west and west.riding:
+		return "riding The Horse With No Name"
 	match pilot.mode:
 		Pilot.BIRD: return "flying as the brightest star"
 		Pilot.HAWK: return "flying as the hawk"
@@ -1323,6 +1423,11 @@ func set_camera_stays(on: bool) -> void:
 		_show_fly_hint()
 
 
+# How much dust Dry Feather has, and whether that was your own choice.
+var west_dust := 3
+var west_dust_chosen := false
+
+
 func recentre_camera() -> void:
 	recentre = true
 
@@ -1388,6 +1493,8 @@ func load_settings() -> void:
 	camera_stays = bool(cfg.get_value("settings", "camera_stays", true))
 	calm_less_motion = bool(cfg.get_value("settings", "less_motion", false))
 	calm_rumble = bool(cfg.get_value("settings", "rumble", true))
+	west_dust_chosen = cfg.has_section_key("settings", "west_dust")
+	west_dust = clampi(int(cfg.get_value("settings", "west_dust", 3)), 0, 3)
 	if calm:
 		calm.less_motion = calm_less_motion
 		calm.rumble = calm_rumble
@@ -1403,6 +1510,8 @@ func save_settings() -> void:
 	if calm:
 		cfg.set_value("settings", "less_motion", calm.less_motion)
 		cfg.set_value("settings", "rumble", calm.rumble)
+	if west_dust_chosen:
+		cfg.set_value("settings", "west_dust", west_dust)
 	cfg.save(settings_path)
 
 
@@ -1433,6 +1542,9 @@ func _use_pad(active: bool) -> void:
 	if pilot.mode != Pilot.NONE:
 		_show_fly_hint()
 		return
+	if west.riding:
+		show_ride_hint()
+		return
 	hint.text = PAD_HINT if active else MOUSE_HINT
 	_show_hint(0.0)
 
@@ -1460,7 +1572,7 @@ func _walk(delta: Vector2) -> void:
 
 
 func _move_pad(dt: float) -> void:
-	if menu.visible or pilot.mode != Pilot.NONE:
+	if menu.visible or pilot.mode != Pilot.NONE or west.riding:
 		return
 	var walk := _stick(pad_walk)
 	var look := _stick(pad_look)
@@ -1475,7 +1587,7 @@ func _move_pad(dt: float) -> void:
 
 
 func _release_gust(aim: Vector2) -> void:
-	if not menu.visible and pilot.mode == Pilot.NONE and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
+	if not menu.visible and pilot.mode == Pilot.NONE and not west.riding and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
 		var rd := cam.project_ray_normal(aim)
 		flock.add_wave(cam.global_position + rd * cam.global_position.distance_to(flock.center))
 
@@ -1515,16 +1627,27 @@ func _input(e: InputEvent) -> void:
 				pad_lt_v = clampf((e.axis_value - 0.1) / 0.9, 0.0, 1.0)
 	elif e.button_index == JOY_BUTTON_A:
 		pad_a = e.pressed
+		if e.pressed:
+			west.jump()
 	elif e.pressed:
 		match e.button_index:
 			JOY_BUTTON_START: toggle_menu()
 			JOY_BUTTON_B:
 				if menu.visible:
 					toggle_menu()
+				elif west.riding:
+					get_off()
 				elif pilot.mode != Pilot.NONE:
 					stop_flying()
+			JOY_BUTTON_BACK:
+				if west.here and not menu.visible:
+					west.switch()
 			JOY_BUTTON_Y: save_clip()
-			JOY_BUTTON_X: _land_button()
+			JOY_BUTTON_X:
+				if west.riding:
+					west.rear()
+				else:
+					_land_button()
 			JOY_BUTTON_RIGHT_STICK: recentre_camera()
 			JOY_BUTTON_LEFT_SHOULDER, JOY_BUTTON_RIGHT_SHOULDER:
 				var step := 1 if e.button_index == JOY_BUTTON_RIGHT_SHOULDER else -1
@@ -1533,10 +1656,18 @@ func _input(e: InputEvent) -> void:
 		_release_gust(get_viewport().get_visible_rect().get_center())
 
 
+# Esc, nought or B: off the horse and back to watching.
+func get_off() -> void:
+	west.was_flying = Pilot.NONE
+	west.stop_ride()
+
+
 func _unhandled_input(e: InputEvent) -> void:
-	var flying := pilot.mode != Pilot.NONE
+	var flying: bool = pilot.mode != Pilot.NONE or west.riding
 	if e.is_action_pressed("ui_cancel"):
-		if flying and not menu.visible:
+		if west.riding and not menu.visible:
+			get_off()
+		elif flying and not menu.visible:
 			stop_flying()
 		else:
 			toggle_menu()
@@ -1546,8 +1677,16 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_F: toggle_fullscreen()
 			KEY_F9: save_clip()
 			KEY_L: _land_button()
+			KEY_H, KEY_R when west.here and not menu.visible:
+				if e.keycode == KEY_H:
+					west.switch()
+				else:
+					west.rear()
 			KEY_W, KEY_SPACE, KEY_UP, KEY_S, KEY_DOWN, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT, KEY_SHIFT, KEY_CTRL:
-				if flying and not menu.visible:
+				if west.riding:
+					if e.keycode == KEY_SPACE and not menu.visible:
+						west.jump()
+				elif flying and not menu.visible:
 					calm.drifting = false
 					if pilot.landing.state == pilot.landing.APPROACH:
 						pilot.landing.cancel(pilot, grounds[place])
@@ -1556,7 +1695,11 @@ func _unhandled_input(e: InputEvent) -> void:
 			KEY_1, KEY_KP_1: start_flying(Pilot.BIRD)
 			KEY_2, KEY_KP_2: start_flying(Pilot.HAWK)
 			KEY_3, KEY_KP_3: start_drift()
-			KEY_0, KEY_KP_0: stop_flying()
+			KEY_0, KEY_KP_0:
+				if west.riding:
+					get_off()
+				else:
+					stop_flying()
 	if e is InputEventMouseMotion:
 		mouse = e.position
 		mouse_idle = 0.0
@@ -1586,7 +1729,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			recentre_camera()
 		elif (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN) and e.pressed:
 			var k := 0.92 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.08
-			if flying:
+			if west.riding:
+				west.ride_dist = clampf(west.ride_dist * k, 6.0, 20.0)
+			elif flying:
 				var near := 3.0 if pilot.mode == Pilot.BIRD else 6.0
 				fly_dist[pilot.mode] = clampf(fly_dist[pilot.mode] * k, near, near * 13.0)
 			else:
@@ -1841,7 +1986,7 @@ func _build_ui() -> void:
 	caption.add_theme_font_override("font", italic)
 	places.add_child(caption)
 	var choices := ButtonGroup.new()
-	for key in [MARSH, CITY, LAKE]:
+	for key in [MARSH, CITY, LAKE, WEST]:
 		var choice := _button(places, key, set_place.bind(key))
 		choice.toggle_mode = true
 		choice.button_group = choices
@@ -1886,8 +2031,31 @@ func _build_ui() -> void:
 		var from: Button = place_buttons[[MARSH, CITY, LAKE][i]]
 		from.focus_neighbor_bottom = from.get_path_to(sky_buttons[ORDER[i]])
 	if place_buttons.has(MEADOW):
-		place_buttons[LAKE].focus_neighbor_right = place_buttons[LAKE].get_path_to(place_buttons[MEADOW])
-		place_buttons[MEADOW].focus_neighbor_left = place_buttons[MEADOW].get_path_to(place_buttons[LAKE])
+		var by_lake: Button = place_buttons[LAKE]
+		var town: Button = place_buttons[WEST]
+		by_lake.focus_neighbor_right = by_lake.get_path_to(town)
+		town.focus_neighbor_left = town.get_path_to(by_lake)
+		town.focus_neighbor_right = town.get_path_to(place_buttons[MEADOW])
+		town.focus_neighbor_bottom = town.get_path_to(sky_buttons[ORDER[3]])
+		place_buttons[MEADOW].focus_neighbor_left = place_buttons[MEADOW].get_path_to(town)
+
+	# how much dust hangs over Dry Feather
+	dust_row = HBoxContainer.new()
+	dust_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	dust_row.add_theme_constant_override("separation", 10)
+	var dusty := Label.new()
+	dusty.text = "dust"
+	dusty.add_theme_font_override("font", italic)
+	dust_row.add_child(dusty)
+	var how_much := ButtonGroup.new()
+	for i in 4:
+		var b := _button(dust_row, DryFeather.DUST_WORDS[i], set_west_dust.bind(i))
+		b.toggle_mode = true
+		b.button_group = how_much
+		dust_buttons.append(b)
+	dust_row.visible = false
+	vb.add_child(dust_row)
+	show_dust()
 
 	var grid := GridContainer.new()
 	grid.columns = 3
@@ -1952,6 +2120,8 @@ func _build_ui() -> void:
 	_button(fly, "fly as the hawk", func(): start_flying(Pilot.HAWK))
 	drift_btn = _button(fly, "just drift", func(): start_drift())
 	drift_btn.visible = false
+	ride_btn = _button(fly, "ride The Horse With No Name", func(): west.start_ride())
+	ride_btn.visible = false
 	vb.add_child(fly)
 	vb.add_child(_gap(2))
 
