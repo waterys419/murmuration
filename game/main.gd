@@ -1103,7 +1103,7 @@ func _process(dt: float) -> void:
 		var d := to.length()
 		var near := clampf(1.0 - (d - 30.0) / 200.0, 0.05, 1.0)
 		var live := 1.0 - float(flock.landed_count) / float(maxi(flock.n, 1))
-		sound.whoosh = (0.15 + flock.activity * 1.4) * near * live * (0.5 + count_k)
+		sound.whoosh = (0.15 + flock.activity * 1.4) * near * live * (0.5 + count_k) * (0.7 if moon.here else 1.0)
 		sound.pan = clampf(cam.global_basis.x.dot(to / maxf(d, 1.0)), -1.0, 1.0)
 		sound.gust = flock.gust / 45.0
 		sound.chatter = 0.25 + (0.8 if phase == ROOST else 0.0) - (0.25 if phase == NIGHT else 0.0)
@@ -2069,6 +2069,7 @@ func _build_ui() -> void:
 	menu.custom_minimum_size = Vector2(900, 0)
 	menu.visible = false
 	root.add_child(menu)
+	menu.resized.connect(_fit_menu)  # the first time, its true height is only known a moment later
 	var vb := VBoxContainer.new()
 	vb.add_theme_constant_override("separation", 16)
 	menu.add_child(vb)
