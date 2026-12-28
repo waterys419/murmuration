@@ -8,7 +8,7 @@ enum { NONE, BIRD, HAWK, STAR, ASTEROID, SURPRISE }
 const TUNE := {
 	BIRD: {"cruise": 13.0, "fast": 24.0, "slow": 7.0, "dive": 24.0, "turn": 1.05, "radius": 0.9},
 	HAWK: {"cruise": 17.0, "fast": 30.0, "slow": 10.0, "dive": 46.0, "turn": 0.8, "radius": 1.9},
-	# by the ringed moon: slower, gentler, and never steep
+	# by the ringed moon: slower, gentler, with a vertical reach on full input
 	STAR: {"cruise": 14.0, "fast": 24.0, "slow": 6.0, "dive": 14.0, "turn": 0.85, "radius": 1.4, "pitch": 0.42, "bank": 0.0},
 	ASTEROID: {"cruise": 10.5, "fast": 18.0, "slow": 4.5, "dive": 10.5, "turn": 0.55, "radius": 1.9, "pitch": 0.42, "bank": 0.08, "gather": 0.65, "swing": 1.3},
 	SURPRISE: {"cruise": 11.0, "fast": 17.5, "slow": 5.5, "dive": 11.0, "turn": 0.5, "radius": 2.6, "pitch": 0.35, "bank": 0.34, "gather": 0.85, "swing": 1.5},
@@ -91,7 +91,7 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 	# how fast: cruise, or faster / slower, or a long stoop
 	var want: float = tune.cruise
 	want = lerpf(want, tune.fast, clampf(faster, 0.0, 1.0))
-	want = lerpf(want, tune.slow, clampf(slower, 0.0, 1.0) * (1.0 - clampf(faster, 0.0, 1.0)))
+	want = lerpf(want, 10.8 if globe and mode == BIRD else tune.slow, clampf(slower, 0.0, 1.0) * (1.0 - clampf(faster, 0.0, 1.0)))
 	if up:
 		want += 2.0
 	if diving:
