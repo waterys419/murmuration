@@ -48,7 +48,8 @@ void fragment() {
 	float r = length(at.xz);
 	float dist = distance(at, CAMERA_POSITION_WORLD);
 	float dark = 0.0;
-	if (at.y > -110.0 && r < 156.0) {
+	float cap = smoothstep(-58.0, -22.0, at.y);
+	if (cap > 0.0) {
 		float e = 1.3;
 		vec2 slope = vec2(land(at.xz + vec2(e, 0.0)) - land(at.xz - vec2(e, 0.0)), land(at.xz + vec2(0.0, e)) - land(at.xz - vec2(0.0, e))) / (2.0 * e);
 		vec2 lean = vec2(0.0);
@@ -68,7 +69,8 @@ void fragment() {
 		}
 		vec2 g2 = at.xz * 0.55;
 		lean += (vec2(noise2(g2), noise2(g2 + 31.0)) - 0.5) * 0.09;
-		float flat_k = smoothstep(156.0, 146.0, r);
+		float flat_k = cap;
+		dark *= cap;
 		n = normalize(mix(n, normalize(vec3(-slope.x - lean.x, 1.0, -slope.y - lean.y)), flat_k));
 		// walk toward the sun and see whether a hill stands in the way
 		float t = 1.4;
@@ -80,7 +82,7 @@ void fragment() {
 			sunlit = min(sunlit, 0.5 + (q.y - land(q.xz)) * 7.0 / t);
 			t *= 1.33;
 		}
-		sunlit = smoothstep(0.0, 1.0, clamp(sunlit, 0.0, 1.0));
+		sunlit = mix(1.0, smoothstep(0.0, 1.0, clamp(sunlit, 0.0, 1.0)), cap);
 	}
 	// dark old seas, pale highlands, and bright dust thrown out by the youngest craters
 	vec3 q3 = at * 0.017;
@@ -99,15 +101,15 @@ void fragment() {
 	float rim = pow(clamp(1.0 - dot(normalize(round_n), view), 0.0, 1.0), 5.0);
 	lit += srgb(vec3(0.843, 0.871, 0.91)) * rim * (0.10 * sun_light * max(dot(round_n, sun_dir) + 0.25, 0.0) + earth_light * 0.8);
 	// The lee: blue basalt, rose highlands and little rifts of luminous tide.
-	// Fade in below the last unsculpted row, keeping the whole old cap intact.
-	if (at.y < -108.0) {
+	// UV.x carries the irregular transition across both meshes.
+	if (UV.x > 0.0) {
 		float depth = length(at - vec3(0.0, -142.0, 0.0)) - 160.0;
 		float seam = abs(fract(0.18 * depth + 1.7 * seas + grain * 0.24) - 0.5);
 		float line = 1.0 - smoothstep(0.01, 0.055 + fwidth(seam), seam);
 		vec3 dusk = mix(vec3(0.032,0.065,0.15),vec3(0.25,0.105,0.23),smoothstep(-3.0,8.0,depth + seas * 3.0));
 		vec3 lee = dusk * (0.56 + 0.6 * grain) * (0.52 + 0.46 * all_light(at,n,1.0));
 		lee += vec3(0.02,0.29,0.33) * glow_scale * (0.12 + 0.88 * line) * (1.0 - smoothstep(-5.0,2.0,depth));
-		lit = mix(lit, lee, 1.0 - smoothstep(-175.0,-108.0,at.y));
+		lit = mix(lit, lee, UV.x);
 	}
 	ALBEDO = lit;
 }

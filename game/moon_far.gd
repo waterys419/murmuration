@@ -13,6 +13,7 @@ var _sites := [Vector3(1,-0.52,0.3).normalized(), Vector3(-0.35,-0.72,-1).normal
 var _cap: RefCounted
 var cap_mesh: TriangleMesh
 var _grid := PackedVector3Array()
+var _tint := PackedVector2Array()
 var _parts := []
 var _solids := []
 var _crystals := []
@@ -48,13 +49,15 @@ func build(world: RefCounted) -> void:
 		axes.append(_frame(d))
 	for j in ROWS + 1:
 		for i in N:
+			var d := _dir(SEAM+DP*j,i*DA)
+			var detail: Vector2 = world.impacts.sample_at(d)
+			_tint.append(Vector2(detail.y,0))
 			if j == 0:
 				_grid.append(world.surface_grid.back()[i] - CENTRE)
 			elif j == ROWS:
 				_grid.append(WELL * (R - 4.0))
 			else:
-				var d := _dir(SEAM + DP * j, i * DA)
-				_grid.append(d * (R + _relief(d, axes, noise)))
+				_grid.append(d * (R + _relief(d, axes, noise)+detail.x))
 	for row in 4:
 		for sector in 8:
 			_patch(row * 28, sector * 26)
@@ -138,6 +141,7 @@ func height(dir: Vector3) -> float:
 func _patch(row: int, col: int) -> void:
 	var v := PackedVector3Array()
 	var normals := PackedVector3Array()
+	var tint := PackedVector2Array()
 	var idx := PackedInt32Array()
 	var centre := _dir(SEAM + (row+14)*DP, (col+13)*DA)
 	var edge := 1.0
@@ -153,12 +157,14 @@ func _patch(row: int, col: int) -> void:
 			var n := p.normalized()
 			if j > 0 and j < ROWS:
 				n = (_at(j,i+1)-_at(j,i-1)).cross(_at(j+1,i)-_at(j-1,i)).normalized()
+			if j == 0: n = _cap.impacts.rim_normals[i%N]
+			tint.append(_tint[j*N+i%N])
 			normals.append(n)
 			if x == 26 or y == 28: continue
 			var a := y*27+x
 			idx.append_array([a,a+27,a+1])
 			if j < ROWS-1: idx.append_array([a+1,a+27,a+28])
-	var mesh: ArrayMesh = _cap._mesh(v,normals,idx)
+	var mesh: ArrayMesh = _cap._mesh(v,normals,idx,tint)
 	var part := MeshInstance3D.new()
 	part.mesh = mesh
 	_track(part,centre,acos(edge),outer)

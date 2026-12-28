@@ -48,6 +48,7 @@ var relief := PackedFloat32Array()  # how much higher than the plain round moon,
 var relief_tex: ImageTexture
 var moon_mesh: ArrayMesh
 var far: Node3D
+var impacts := preload("res://moon_impacts.gd").new()
 var surface_grid := []
 var land_tris := PackedVector3Array()
 var sheet_mesh: ArrayMesh
@@ -186,6 +187,8 @@ func height_at(x: float, z: float) -> float:
 
 func _moon() -> void:
 	var rings := 100
+	var centre := Vector3(0,MOON_Y,0)
+	var tint := PackedVector2Array()
 	var seg := 208
 	var v := PackedVector3Array()
 	var n := PackedVector3Array()
@@ -198,6 +201,10 @@ func _moon() -> void:
 			var x := cos(th) * r
 			var z := sin(th) * r
 			var p := Vector3(x, height_at(x, z), z)
+			var dir := (p-centre).normalized()
+			var relief_sample := impacts.sample_at(dir)
+			p += dir*relief_sample.x
+			tint.append(Vector2(relief_sample.y,0))
 			row.append(p)
 			v.append(p)
 			n.append(Vector3(x, p.y - MOON_Y, z).normalized())
@@ -209,7 +216,22 @@ func _moon() -> void:
 			# split from the next one round to the next one out, the way the ground reads it
 			for t in [a, a + w, a + 1, a + 1, a + w, a + w + 1]:
 				idx.append(t)
-	moon_mesh = _mesh(v, n, idx)
+	# A neighbouring row from the lee side supplies the shared normal.
+	for q in range(1,rings+1):
+		for s in seg+1:
+			var a := q*w+s
+			var east := v[q*w+(s+1)%seg]-v[q*w+posmod(s-1,seg)]
+			var south: Vector3
+			if q < rings:
+				south = v[a+w]
+			else:
+				var th := TAU*(s%seg)/seg
+				var ph: float = impacts.SEAM+impacts.DP
+				var d := Vector3(sin(ph)*cos(th),cos(ph),sin(ph)*sin(th))
+				south = centre+d*(MOON_R+impacts.sample_at(d).x)
+			n[a] = east.cross(south-v[a-w]).normalized()
+			if q == rings: impacts.rim_normals.append(n[a])
+	moon_mesh = _mesh(v, n, idx,tint)
 	land_tris.resize(idx.size())
 	for i in idx.size():
 		land_tris[i] = v[idx[i]]
