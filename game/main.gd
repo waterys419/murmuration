@@ -1256,6 +1256,7 @@ func stop_flying() -> void:
 
 # The horse and his rider, the sheriff and the driver, in Dry Feather only.
 func show_ride_hint() -> void:
+	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	if west.driving:
 		hint.text = DryFeather.DRIVE_PAD if pad_active else DryFeather.DRIVE_HINT
 	elif west.law.on:
@@ -1272,6 +1273,7 @@ func show_ride_hint() -> void:
 
 
 func end_ride_hint() -> void:
+	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	if pilot.mode != Pilot.NONE:
 		_show_fly_hint()
 		return
@@ -1303,7 +1305,7 @@ func _presence_state() -> String:
 	if west and west.busy():
 		if west.driving:
 			return "driving the train"
-		return "riding The Horse With No Name" if west.riding else "keeping the peace as the sheriff"
+		return "riding the horse with no name" if west.riding else "playing as the sheriff"
 	match pilot.mode:
 		Pilot.BIRD: return "flying as starlight" if moon.here else "flying as the brightest star"
 		Pilot.HAWK: return "flying as the hawk"
