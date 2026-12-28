@@ -48,7 +48,7 @@ var rng := RandomNumberGenerator.new()
 var relief := PackedFloat32Array()  # how much higher than the plain round moon, on the grid
 var relief_tex: ImageTexture
 var moon_mesh: ArrayMesh
-var under_mesh: ArrayMesh
+var far: Node3D
 var surface_grid := []
 var land_tris := PackedVector3Array()
 var sheet_mesh: ArrayMesh
@@ -74,7 +74,6 @@ func build() -> void:
 	rng.seed = 20261227
 	_relief()
 	_moon()
-	_underside()
 	_sheet()
 	_wrecks()
 	_crystals()
@@ -215,30 +214,6 @@ func _moon() -> void:
 	land_tris.resize(idx.size())
 	for i in idx.size():
 		land_tris[i] = v[idx[i]]
-
-
-# The rest of the ball, so that from over the edge you still see a round moon.
-func _underside() -> void:
-	var v := PackedVector3Array()
-	var n := PackedVector3Array()
-	var idx := PackedInt32Array()
-	var top := asin(CAP_R / MOON_R)
-	var rows := 40
-	var seg := 96
-	for q in rows + 1:
-		var ph := lerpf(top, PI, float(q) / rows)
-		for s in seg + 1:
-			var th := TAU * s / seg
-			var d := Vector3(sin(ph) * cos(th), cos(ph), sin(ph) * sin(th))
-			v.append(Vector3(0, MOON_Y, 0) + d * (MOON_R + (0.05 if q == 0 else 0.0)))
-			n.append(d)
-	var w := seg + 1
-	for q in rows:
-		for s in seg:
-			var a := q * w + s
-			for t in [a, a + w, a + 1, a + 1, a + w, a + w + 1]:
-				idx.append(t)
-	under_mesh = _mesh(v, n, idx)
 
 
 func _mesh(v: PackedVector3Array, n: PackedVector3Array, idx := PackedInt32Array(), uv := PackedVector2Array(), col := PackedColorArray(), uv2 := PackedVector2Array()) -> ArrayMesh:

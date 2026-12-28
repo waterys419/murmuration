@@ -98,5 +98,16 @@ void fragment() {
 	vec3 view = normalize(CAMERA_POSITION_WORLD - at);
 	float rim = pow(clamp(1.0 - dot(normalize(round_n), view), 0.0, 1.0), 5.0);
 	lit += srgb(vec3(0.843, 0.871, 0.91)) * rim * (0.10 * sun_light * max(dot(round_n, sun_dir) + 0.25, 0.0) + earth_light * 0.8);
+	// The lee: blue basalt, rose highlands and little rifts of luminous tide.
+	// Fade in below the last unsculpted row, keeping the whole old cap intact.
+	if (at.y < -108.0) {
+		float depth = length(at - vec3(0.0, -142.0, 0.0)) - 160.0;
+		float seam = abs(fract(0.18 * depth + 1.7 * seas + grain * 0.24) - 0.5);
+		float line = 1.0 - smoothstep(0.01, 0.055 + fwidth(seam), seam);
+		vec3 dusk = mix(vec3(0.032,0.065,0.15),vec3(0.25,0.105,0.23),smoothstep(-3.0,8.0,depth + seas * 3.0));
+		vec3 lee = dusk * (0.56 + 0.6 * grain) * (0.52 + 0.46 * all_light(at,n,1.0));
+		lee += vec3(0.02,0.29,0.33) * glow_scale * (0.12 + 0.88 * line) * (1.0 - smoothstep(-5.0,2.0,depth));
+		lit = mix(lit, lee, 1.0 - smoothstep(-175.0,-108.0,at.y));
+	}
 	ALBEDO = lit;
 }

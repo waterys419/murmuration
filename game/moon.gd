@@ -155,7 +155,10 @@ func build(main: Node3D) -> void:
 	lit = [land_mat, earth_mat, ring_mat, boulder_mat, sheet_mat, nebula_mat, crystal_mat, aurora_mat, wreck_mat]
 	land_mat.set_shader_parameter("relief", world.relief_tex)
 	_show(world.moon_mesh, land_mat)
-	_show(world.under_mesh, land_mat)
+	world.far = preload("res://moon_far.gd").new()
+	root.add_child(world.far)
+	world.far.build(world)
+	world.far.dress(land_mat, crystal_mat)
 	var ball := SphereMesh.new()
 	ball.radius = World.EARTH_R
 	ball.height = World.EARTH_R * 2.0
@@ -186,6 +189,8 @@ func build(main: Node3D) -> void:
 	for k in 8:
 		trail.append(Vector4(0, -1000, 0, -1000))
 	_push_trail()
+	for s in world.far.solids():
+		world.solids.append([world.far.point(s), s[2]])
 	for s in world.solids:
 		var key := _cell(s[0])
 		if not _cells.has(key):
@@ -196,6 +201,7 @@ func build(main: Node3D) -> void:
 	ear = Ear.new()
 	add_child(ear)
 	ear.build(self)
+	world.far.cap_mesh = ground.landing_mesh
 	play = Play.new()
 	root.add_child(play)
 	play.build(self)
@@ -404,6 +410,7 @@ func leave() -> void:
 	m.pilot.push = 0.0
 	ear.enter(false)
 	play.enter(false)
+	world.far.reset()
 	actors.enter(false)
 
 
@@ -452,6 +459,7 @@ func step(dt: float) -> void:
 	_secrets(dt)
 	actors.step(dt)
 	play.step(dt)
+	world.far.step(self, dt)
 	ear.step(dt)
 
 
