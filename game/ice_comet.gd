@@ -63,8 +63,9 @@ func pose(p,dt: float) -> void:
 			at += basis.inverse()*arc*spread*(0.46 if w.still() else 1.0)
 		var size := 0.19+0.12*sin(i*6.7)+spread*0.58
 		chips.set_instance_transform(i,Transform3D(Basis(Vector3.FORWARD,a*2).scaled(Vector3.ONE*size),at))
-	dust += dt*(5+19*power)*whole if not w.m.moon_less_dust and p.speed>2 else 0.0
+	dust += dt*(22+48*power)*whole if not w.m.moon_less_dust and p.speed>2 else 0.0
 	while dust >= 1:
 		dust -= 1
-		var side := basis.x.rotated(basis.z,clock*21)*1.5
-		w.play.spark(position+side,side*0.6+basis.z*2,Color("90ecff"),0.13,1.65,0.2)
+		var angle: float = w.play.rng.randf_range(0,TAU)
+		var side := basis.x.rotated(basis.z,angle)*float(w.play.rng.randf_range(0.38,1.65))
+		w.play.spark(position+side,side*0.6+basis.z*2,Color("c7edff"),w.play.rng.randf_range(0.11,0.25),1.85,0.2,1.65)

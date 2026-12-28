@@ -32,7 +32,7 @@ void vertex() {
 	vec3 side = cross(way, to);
 	side = dot(side, side) > 0.000001 ? normalize(side) : vec3(0.0);
 	age = clamp(p.w / life, 0.0, 1.0);
-	float w = wide * (dusty > 0.5 ? 0.5 + 0.9 * age : 1.0 - 0.55 * age);
+	float w = wide * (dusty > 0.5 ? 0.44 + 0.56 * age : 1.0 - 0.55 * age);
 	near = smoothstep(2.5, 11.0, length(to));  // it never sweeps across your eyes
 	across = UV.y * 2.0 - 1.0;
 	vec3 at = p.xyz + side * across * w * 0.5;
@@ -44,7 +44,10 @@ void fragment() {
 	body *= body;
 	float k = pow(max(1.0 - a, 0.0), 1.7) * smoothstep(0.0, 0.05, a) * body * near;
 	if (dusty > 0.5) {
-		k *= 0.32 + 0.68 * pow(abs(cos(across * 7.0 + 0.7 * sin(a * 12.0))), 6.0);
+		// A gauzy wake with fine meandering threads between the sparks.
+		float thread = across * 11.0 + 0.84 * sin(14.0*a + across*3.0);
+		float drift = 0.5 + 0.5 * sin(a*64.0 + across*11.0);
+		k *= 0.052 + (0.13 + 0.28*drift) * pow(abs(cos(thread)), 26.0);
 	}
 	ALBEDO = mix(near_col, far_col, smoothstep(0.0, 0.8, a)) * k * strength * mix(0.45, 1.0, glow_scale);
 }
