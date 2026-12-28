@@ -54,6 +54,7 @@ func run(from: Node) -> void:
 		_dust()
 		_storm()
 		_shooting()
+		_aiming()
 		_counting()
 		_solid_rocks()
 	if part in [0, 3]:
@@ -706,6 +707,7 @@ func _sheriff() -> void:
 	var seen := {}
 	var last: Vector3 = man.pos
 	w.horse.put(Vector3(4, 0, -20), 0.0)
+	man.stretch = 0.0  # only these five minutes count, not what you did with him before
 	for i in 40 * 300:
 		law.step(1.0 / 40.0)
 		went += last.distance_to(man.pos)
@@ -790,6 +792,116 @@ func _sheriff() -> void:
 	law.control = {}
 
 
+# A bird he could hit from here, as it is drawn, with nothing in the way: [which, which of its few, where].
+func _clear_bird(from := 0.0, which := -1) -> Array:
+	var f: Flock = m.flock
+	var o: Vector3 = m.cam.global_position
+	var view: Vector2 = m.get_viewport().get_visible_rect().size
+	var here := Rect2(0.1, 0.04, 0.8, 0.66)  # this part of the picture
+	var out := []
+	var near := 1e9
+	for i in f.n:
+		var mid := Vector3(f.px[i], f.py[i], f.pz[i])
+		var far := mid.distance_to(o)
+		if far < from or far > near + 4.0 or far > 200.0 or m.cam.is_position_behind(mid) or not here.has_point(m.cam.unproject_position(mid) / view):
+			continue
+		var few := f.drawn(i, m.clock, m.sim_acc)
+		for b in few.size():
+			var p := few[b]
+			var d := p.distance_to(o)
+			if d > near or which >= 0 and b != which or m.cam.is_position_behind(p):
+				continue
+			if not here.has_point(m.cam.unproject_position(p) / view):
+				continue
+			var wall: Dictionary = w.ground.landing_mesh.intersect_ray(o, (p - o).normalized())
+			if not wall.is_empty() and o.distance_to(wall.position) < d + 3.0:
+				continue
+			near = d
+			out = [i, b, p]
+	return out
+
+
+# He turns and looks up to where the birds are, as anybody would, and gives them a moment.
+func _face_flock() -> void:
+	var law: Node = w.law
+	var to: Vector3 = m.flock.center - m.cam.global_position
+	law.man.put(law.man.pos, atan2(-to.x, -to.z))
+	m.look_yaw = 0.0
+	m.look_pitch = clampf(0.05 - atan2(to.y, Vector2(to.x, to.z).length()), -0.85, 0.35)
+	law.camera(1.0)
+	for i in 20:
+		w.step(0.04)
+		m.flock.step(0.04)
+		law.camera(0.04)
+
+
+# The way you do it: a real mouse and a real click, a real stick and trigger. The pointer goes to a bird
+# as it is drawn and shoots within the same frame, near and far, and every hit counts.
+func _aiming() -> void:
+	_enter()
+	var f: Flock = m.flock
+	var law: Node = w.law
+	law.control = {}
+	t._key(KEY_G)
+	law.man.put(Vector3(0, 0, 0), 0.0)
+	law.camera(1.0)
+	for i in 300:
+		w.step(0.04)
+		f.step(0.04)
+		law.camera(0.04)
+	var port: Viewport = m.get_viewport()
+	var view: Vector2 = port.get_visible_rect().size
+	var got := {"mouse": [0, 0], "stick": [0, 0]}
+	var looked := 0
+	var counted := true
+	for how: String in got:
+		var tried := 0
+		var vain := 0
+		while tried < 16 and looked < 160:
+			looked += 1
+			for i in 9:  # a shot takes a moment
+				w.step(0.04)
+				f.step(0.04)
+				law.camera(0.04)
+			if law.left == 0 or law.loading > 0.0:
+				continue
+			# one close by, one further off and one far off by turns, as long as there are some
+			var best := _clear_bird([0.0, 45.0, 75.0][tried % 3] if vain < 4 else 0.0, tried % Flock.CLUSTER)
+			if best.is_empty():
+				vain += 1
+				_face_flock()
+				continue
+			vain = 0
+			var at: Vector2 = m.cam.unproject_position(best[2])
+			var before: int = law.hits
+			if how == "mouse":
+				var e := InputEventMouseMotion.new()
+				e.position = at
+				port.push_input(e, true)
+				for down in [true, false]:
+					var c := InputEventMouseButton.new()
+					c.button_index = MOUSE_BUTTON_LEFT
+					c.position = at
+					c.pressed = down
+					port.push_input(c, true)
+			else:
+				t._axis(JOY_AXIS_RIGHT_X, 0.0)
+				law.spot = at / view
+				t._axis(JOY_AXIS_TRIGGER_RIGHT, 1.0)
+				t._axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
+			tried += 1
+			got[how][1] += 1
+			got[how][0] += law.hits - before
+			counted = counted and law.hits - before in [0, 1]
+	t._p("aiming: mouse %d of %d, stick %d of %d" % [got.mouse[0], got.mouse[1], got.stick[0], got.stick[1]])
+	for how: String in got:
+		ok(got[how][1] == 16 and got[how][0] == 16, "%s: every shot at a bird in the open hits (%d of %d)" % [how, got[how][0], got[how][1]])
+	ok(counted and law.hits == got.mouse[0] + got.stick[0], "and every hit is counted")
+	m._use_pad(false)
+	m.look_pitch = 0.0
+	w.stop_ride()
+
+
 # Aim, shoot, feathers, a scattered flock, and all of them back again.
 func _shooting() -> void:
 	_enter()
@@ -806,41 +918,23 @@ func _shooting() -> void:
 		law.camera(0.04)
 	var hits := 0
 	var tried := 0
+	var looked := 0
 	var moved := 0.0
-	var view: Vector2 = m.get_viewport().get_visible_rect().size
-	for k in 60:
-		if tried >= 12:
-			break  # looks about until enough birds came by
-		var best := -1
-		var near := 1e9
-		for i in f.n:
-			var p := Vector3(f.px[i], f.py[i], f.pz[i])
-			if m.cam.is_position_behind(p):
-				continue
-			var q: Vector2 = m.cam.unproject_position(p) / view
-			if q.x < 0.1 or q.x > 0.9 or q.y < 0.02 or q.y > 0.6:
-				continue
-			var d: float = p.distance_to(m.cam.global_position)
-			if d < near:
-				near = d
-				best = i
-		if best < 0:
-			# no bird on that side just now: look another way
-			law.man.put(Vector3(0, 0, 0), (k + 1) * 1.1)
-			law.camera(1.0)
-			for i in 20:
-				w.step(0.04)
-				f.step(0.04)
-				law.camera(0.04)
-			continue
-		var at: Vector2 = m.cam.unproject_position(Vector3(f.px[best], f.py[best], f.pz[best])) / view
-		law.control = {"spot": at}
-		law.spot = at
+	while tried < 12 and looked < 60:
+		looked += 1
 		if law.left == 0 or law.loading > 0.0:
 			for i in 60:
 				w.step(0.04)
+				f.step(0.04)
 				law.camera(0.04)  # the camera follows him while he loads, as it does in the game
 			continue
+		var best := _clear_bird()
+		if best.is_empty():
+			_face_flock()
+			continue
+		var at: Vector2 = m.cam.unproject_position(best[2]) / m.get_viewport().get_visible_rect().size
+		law.control = {"spot": at}
+		law.spot = at
 		var n := f.n
 		var eye: Transform3D = m.cam.global_transform
 		var hit: bool = law.shoot()
@@ -856,7 +950,8 @@ func _shooting() -> void:
 			f.step(0.04)
 			law.camera(0.04)
 	t._p("shooting: %d hits of %d shots, %d birds still to come back" % [hits, tried, law.owed])
-	ok(hits >= 3 and hits >= tried / 2, "a shot at a bird hits it")
+	ok(tried == 12 and hits == tried, "a shot at a bird hits it (%d of %d)" % [hits, tried])
+	m.look_pitch = 0.0
 	ok(moved < 0.35, "no kick in the picture (%.3f)" % moved)
 	ok(law.owed > 0 or f.n == whole, "they are owed")
 	var bad := 0
