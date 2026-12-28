@@ -231,8 +231,8 @@ func thud(at: Vector3) -> void:
 	_next(small, kept["thud_%d" % (rng.randi() % 3)], at, -10.0, rng.randf_range(0.9, 1.15))
 
 
-func pof(at: Vector3) -> void:
-	_next(small, kept["pof"], at, -7.0, rng.randf_range(0.9, 1.15))
+func pof(at: Vector3, pitch: float) -> void:
+	_next(small, kept["pof"], at, -7.0, pitch)
 
 
 func reload(at: Vector3) -> void:

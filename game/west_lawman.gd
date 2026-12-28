@@ -31,7 +31,37 @@ var loading := 0.0
 var shots := 0
 var hits := 0  # since you became him; the corner of the picture shows it
 var best := 0  # the most there ever were, kept with the settings
-var owed := 0  # birds still to come back
+var owed := 0  # simulation agents still to come back
+const BEAT := 0.095
+const FLOAT_TIME := 0.68
+var hit_spot := Vector2.ZERO
+var hit_age := FLOAT_TIME
+var _birds := PackedVector3Array()
+var _flight := Vector3.ZERO
+var _beat := 0
+var _falls: Array[Tumble] = []
+var _next_fall := 0
+
+
+class Tumble extends MeshInstance3D:
+	var age := 0.0
+	var velocity := Vector3.ZERO
+	var spin := 0.0
+	var span := 1.0
+
+	func advance(dt: float) -> void:
+		age += dt
+		if age >= 0.63:
+			hide()
+			return
+		position += velocity * dt
+		velocity.y -= 33.0 * dt
+		rotate_object_local(Vector3.RIGHT, 11.0 * dt)
+		rotate_object_local(Vector3.UP, spin * dt)
+		scale = Vector3.ONE * span * (1.0 - smoothstep(0.40, 0.64, age))
+
+
+
 var feather_mat := ShaderMaterial.new()
 
 var cam_yaw := 0.0
@@ -84,6 +114,20 @@ func build(from: Node, metal: ShaderMaterial, coat: ShaderMaterial) -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.custom_aabb = AABB(Vector3(-700, -20, -700), Vector3(1400, 300, 1400))
 	from.out_there.add_child(mi)
+	# Enough for three volleys at the fastest trigger rate.
+	var bird := Meshes.bird_cluster(1)
+	var ink := StandardMaterial3D.new()
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.cull_mode = BaseMaterial3D.CULL_DISABLED
+	ink.albedo_color = Color(0.09, 0.06, 0.08)
+	for i in Flock.CLUSTER * 3:
+		var fall := Tumble.new()
+		fall.mesh = bird
+		fall.material_override = ink
+		fall.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fall.hide()
+		from.out_there.add_child(fall)
+		_falls.append(fall)
 
 
 # ---------------------------------------------------------------- every frame
@@ -97,6 +141,11 @@ func step(dt: float) -> void:
 		if loading <= 0.0:
 			left = SHOTS
 	if on:
+		for fall in _falls:
+			if fall.visible:
+				fall.advance(dt)
+		hit_age += dt
+		_tally()
 		_play(dt)
 	else:
 		_round(dt)
@@ -231,6 +280,11 @@ func start() -> void:
 
 func stop() -> void:
 	on = false
+	_birds.clear()
+	_beat = 0
+	hit_age = FLOAT_TIME
+	for fall in _falls:
+		fall.hide()
 	man.yours = false
 	man.go = 0.0
 	man.steer = 0.0
@@ -351,10 +405,14 @@ func shoot() -> bool:
 		return false
 	var at := Vector3(f.px[hit_bird], f.py[hit_bird], f.pz[hit_bird])
 	var v := Vector3(f.vx[hit_bird], f.vy[hit_bird], f.vz[hit_bird])
-	_score(f.drawn(hit_bird, m.clock, m.sim_acc).size())
-	_burst(at, v)
+	_birds = f.drawn(hit_bird, m.clock, m.sim_acc)
+	_flight = v
+	hit_spot = spot
+	hit_age = 0.0
+	_beat = 0
+	_score(_birds.size())
 	_take(hit_bird)
-	hub.ear.pof(at)
+	_tally()
 	_scare(at, 34.0, 13.0)
 	f.add_wave(at)
 	return true
@@ -367,6 +425,28 @@ func _score(birds: int) -> void:
 		best = hits
 		m.save_settings()
 	Presence.update_activity(m.place + " · " + m.sky_name(), m._presence_state())
+
+
+# Save immediately. Only the little count in the corner waits for the sounds.
+func shown_hits() -> int:
+	return hits - (_birds.size() - _beat)
+
+
+func _tally() -> void:
+	while _beat < _birds.size() and hit_age >= BEAT * _beat:
+		var at := _birds[_beat]
+		var fall := _falls[_next_fall]
+		_next_fall = (_next_fall + 1) % _falls.size()
+		var side := float(_beat) - (_birds.size() - 1) * 0.5
+		fall.age = 0.0
+		fall.span = clampf(at.distance_to(m.cam.global_position) / 32.0, 1.0, 3.0)
+		fall.spin = 5.0 * side
+		fall.transform = Transform3D(m.cam.global_basis.rotated(m.cam.global_basis.x, 1.2).scaled(Vector3.ONE * fall.span), at)
+		fall.velocity = _flight * 0.22 + Vector3.UP * 2.0 + m.cam.global_basis.x * side * 5.0
+		fall.show()
+		_burst(at, _flight)
+		hub.ear.pof(at, 0.9 + 0.18 * _beat)
+		_beat += 1
 
 
 func _near_flock(o: Vector3, d: Vector3) -> float:
@@ -402,13 +482,12 @@ func _bird_on(o: Vector3, d: Vector3, reach: float) -> int:
 func _burst(at: Vector3, v: Vector3) -> void:
 	# far off they are drawn larger, or you would not see them
 	var big := clampf(at.distance_to(m.cam.global_position) / 26.0, 1.0, 2.4)
-	for k in 22:
+	for k in 9:
 		var out := Vector3(rng.randfn(), rng.randfn() + 0.25, rng.randfn()) * rng.randf_range(1.4, 4.6) + v * 0.35
 		var tone := pow(rng.randf(), 1.6)
 		_feathers.set_instance_transform(_f, Transform3D(Basis(Vector3(rng.randf_range(0.22, 0.55) * big, hub.dust.clock, rng.randf_range(2.6, 5.4)), out, Vector3(tone, rng.randf() * TAU, rng.randf())), at + out * 0.05))
 		_f = (_f + 1) % FEATHERS
-	for k in 3:
-		hub.dust.puff(at, v * 0.3 + Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 1.5, rng.randf_range(0.7, 1.2), 0.5, rng.randf_range(1.0, 1.8), 1.9)
+	hub.dust.puff(at, v * 0.3 + Vector3(rng.randfn(), rng.randfn(), rng.randfn()) * 1.5, rng.randf_range(0.7, 1.2), 0.5, rng.randf_range(1.0, 1.8), 1.9)
 
 
 # Out of the flock: the last one takes its place in the list.

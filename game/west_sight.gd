@@ -8,6 +8,7 @@ const DARK := Color(0.10, 0.06, 0.04, 0.55)
 var law: Node
 var count := Label.new()
 var best := Label.new()
+var bonus := Label.new()
 var italic: Font  # the slanted letters the rest of the game uses
 var _seen := 0
 var _swell := 0.0
@@ -16,7 +17,7 @@ var _swell := 0.0
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	for q in [[count, 40, Vector2(84, 26)], [best, 20, Vector2(86, 76)]]:
+	for q in [[count, 40, Vector2(84, 26)], [best, 20, Vector2(86, 76)], [bonus, 32, Vector2.ZERO]]:
 		var l: Label = q[0]
 		l.position = q[2]
 		if italic:
@@ -28,6 +29,7 @@ func _ready() -> void:
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(l)
 	best.modulate.a = 0.75
+	bonus.hide()
 
 
 func _process(dt: float) -> void:
@@ -40,11 +42,21 @@ func _process(dt: float) -> void:
 	if show_:
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not law.m.test_mode:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
-		if law.hits != _seen:
-			_swell = 1.0 if law.hits > _seen else 0.0
-			_seen = law.hits
+		var shown: int = law.shown_hits()
+		bonus.visible = law.hit_age < law.FLOAT_TIME and law._birds.size() > 1
+		if bonus.visible:
+			var t: float = law.hit_age / law.FLOAT_TIME
+			bonus.text = "x%d" % law._birds.size()
+			bonus.modulate = Color(1.0, 0.86, 0.52, 1.0 - smoothstep(0.52, 1.0, t))
+			var at: Vector2 = law.hit_spot * size
+			at.x += 34.0 if at.x < size.x - 100.0 else -86.0
+			at.y += (64.0 if at.y < 100.0 else -32.0) - 50.0 * t
+			bonus.position = at.clamp(Vector2.ZERO, (size - bonus.size).max(Vector2.ZERO))
+		if shown != _seen:
+			_swell = 1.0 if shown > _seen else 0.0
+			_seen = shown
 		_swell = maxf(_swell - dt * 1.6, 0.0)
-		count.text = str(law.hits)
+		count.text = str(shown)
 		best.text = "best %d" % law.best
 		best.visible = law.best > 0
 		queue_redraw()

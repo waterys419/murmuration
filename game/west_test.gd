@@ -1180,7 +1180,17 @@ func _counting() -> void:
 			if q.x > 0.1 and q.x < 0.9 and q.y > 0.02 and q.y < 0.7:
 				law.control = {"spot": q}
 				law.spot = q
-				shot += 1 if law.shoot() else 0
+				if law.shoot():
+					shot += 1
+					for beat in 3:
+						if beat > 0:
+							law.step(law.BEAT)
+						sight._process(DT)
+						ok(sight.count.text == str(shot * 3 - 2 + beat), "one tick per bird")
+						ok(sight.bonus.visible and sight.bonus.text == "x3", "a floating triple")
+						ok(is_equal_approx(w.ear.small.back().pitch_scale, 0.9 + 0.18 * beat), "rising puffs")
+						if shot == 1:
+							ok(law._falls.filter(func(b): return b.visible).size() == beat + 1, "one more tumble")
 				break
 	sight._process(0.1)
 	ok(shot == 3 and law.hits == 9 and law.best == 9, "counts every bird (%d, %d)" % [shot, law.hits])
@@ -1190,6 +1200,7 @@ func _counting() -> void:
 	w.stop_ride()
 	sight._process(0.1)
 	ok(not sight.visible, "only while you are the sheriff")
+	ok(law._falls.all(func(b): return not b.visible), "no leftover birds")
 	w.start_law()
 	sight._process(0.1)
 	ok(law.hits == 0 and law.best >= 9 and sight.count.text == "0", "from nothing the next time, and the best stays")
