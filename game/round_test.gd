@@ -124,6 +124,45 @@ func encounters() -> void:
 	for j in 220: w._secrets(1.0/60)
 	check(w._hover==0,"distant crater stays quiet")
 
+func controls() -> void:
+	m.fly_override = {}
+	var dt := 1.0/60
+	for n in [Vector3.UP,Vector3.RIGHT,Vector3.DOWN]:
+		for device in 4:
+			start(Pilot.BIRD,n,Vector3.FORWARD,191)
+			m.fly_steer = Vector2.ZERO
+			var left: Vector3 = -m.cam.global_basis.x
+			var at: Vector2 = t.get_viewport().get_visible_rect().size*0.5
+			match device:
+				0: t._hold(KEY_A,true)
+				1: t._axis(JOY_AXIS_LEFT_X,-1)
+				2: t._axis(JOY_AXIS_RIGHT_X,-1)
+				3:
+					t._mouse_button(true,at,false,MOUSE_BUTTON_RIGHT)
+					var e := InputEventMouseMotion.new()
+					e.position = at
+					e.relative = Vector2(-90,0)
+					t.get_viewport().push_input(e)
+			for k in 30:
+				m._fly(dt)
+				m._chase_camera(dt)
+			check((-m.cam.global_basis.z).dot(left)>0.01,"left view device %d" % device)
+			check((p.forward().dot(left)>0.01)==(device<2),"turn vs look %d" % device)
+			match device:
+				0: t._hold(KEY_A,false)
+				1: t._axis(JOY_AXIS_LEFT_X,0)
+				2: t._axis(JOY_AXIS_RIGHT_X,0)
+				3: t._mouse_button(false,at,false,MOUSE_BUTTON_RIGHT)
+	start(Pilot.BIRD,Vector3.DOWN,Vector3.LEFT,190)
+	for k in 240: tick(dt,Vector2(0,1),true)
+	for kind in [Pilot.STAR,Pilot.ASTEROID,Pilot.SURPRISE,Pilot.BIRD]:
+		var before: Transform3D = m.cam.global_transform
+		m.start_flying(kind)
+		m._chase_camera(dt)
+		check(before.basis.z.angle_to(m.cam.global_basis.z)<0.03 and before.origin.distance_to(m.cam.global_position)<1,"switch in climb")
+	m.stop_flying()
+	g.reset_sky(m)
+
 func run(test: Node) -> void:
 	t = test
 	m = t.m
@@ -139,6 +178,7 @@ func run(test: Node) -> void:
 	landings()
 	encounters()
 	horizon()
+	controls()
 	if "--land" in OS.get_cmdline_user_args(): return
 	for kind in ALL:
 		for fps in [60,30]: laps(kind,fps)

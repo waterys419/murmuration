@@ -1204,7 +1204,7 @@ func start_flying(kind: int) -> void:
 		return
 	var switching: bool = moon.here and pilot.mode != Pilot.NONE
 	var previous := pilot.pos
-	var direction := pilot.forward()
+	var angles := Vector2(pilot.yaw,pilot.pitch)
 	var kept := Vector2(look_yaw, look_pitch) if pilot.mode != Pilot.NONE and camera_stays else Vector2.ZERO
 	stop_flying()
 	if kind == Pilot.BIRD:
@@ -1222,7 +1222,13 @@ func start_flying(kind: int) -> void:
 	if moon.here:
 		if switching: pilot.pos = previous
 		moon.flight.lift(pilot,Pilot.TUNE[kind].radius)
-		moon.flight.begin(pilot, direction if switching else (flock_inst.basis*flock.ctrl_vel if kind == Pilot.BIRD else -cam.global_basis.z))
+		if switching:
+			# Keep the horizon and the camera spring even in a vertical climb.
+			pilot.yaw = angles.x
+			pilot.pitch = angles.y
+			pilot._update_vel()
+		else:
+			moon.flight.begin(pilot,flock_inst.basis*flock.ctrl_vel if kind == Pilot.BIRD else -cam.global_basis.z)
 	else:
 		pilot.pos.y = maxf(pilot.pos.y, g.height(pilot.pos.x, pilot.pos.z) + Pilot.TUNE[kind].radius)
 	pilot.lowest = INF
