@@ -194,6 +194,9 @@ func build(main: Node3D) -> void:
 		_cells[key].append(s)
 	ground = world.build_ground()
 	flight.cap = ground.landing_mesh
+	flight.obstacles = world.solids
+	flight.loose = stone_at
+	flight.sizes = world.boulders
 	m.grounds[MOON] = ground
 	ear = Ear.new()
 	add_child(ear)
@@ -655,6 +658,7 @@ func _push_out(at: Vector3, mid: Vector3, room: float) -> Vector3:
 
 
 func before_flight(dt: float, up: bool, steering: bool) -> bool:
+	if m.pilot.landing.state != m.pilot.landing.AIR: return up
 	if m.pilot.mode == Pilot.BIRD:
 		m.pilot.gentle = Pilot.MOON_BIRD if m.pilot.landing.state == m.pilot.landing.AIR else {}
 		return up

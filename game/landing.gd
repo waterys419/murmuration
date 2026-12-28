@@ -30,6 +30,9 @@ func reset() -> void:
 func toggle(p: RefCounted, g: RefCounted) -> void:
 	match state:
 		AIR:
+			if p.globe:
+				p.globe.approach(p)
+				return
 			scale = 2.22 if p.mode == p.HAWK else 1.0
 			var spot := _choose(p, g)
 			if spot.is_finite():
@@ -79,6 +82,10 @@ func _ride(p: RefCounted, dt: float) -> void:
 
 func cancel(p: RefCounted, g: RefCounted) -> void:
 	if state != APPROACH:
+		return
+	if p.globe:
+		if flare > 0.4 or p.globe.clearance(p.pos) < p.TUNE[p.mode].radius: launch(p,g)
+		else: reset()
 		return
 	if seat.is_valid():
 		reset()
@@ -232,6 +239,10 @@ func _approach(p: RefCounted, dt: float) -> void:
 
 
 func launch(p: RefCounted, g: RefCounted) -> void:
+	if p.globe:
+		state = LAUNCH
+		_elapsed = 0
+		return
 	# Prefer the bird's heading unless a wall or the edge of the world blocks it.
 	var best := INF
 	for j in range(-8, 8):
@@ -251,6 +262,9 @@ func launch(p: RefCounted, g: RefCounted) -> void:
 
 
 func step(p: RefCounted, dt: float, steer: Vector2, g: RefCounted) -> void:
+	if p.globe:
+		p.globe.land_step(p,dt,steer)
+		return
 	match state:
 		APPROACH:
 			if seat.is_valid():

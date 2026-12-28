@@ -108,3 +108,75 @@ func camera(m, dt: float, settings: Dictionary) -> void:
 	if eye.distance_to(CENTER) < safe: eye = CENTER+n*safe
 	m.cam.global_transform = Transform3D(view,eye)
 	m.chase_fwd = -view.z
+
+var obstacles: Array
+var loose: PackedVector3Array
+var sizes: Array
+var duration := 0.0
+
+func feet(p) -> float:
+	return 0.34 if p.mode == p.BIRD else float(p.TUNE[p.mode].radius)
+
+func open(at: Vector3, margin: float) -> bool:
+	for s in obstacles:
+		if at.distance_squared_to(s[0]) < pow(float(s[1])+margin,2): return false
+	for i in loose.size():
+		if at.distance_squared_to(loose[i]) < pow(float(sizes[i][1])+margin,2): return false
+	return true
+
+func approach(p) -> void:
+	var l = p.landing
+	carry((p.pos-CENTER).normalized())
+	var forward := -frame.rotated(frame.y,p.yaw).z
+	var body: float = p.TUNE[p.mode].radius
+	# Prefer a short glide in front. Move around a crystal, never onto it.
+	for k in 160:
+		var ahead := 10.0 if k == 0 else 2.4 * sqrt(k)
+		var n := (frame.y*R + forward.rotated(frame.y,k*2.399963)*ahead).normalized()
+		var at := CENTER + n * (radius(n)+feet(p))
+		if not open(at,body+1.0): continue
+		var safe := true
+		for side in [frame.x, -frame.x, frame.z, -frame.z]:
+			if clearance(at+side*body) < feet(p)*0.6: safe = false
+		if not safe and k < 100: continue
+		l.target = at
+		l._from = p.pos
+		l._elapsed = 0
+		l.scale = maxf(1.0,body)
+		l.state = l.APPROACH
+		duration = 1.7+at.distance_to(p.pos)/18.0
+		return
+
+func land_step(p,dt: float,steer: Vector2) -> void:
+	var l = p.landing
+	l._elapsed += dt
+	p.turn_vel = 0
+	p.bank = move_toward(p.bank,0,dt*2)
+	p.pitch = move_toward(p.pitch,0,dt*1.6)
+	var was: Vector3 = p.pos
+	match l.state:
+		l.APPROACH:
+			var u := minf(1,l._elapsed/duration)
+			var t := smoothstep(0,1,u)
+			p.pos = l._from.lerp(l.target,t)
+			l.flare = smoothstep(0.5,0.95,u)
+			l.folded = smoothstep(0.75,1,u)
+			lift(p,feet(p)+(1-t)*0.55+sin(PI*u)*1.2)
+			p.speed = was.distance_to(p.pos)/dt
+			if u >= 1:
+				l.state = l.REST
+				p.speed = 0
+				p.flap = 0
+		l.REST:
+			l.idle += dt
+			p.yaw -= steer.x*dt*1.2
+		l.LAUNCH:
+			var u := minf(1,l._elapsed/0.95)
+			l.folded = move_toward(l.folded,0,dt*3.6)
+			l.flare = move_toward(l.flare,0,dt*2.6)
+			p.speed = lerpf(0,p.TUNE[p.mode].cruise,smoothstep(0,1,u))
+			p.flap = 1
+			p.pos += (frame.y*5.5 + p.forward()*p.speed)*dt
+			lift(p,lerpf(feet(p),p.TUNE[p.mode].radius,u))
+			if u >= 1: l.state = l.AIR
+	p.vel = (p.pos-was)/dt

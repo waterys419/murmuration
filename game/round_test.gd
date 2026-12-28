@@ -74,6 +74,21 @@ func laps(kind: int, fps: int) -> void:
 	check(minimum > -0.005,"terrain clearance %.4f" % minimum)
 	if kind == Pilot.BIRD: check(duration >= 60 and duration < 120,"slow lap duration")
 
+func landings() -> void:
+	for i in 20:
+		var n := Vector3.UP.rotated(Vector3.RIGHT,PI*i/19).rotated(Vector3.UP,i*2.4)
+		start(ALL[i%4],n,Vector3.RIGHT.rotated(Vector3.UP,i*2.4),190)
+		m._land_button()
+		for j in 480:
+			p.step(1.0/60,Vector2.ZERO,0,0,false,false,w.ground)
+			m._chase_camera(1.0/60)
+			if p.landing.state == p.landing.REST: break
+		check(p.landing.state == p.landing.REST and absf(g.clearance(p.pos)-g.feet(p))<0.03,"rest %d" % i)
+		m._land_button()
+		for j in 60: p.step(1.0/60,Vector2.ZERO,0,0,false,false,w.ground)
+		check(p.landing.state == p.landing.AIR and g.clearance(p.pos)>3,"takeoff %d" % i)
+	t._p("round landings: 20")
+
 func run(test: Node) -> void:
 	t = test
 	m = t.m
@@ -83,5 +98,7 @@ func run(test: Node) -> void:
 	w = m.moon
 	g = w.flight
 	p = m.pilot
+	landings()
+	if "--land" in OS.get_cmdline_user_args(): return
 	for kind in ALL:
 		for fps in [60,30]: laps(kind,fps)

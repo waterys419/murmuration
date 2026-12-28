@@ -1190,7 +1190,7 @@ func start_flying(kind: int) -> void:
 		return
 	if kind >= Pilot.STAR and not moon.here or kind == Pilot.HAWK and moon.here:
 		return
-	var switching := moon.here and pilot.mode != Pilot.NONE
+	var switching: bool = moon.here and pilot.mode != Pilot.NONE
 	var previous := pilot.pos
 	var direction := pilot.forward()
 	var kept := Vector2(look_yaw, look_pitch) if pilot.mode != Pilot.NONE and camera_stays else Vector2.ZERO
@@ -1352,7 +1352,7 @@ func _write_pilot(dt := 0.0) -> void:
 
 
 func _land_button() -> void:
-	if pilot.mode == Pilot.NONE or pilot.mode >= Pilot.STAR or menu.visible:
+	if pilot.mode == Pilot.NONE or menu.visible:
 		return
 	fly_steer = Vector2.ZERO
 	calm.drifting = false
