@@ -7,6 +7,12 @@ const Edge := preload("res://edge.gd")
 const WALK := 1.45
 const RUN := 4.3
 const BACK := 0.95
+# when he is you: brisker on his feet, and he never turns faster than the camera can follow
+const YOUR_WALK := 2.2
+const YOUR_RUN := 5.0
+const YOUR_BACK := 1.3
+const YOUR_TURN := 1.05
+var yours := false
 const ROUND := 0.30  # how much room he takes up
 
 var town: RefCounted
@@ -109,12 +115,12 @@ func step(dt: float) -> void:
 	_t += dt
 	var want := 0.0
 	if go > 0.05:
-		want = (RUN if run else WALK) * go
+		want = ((YOUR_RUN if run else YOUR_WALK) if yours else (RUN if run else WALK)) * go
 	elif go < -0.05:
-		want = BACK * go
+		want = (YOUR_BACK if yours else BACK) * go
 	speed = move_toward(speed, want, dt * (4.2 if absf(want) > absf(speed) else 6.0))
 	var v := absf(speed)
-	var goal := -clampf(steer, -1.0, 1.0) * lerpf(2.1, 1.7, smoothstep(1.5, 4.0, v))
+	var goal := -clampf(steer, -1.0, 1.0) * (YOUR_TURN if yours else lerpf(2.1, 1.7, smoothstep(1.5, 4.0, v)))
 	if town:
 		# at the edge of the prairie he comes round by himself
 		var c: Vector3 = pos - town.MIDDLE
@@ -122,7 +128,7 @@ func step(dt: float) -> void:
 		var room := Edge.soften(c.x, c.z, forward() * speed, fence).length()
 		if room < v * 0.999:
 			speed = signf(speed) * maxf(room, 0.12)
-	turn = lerpf(turn, goal, minf(dt * 6.0, 1.0))
+	turn = lerpf(turn, goal, minf(dt * (16.0 if yours and absf(goal) < absf(turn) else 6.0), 1.0))
 	yaw = wrapf(yaw + turn * dt, -PI, PI)
 	var old := pos
 	pos += forward() * speed * dt

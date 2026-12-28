@@ -446,7 +446,7 @@ func apply_sky(p: Dictionary, sd: Vector3, night: float, wind: float) -> void:
 	var dim := lerpf(1.0, 0.42, night)
 	var low: float = clampf(1.0 - (rad_to_deg(asin(sd.y)) - 3.0) / 14.0, 0.0, 1.0)
 	m.sky_mat.set_shader_parameter("stars", maxf(smoothstep(0.55, 1.0, m.ev), float(p.stars)) * (1.0 - st))
-	env.ambient_light_energy = lerpf(float(p.fill), 0.5, night) * lerpf(1.0, 0.9, st)
+	env.ambient_light_energy = lerpf(float(p.fill), 0.72, night) * lerpf(1.0, 0.9, st)
 	# dust and dirt throw warm light into the shade
 	env.ambient_light_color = Color(0.84, 0.70, 0.55).lerp(Color(0.30, 0.31, 0.42), maxf(night, smoothstep(0.5, 1.0, float(p.stars))))
 	# in a storm the air closes in, but never so far that the street is lost

@@ -209,6 +209,7 @@ func _go_to(k: int) -> void:
 
 func start() -> void:
 	on = true
+	man.yours = true
 	_going = false
 	_path.clear()
 	left = SHOTS
@@ -230,6 +231,7 @@ func start() -> void:
 
 func stop() -> void:
 	on = false
+	man.yours = false
 	man.go = 0.0
 	man.steer = 0.0
 	man.aim = Vector3.ZERO
@@ -262,7 +264,7 @@ func _play(dt: float) -> void:
 			want.y = m._key_axis(KEY_S, KEY_DOWN, KEY_W, KEY_UP)
 			fast = Input.is_physical_key_pressed(KEY_SHIFT)
 			spot = m.mouse / view
-	_steer = move_toward(_steer, want.x, dt * (4.0 if absf(want.x) > 0.05 else 6.0))
+	_steer = move_toward(_steer, want.x, dt * (4.0 if absf(want.x) > 0.05 else 14.0))
 	man.steer = _steer
 	man.go = want.y
 	man.run = fast
@@ -281,7 +283,7 @@ func _play(dt: float) -> void:
 	var ray := _ray()
 	var far: Vector3 = ray[0] + (ray[1] as Vector3) * 90.0
 	var at: Vector3 = West.to_town(far) - (man.pos + Vector3(0, 1.5, 0))
-	man.aim = at.normalized() if _up > 0.0 or loading > 0.0 or fast == false and absf(man.speed) < 1.8 else Vector3.ZERO
+	man.aim = at.normalized() if _up > 0.0 or loading > 0.0 or fast == false and absf(man.speed) < 2.5 else Vector3.ZERO
 	if man.aim != Vector3.ZERO and absf(want.x) < 0.05:
 		var off := angle_difference(man.yaw, atan2(-at.x, -at.z))
 		if absf(off) > 0.95:
@@ -477,9 +479,8 @@ func camera(dt: float) -> void:
 		if m.rdrag or m.recentre:
 			m._ease_look(dt)
 		var off := angle_difference(cam_yaw, man.yaw)
-		var w := 2.6
-		cam_turn += (off * w * w - cam_turn * 2.0 * w) * dt
-		cam_turn = clampf(cam_turn, -1.1, 1.1)
+		# it turns with him, so it stops when he stops; what is left over is made up softly
+		cam_turn = lerpf(cam_turn, clampf(man.turn + off * 2.6, -1.15, 1.15), minf(dt * 14.0, 1.0))
 		cam_yaw = wrapf(cam_yaw + cam_turn * dt, -PI, PI)
 	var base: float = west.floor_at(man.pos.x, man.pos.z).x * S
 	cam_y = base if snap else lerpf(cam_y, base, minf(dt * 2.2, 1.0))

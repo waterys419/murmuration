@@ -740,6 +740,22 @@ func _sheriff() -> void:
 	m._use_pad(false)
 	m.ride_btn.get_child(1).pressed.emit()
 	ok(law.on, "the menu button")
+	# a turn ends where you let go: neither he nor the camera sweeps on
+	for side: float in [-1.0, 1.0]:
+		man.put(Vector3(0, 0, -5), 0.0)
+		law.camera(1.0)
+		for i in roundi(1.0 / DT):
+			law.control = {"want": Vector2(side, 1), "spot": Vector2(0.5, 0.4)}
+			law.step(DT)
+			law.camera(DT)
+		var let_go: float = law.cam_yaw
+		law.control = {"want": Vector2(0, 1), "spot": Vector2(0.5, 0.4)}
+		for i in roundi(1.5 / DT):
+			law.step(DT)
+			law.camera(DT)
+		var on_by := absf(angle_difference(let_go, law.cam_yaw))
+		t._p("the sheriff's camera after a turn: %.1f degrees on" % rad_to_deg(on_by))
+		ok(on_by < deg_to_rad(9.0), "the camera stops when he does")
 	# walking about, blindly
 	man.stretch = 0.0
 	var top := 0.0
@@ -792,7 +808,9 @@ func _shooting() -> void:
 	var tried := 0
 	var moved := 0.0
 	var view: Vector2 = m.get_viewport().get_visible_rect().size
-	for k in 13:
+	for k in 60:
+		if tried >= 12:
+			break  # looks about until enough birds came by
 		var best := -1
 		var near := 1e9
 		for i in f.n:
