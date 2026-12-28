@@ -43,10 +43,11 @@ func pose(p,dt: float) -> void:
 	transform = Transform3D(p.attitude(),p.pos)
 	clock += dt*(0.38 if w.still() else 1.0)
 	power = smoothstep(3,27,p.speed)
-	var spread := 0.0
-	whole = 1.0
+	var age: float = w.garden.age
+	var spread := sin(PI*age*0.5)
+	whole = 1.0-smoothstep(0,0.19,age)+smoothstep(1.34,2,age)
+	ice.set_shader_parameter("power",power + (1.0-smoothstep(0,0.24,age))*(0.3 if w.still() else 1.9))
 	core.basis = Basis(Vector3(1,2,1).normalized(),clock*0.37).scaled(Vector3.ONE*(1.66*whole+0.01))
-	ice.set_shader_parameter("power",power)
 	ice.set_shader_parameter("glow",w.glow)
 	fire.set_shader_parameter("clock",clock)
 	fire.set_shader_parameter("power",power)
@@ -55,6 +56,11 @@ func pose(p,dt: float) -> void:
 	for i in chips.instance_count:
 		var a := i*2.39996+clock*(0.51+0.04*(i%6))
 		var at := Vector3(cos(a),sin(a),0.48*sin(a*3+i))*(1.88+0.28*cos(i*5.6))
+		if age<2:
+			var up: Vector3 = p.globe.frame.y
+			var out: Vector3 = p.globe.frame.x.rotated(up,i*2.39996)
+			var arc: Vector3 = out*(4+3*cos(i*5)+w.garden.strength*3)+up*(1.5+2*sin(i))
+			at += basis.inverse()*arc*spread*(0.46 if w.still() else 1.0)
 		var size := 0.19+0.12*sin(i*6.7)+spread*0.58
 		chips.set_instance_transform(i,Transform3D(Basis(Vector3.FORWARD,a*2).scaled(Vector3.ONE*size),at))
 	dust += dt*(5+19*power)*whole if not w.m.moon_less_dust and p.speed>2 else 0.0

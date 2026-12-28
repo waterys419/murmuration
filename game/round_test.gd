@@ -114,7 +114,7 @@ func encounters() -> void:
 	var before: int = w.bumps
 	p.pos = at-way*2.0
 	w._move_stones(1.0/60)
-	check(w.bumps>before and w.stone_vel[i].dot(way)>0,"underside stone")
+	check(w.bumps>before and g.shattered.has(i),"underside stone")
 	var wishes: int = w.wishes
 	p.pos = w.comet_spot(3,w.comet_a[3])
 	w._move_comets(1.0/60)

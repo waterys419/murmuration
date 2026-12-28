@@ -5,6 +5,8 @@ const World := preload("res://moon_world.gd")
 const CENTER := Vector3(0, World.MOON_Y, 0)
 const R := World.MOON_R
 const OUTER := 370.0
+var garden: Node
+var shattered := {}
 var cap: TriangleMesh
 var far_side: Node3D
 var frame := Basis.IDENTITY
@@ -36,6 +38,7 @@ func carry(n: Vector3) -> void:
 		frame = frame.rotated(frame.x, PI)
 
 func begin(p, v: Vector3) -> void:
+	if garden: garden.reset()
 	var n: Vector3 = (p.pos - CENTER).normalized()
 	carry(n)
 	var flat := v.slide(n)
@@ -66,13 +69,19 @@ func fly(p, dt: float, steer: Vector2, up: bool, tune: Dictionary) -> void:
 	var r := off.length()
 	var body: float = p.TUNE[p.mode].radius
 	var tangent := -frame.rotated(frame.y,p.yaw).z
+	var comet: bool = p.mode == p.ICE_COMET and garden != null
+	if comet and garden.age < garden.RECOVERY:
+		garden.recover(p,dt,tangent,body)
+		return
+	if comet and climb > -0.1 and p.pitch >= -0.07: garden.armed = true
+	var strike: bool = comet and garden.armed and (climb < -0.1 or p.pitch < -0.07)
 	var ahead := (off + tangent * maxf(p.speed*0.65,5.0)).normalized()
 	var floor_r := radius(frame.y) + body
 	var rise := radius(ahead) + body + 1.4 - r
-	if rise > 0.0: aim = maxf(aim, minf(0.65,atan2(rise,6.0)))
+	if not strike and rise > 0.0: aim = maxf(aim, minf(0.65,atan2(rise,6.0)))
 	aim = minf(aim, PI/2 * smoothstep(0,32,OUTER-r))
 	p.pitch = lerpf(p.pitch,aim,1.0-exp(-dt*1.55))
-	p.pitch = clampf(p.pitch,-PI/2*smoothstep(0,10,r-floor_r),PI/2*smoothstep(0,15,OUTER-r))
+	p.pitch = clampf(p.pitch,-PI/2*(1.0 if strike else smoothstep(0,10,r-floor_r)),PI/2*smoothstep(0,15,OUTER-r))
 	p.flap = lerpf(p.flap,1.0 if up or p.speed > 16 or p.pitch > 0.25 else 0.0,minf(dt*4,1))
 	var travel: float = p.speed * dt
 	var arc := travel * cos(p.pitch) / r
@@ -80,6 +89,8 @@ func fly(p, dt: float, steer: Vector2, up: bool, tune: Dictionary) -> void:
 	var ground_r := radius(n) + body
 	p.pos = CENTER + n * clampf(r + travel*sin(p.pitch),ground_r,OUTER)
 	carry(n)
+	if strike and r+travel*sin(p.pitch)<=ground_r:
+		garden.impact(p,n,(ground_r-floor_r)/maxf(dt,0.001)-p.speed*sin(p.pitch))
 	p._update_vel()
 	p.lowest = minf(p.lowest,p.pos.distance_to(CENTER)-ground_r)
 
@@ -127,17 +138,21 @@ func feet(p) -> float:
 	return 0.34 if p.mode == p.BIRD else float(p.TUNE[p.mode].radius)
 
 func open(at: Vector3, margin: float) -> bool:
+	if garden and not garden.clear_glide(at,at,margin): return false
 	for s in obstacles:
 		if at.distance_squared_to(s[0]) < pow(float(s[1])+margin,2): return false
 	for i in loose.size():
+		if shattered.has(i): continue
 		if at.distance_squared_to(loose[i]) < pow(float(sizes[i][1])+margin,2): return false
 	return true
 
 func clear_path(a: Vector3,b: Vector3,body: float) -> bool:
+	if garden and not garden.clear_glide(a,b,body): return false
 	for s in obstacles:
 		var near := Geometry3D.get_closest_point_to_segment(s[0],a,b)
 		if near.distance_to(s[0]) < body+float(s[1])-0.02: return false
 	for i in loose.size():
+		if shattered.has(i): continue
 		var near := Geometry3D.get_closest_point_to_segment(loose[i],a,b)
 		if near.distance_to(loose[i]) < body+float(sizes[i][1])*0.95-0.02: return false
 	return true

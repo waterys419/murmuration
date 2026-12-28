@@ -90,6 +90,39 @@ vec3 bowls(vec3 up, float footprint, inout vec3 normal, out float old_dust) {
 	return min(shade, vec3(1.0));
 }
 
+// New ice sits on the actual terrain. No displaced geometry or floating decals.
+uniform int ice_count = 0;
+uniform vec4 ice_marks[13];
+uniform vec4 ice_state[13];
+vec3 frozen(vec3 up, vec3 lit) {
+	vec3 p = up * 160.0;
+	for (int i = 0; i < ice_count; i++) {
+		vec4 mark = ice_marks[i];
+		vec3 v = p - mark.xyz;
+		float k = length(v) / mark.w;
+		vec3 state = ice_state[i].xyz;
+		if (k > (state.x < 1.2 ? 2.5 : 1.22)) { continue; }
+		float frost = noise3(p * 0.76);
+		float ring = abs(k - 2.0 * state.x + frost * 0.08);
+		vec3 dust = vec3(0.51,0.92,1.0) * (0.36 + frost);
+		lit += dust * state.z * glow_scale * ((1.0 - smoothstep(0.01,0.15,ring)) * (1.0-smoothstep(0.2,1.2,state.x))
+				+ (1.0-smoothstep(0.0,0.23,state.x)) * (1.0-smoothstep(0.0,1.6,k)));
+		if (k >= 1.22) { continue; }
+		vec3 radial = v / max(length(v),0.001);
+		float side = dot(radial,sun_dir);
+		float inside = smoothstep(0.24,0.85,k)*(1.0-smoothstep(0.85,1.0,k));
+		float lip = 1.0-smoothstep(0.01,0.115,abs(k-0.99));
+		vec3 ice = vec3(0.04,0.12,0.26)*(0.66+frost) + vec3(0.15,0.39,0.55)*inside*(0.76-side);
+		ice += dust * lip * (0.63 + 0.38 * side);
+		vec3 q = abs(fract(v * 0.34 + 0.19*noise3(p*2.6) + 0.32*frost) - 0.5);
+		float seam = min(q.x,min(q.y,q.z));
+		ice += glow_scale * vec3(0.25,0.97,1.45) * (1.0-smoothstep(0.002,0.031,seam))
+				* (1.0-smoothstep(0.68,0.96,k))*smoothstep(0.23,0.66,frost);
+		lit = mix(lit, ice, (1.0-smoothstep(1.0,1.22,k))*state.y*smoothstep(0.0,0.18,state.x));
+	}
+	return lit;
+}
+
 void fragment() {
 	vec3 n = normalize(round_n);
 	float sunlit = 1.0;
@@ -181,5 +214,5 @@ void fragment() {
 	lit *= 1.0 - impact.x;
 	lit += impact.y * (lit * 0.70 + vec3(0.085, 0.107, 0.145));
 	lit += impact.z * UV.x * vec3(0.095,0.63,0.72) * glow_scale;
-	ALBEDO = lit;
+	ALBEDO = frozen(up,lit);
 }

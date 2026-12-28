@@ -456,8 +456,6 @@ func _stone() -> void:
 	var puffs: int = w.actors.puffed
 	_fly_as(Pilot.ICE_COMET, home + Vector3(0, 0, 12), 0.0)
 	_step(1)
-	var hit := false
-	var fastest := 0.0
 	_last_cam = m.cam.global_position
 	var hop := 0.0
 	for i in 180:
@@ -466,16 +464,10 @@ func _stone() -> void:
 		_look_level("a bump")
 		hop = maxf(hop, m.cam.global_position.distance_to(_last_cam))
 		_last_cam = m.cam.global_position
-		fastest = maxf(fastest, w.stone_vel[0].length())
-		hit = hit or w.stone_vel[0].length() > 0.1
-	ok(hit and fastest > 2.5 and w.stone_at[0].distance_to(home) > 1.5, "a boulder moves on: %.1f, %.1f m" % [fastest, w.stone_at[0].distance_to(home)])
+	ok(w.flight.shattered.has(0), "a boulder shatters")
 	ok(w.actors.puffed > puffs and hop < 1.2 and w.ear.heard.bump > 0, "a puff and no jolt: %.2f" % hop)
 	m.stop_flying()
-	var far := 0.0
-	for i in 60 * 60:
-		w._move_stones(DT)
-		far = maxf(far, w.stone_at[0].distance_to(home))
-	ok(far < 60.0 and w.stone_at[0].distance_to(home) < 1.0, "and finds its way home: %.2f m off, at most %.1f" % [w.stone_at[0].distance_to(home), far])
+	ok(w.flight.shattered.has(0), "stays shattered this visit")
 	_fly_as(Pilot.ICE_COMET)
 	_step(30)
 	var v: float = m.pilot.speed

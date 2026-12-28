@@ -84,14 +84,11 @@ var _kept := {}
 
 # the loose boulders
 var stone_mm: MultiMesh
+var garden := preload("res://ice_garden.gd").new()
 var stone_at := PackedVector3Array()
-var stone_vel := PackedVector3Array()
-var stone_spin := PackedVector3Array()
 var stone_turn: Array[Quaternion] = []
-var stone_warm := PackedFloat32Array()
 var stone_lit := PackedFloat32Array()  # how brightly each glows while it sings
 var bumps := 0  # for the self test
-var _stone_calm := 0.0
 
 # comets
 var comets: Array[Node3D] = []
@@ -224,6 +221,9 @@ func build(main: Node3D) -> void:
 	actors = Actors.new()
 	root.add_child(actors)
 	actors.build(self)
+	root.add_child(garden)
+	garden.build(self)
+	flight.garden = garden
 
 
 func _show(mesh: Mesh, mat: Material, parent: Node3D = root) -> MeshInstance3D:
@@ -256,16 +256,13 @@ func _stones() -> void:
 	stone_mm.custom_aabb = AABB(Vector3(-300, -425, -300), Vector3(600, 580, 600))
 	for b in world.boulders:
 		stone_at.append(b[0])
-		stone_vel.append(Vector3.ZERO)
-		stone_spin.append(Vector3.ZERO)
 		stone_turn.append(Quaternion(b[2], r.randf() * TAU))
-		stone_warm.append(0.0)
 		stone_lit.append(0.0)
-	_write_stones(r)
+	_write_stones()
 	_show_many(stone_mm, boulder_mat)
 
 
-func _write_stones(r: RandomNumberGenerator = null) -> void:
+func _write_stones() -> void:
 	for i in stone_at.size():
 		stone_mm.set_instance_transform(i, Transform3D(Basis(stone_turn[i]).scaled(Vector3.ONE * float(world.boulders[i][1])), stone_at[i]))
 		_paint_stone(i)
@@ -275,7 +272,7 @@ func _write_stones(r: RandomNumberGenerator = null) -> void:
 # whole steps for each tenth of the glow it sings with.
 func _paint_stone(i: int) -> void:
 	var note: int = play.singers[world.crystals.size() + i].note % 5 if play else 0
-	stone_mm.set_instance_custom_data(i, Color(-1.0 - note, i / 36.0, fposmod(i * 0.618, 1.0), roundf(stone_lit[i] * 100.0) + clampf(stone_warm[i], 0.0, 1.0) * 0.99))
+	stone_mm.set_instance_custom_data(i, Color(-1.0 - note, i / 36.0, fposmod(i * 0.618, 1.0), roundf(stone_lit[i] * 100.0)))
 
 
 func sing_stone(i: int, lit_now: float) -> void:
@@ -431,6 +428,9 @@ func leave() -> void:
 	m.pilot.push = 0.0
 	ear.enter(false)
 	play.enter(false)
+	garden.clear()
+	flight.shattered.clear()
+	_write_stones()
 	world.far.reset()
 	actors.enter(false)
 
@@ -485,6 +485,7 @@ func step(dt: float) -> void:
 	_secrets(dt)
 	actors.step(dt)
 	play.step(dt)
+	garden.step(dt)
 	world.far.step(self, dt)
 	ear.step(dt)
 
@@ -520,55 +521,23 @@ func comet_spot(i: int, a: float) -> Vector3:
 	return Vector3(cos(a) * float(c[0]) * 0.94, float(c[1]), sin(a) * float(c[0]) * 1.06)
 
 
-# The loose boulders: whoever flies the ice comet knocks them on, and each finds its own way home.
-func _move_stones(dt: float) -> void:
-	var p: RefCounted = m.pilot
-	var heavy: bool = p.mode == Pilot.ICE_COMET
-	var busy := _stone_calm > 0.0
-	_stone_calm = maxf(_stone_calm - dt, 0.0)
-	if heavy:
-		for i in stone_at.size():
-			var to := stone_at[i] - (p.pos as Vector3)
-			var room: float = 1.8 + float(world.boulders[i][1])
-			var d := to.length()
-			if d >= room or d < 0.001:
-				continue
-			var n := to / d
-			stone_at[i] += n * (room - d)
-			var hit := maxf(((p.vel as Vector3) - stone_vel[i]).dot(n), 0.0)
-			if stone_vel[i].dot(n) < 2.5:
-				stone_vel[i] += n * maxf(hit, 4.0) * 1.35
-				stone_spin[i] = (n.cross(Vector3.UP) + Vector3(0.1, 0.2, 0.0)).normalized() * 0.45
-				stone_warm[i] = 1.0
-				p.speed *= 0.88  # it slows you a little, and never jerks
-				bumps += 1
-				actors.bumped(p.pos + n * 1.8, float(world.boulders[i][1]))
-				play.bumped(i)
-			busy = true
-			_stone_calm = 30.0
-	if not busy:
-		return
-	var decay := pow(0.88, dt * 6.0)
+# The loose stones shatter once per visit. Keep their singer indices stable.
+func _move_stones(_dt: float) -> void:
+	var p = m.pilot
+	if p.mode != Pilot.ICE_COMET or p.landing.state != p.landing.AIR: return
 	for i in stone_at.size():
-		var home: Vector3 = world.boulders[i][0]
-		var off := home - stone_at[i]
-		if off.length_squared() < 0.0001 and stone_vel[i].length_squared() < 0.0001 and stone_warm[i] <= 0.0:
-			continue
-		stone_vel[i] = (stone_vel[i] + off * 0.18 * dt) * decay
-		if stone_vel[i].length_squared() < 1.0:
-			# nearly still: ease the rest of the way home
-			stone_vel[i] += off.limit_length(1.6) * 0.5 * dt
-		stone_at[i] += stone_vel[i] * dt
-		var up := (stone_at[i]-flight.CENTER).normalized()
-		var depth: float = world.boulders[i][1]-flight.clearance(stone_at[i])
-		if depth > 0:
-			stone_at[i] += up*depth
-			stone_vel[i] = stone_vel[i].slide(up)
-		stone_spin[i] *= exp(-dt * 0.75)
-		if stone_spin[i].length() > 0.001:
-			stone_turn[i] = (Quaternion(stone_spin[i].normalized(), stone_spin[i].length() * dt) * stone_turn[i]).normalized()
-		stone_warm[i] = maxf(stone_warm[i] - dt * 0.45, 0.0)
-	_write_stones()
+		if flight.shattered.has(i): continue
+		var size: float = world.boulders[i][1]
+		if stone_at[i].distance_to(p.pos)>1.9+size: continue
+		flight.shattered[i] = true
+		stone_mm.set_instance_transform(i,Transform3D(Basis.IDENTITY,Vector3(0,-142,0)))
+		p.speed *= 0.88
+		bumps += 1
+		actors.bumped(stone_at[i],size)
+		play.bumped(i)
+		for k in (8 if still() or m.moon_less_dust else 28):
+			var dir := Vector3(cos(k*2.4),sin(k*1.2),sin(k*2.4)).normalized()
+			play.spark(stone_at[i]+dir*size,dir*4,Color("98eaff"),0.32,1.5,0.4)
 
 
 # ---------------------------------------------------------------- the small secrets
@@ -670,6 +639,7 @@ func slide(_dt: float) -> void:
 		play.passing(by[0], by[1])
 	if p.mode != Pilot.ICE_COMET:
 		for i in stone_at.size():
+			if flight.shattered.has(i): continue
 			var was := at
 			at = _push_out(at, stone_at[i], float(world.boulders[i][1]) * 0.95 + radius)
 			if at != was:
@@ -708,6 +678,7 @@ func start_actor(kind: int, at: Vector3) -> void:
 
 
 func stop_actor() -> void:
+	garden.reset()
 	actors.stop()
 
 

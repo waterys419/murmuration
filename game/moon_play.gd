@@ -203,6 +203,11 @@ func curl(at: Vector3, push: Vector3, col: Color, size: float, life: float, lies
 
 func enter(yes: bool) -> void:
 	_later.clear()
+	if yes:
+		for k in range(place.world.crystals.size(),singers.size()):
+			singers[k].inside = false
+			singers[k].rest = 0.0
+			_show_singer(k)
 	if not yes:
 		for k in active:
 			singers[k].t = 99.0
@@ -258,6 +263,7 @@ func _listen(dt: float, at: Vector3) -> void:
 		if s.rest > 0.0:
 			s.rest -= dt
 		if s.stone >= 0:
+			if place.flight.shattered.has(s.stone): continue
 			s.at = place.stone_at[s.stone]
 		var gap: float = at.distance_to(s.at) - float(s.room)
 		if gap > NEAR:
@@ -282,13 +288,13 @@ func _fade(dt: float) -> void:
 			s.lit = 0.0
 			active.erase(k)
 		_show_singer(k)
-	for i in place.stone_at.size():
-		if place.stone_vel[i].length_squared() > 0.0001:
-			_show_singer(place.world.crystals.size() + i)
 
 
 func _show_singer(k: int) -> void:
 	var s := singers[k]
+	if place.flight.shattered.has(s.stone):
+		halo_mm.set_instance_transform(k,Transform3D(Basis.IDENTITY,place.flight.CENTER))
+		return
 	var c := colour(s.note)
 	halo_mm.set_instance_transform(k, Transform3D(Basis.from_scale(Vector3.ONE * (float(s.room) * 1.5 + 2.2)), s.at))
 	halo_mm.set_instance_custom_data(k, Color(c.r, c.g, c.b, s.lit))
@@ -464,6 +470,7 @@ func bumped(stone: int) -> void:
 func answer(at: Vector3) -> void:
 	var list := []
 	for k in singers.size():
+		if place.flight.shattered.has(singers[k].stone): continue
 		var d: float = at.distance_to(singers[k].at)
 		if d < 60.0:
 			list.append([d, k])
