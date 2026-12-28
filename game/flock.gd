@@ -84,6 +84,7 @@ var landed_count := 0
 var perch_at := PackedVector3Array()  # if a place has them, each bird settles at a point of its own
 # How high the flock roams above its roost ground, and how low it dips. The calm places fly lower.
 var lift := 46.0
+var sky_floor := 0.0
 var floor_h := 14.0
 # A slow swell of how far apart they keep, from -1 to 1. Zero leaves them as they always were.
 var breath := 0.0
@@ -223,7 +224,7 @@ func release() -> void:
 		return
 	var i := ctrl
 	ctrl = -1
-	px[i] = ctrl_pos.x; py[i] = maxf(ctrl_pos.y, roost_c.y + 2.0); pz[i] = ctrl_pos.z
+	px[i] = ctrl_pos.x; py[i] = maxf(ctrl_pos.y, maxf(sky_floor,roost_c.y + 2.0)); pz[i] = ctrl_pos.z
 	var v := ctrl_vel
 	if v.length() < 4.0:
 		v = Vector3(0, 0, -10)
@@ -424,7 +425,7 @@ func step(dt: float) -> void:
 			wv.append(Vector4(w.x, w.y, w.z, age * 32.0))
 	var has_wv := not wv.is_empty()
 	var ease_s := minf(dt * 2.0, 1.0)
-	var ground2 := roost_c.y + 2.0
+	var ground2 := maxf(sky_floor,roost_c.y + 2.0)
 	var ease_b := minf(dt * 6.0, 1.0)
 	# a long table of small random nudges, read from a new place each step (cheaper than calling randf for every bird)
 	var ljt := jitter
@@ -432,7 +433,7 @@ func step(dt: float) -> void:
 	var roost := roosting
 	var rp := roost_prog
 	var ground := roost_c.y
-	var fh := floor_h
+	var fh := maxf(floor_h,sky_floor + 8 - ground)
 	var rcx := roost_c.x
 	var rcz := roost_c.z
 	var rr := roost_r

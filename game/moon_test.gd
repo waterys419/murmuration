@@ -440,7 +440,7 @@ func _star() -> void:
 	var near := func() -> int:
 		var k := 0
 		for i in f.n:
-			if Vector3(f.px[i], f.py[i], f.pz[i]).distance_to(m.pilot.pos) < 40.0:
+			if (w.flight.sky*Vector3(f.px[i], f.py[i], f.pz[i])).distance_to(m.pilot.pos) < 40.0:
 				k += 1
 		return k
 	m.fly_override = {"slower": 1.0}

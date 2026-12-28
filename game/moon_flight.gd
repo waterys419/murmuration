@@ -97,7 +97,7 @@ func camera(m, dt: float, settings: Dictionary) -> void:
 		elevation = angle
 		distance = d
 	else:
-		var rate := 1.05 if absf(m.look_yaw) < 0.001 else 2.6
+		var rate := maxf(1.05,absf(p.turn_vel)+0.05) if absf(m.look_yaw) < 0.001 else 2.6
 		heading = wrapf(heading + clampf(angle_difference(heading,yaw)*(1-exp(-dt*settings.turn*1.8)),-rate*dt,rate*dt),-PI,PI)
 		elevation = move_toward(elevation,lerpf(elevation,angle,1-exp(-dt*settings.smooth)),dt*0.72)
 		distance = lerpf(distance,d,1-exp(-dt*settings.smooth))
@@ -180,3 +180,49 @@ func land_step(p,dt: float,steer: Vector2) -> void:
 			lift(p,lerpf(feet(p),p.TUNE[p.mode].radius,u))
 			if u >= 1: l.state = l.AIR
 	p.vel = (p.pos-was)/dt
+
+# Simulate in a tangent frame so the flock keeps its spatial grid, flocking
+# forces and gliding animation. Rotate the drawing as a whole every frame.
+var sky := Transform3D.IDENTITY
+var rise := 0.0
+var crest := 175.0
+
+func reset_sky(m) -> void:
+	sky = Transform3D.IDENTITY
+	rise = 0
+	m.flock_inst.transform = sky
+	m.moon.actors.streak_node.transform = sky
+	m.flock.sky_floor = 0
+
+func escort(m,dt: float) -> void:
+	var f = m.flock
+	var p = m.pilot
+	var follow: bool = p.mode != p.NONE and not f.roosting and m.phase != m.NIGHT
+	var b := sky.basis
+	var height := 0.0
+	if follow:
+		var n: Vector3 = (p.pos-CENTER).normalized()
+		# Leave room to wheel around the player. During a call close the gap
+		# from the actual centre of the flock, even when it is far off-axis.
+		var calling: bool = p.mode == p.STAR and m.moon.actors._call_t > 0
+		var middle: Vector3 = (sky*f.center-CENTER).normalized()
+		var angle := middle.angle_to(n)
+		var lag := 0.0 if calling else 0.16
+		if angle > lag+0.000001:
+			var axis := middle.cross(n)
+			var step := minf((angle-lag)*(1-exp(-dt*2)),dt*0.32)
+			b = b.rotated(axis.normalized() if axis.length_squared()>1e-12 else b.x,step).orthonormalized()
+		height = maxf(0,(p.pos-CENTER).dot(b.y)+CENTER.y-(f.center.y if calling else 56.0))
+	elif b != Basis.IDENTITY:
+		var angle := b.get_rotation_quaternion().get_angle()
+		angle = minf(angle,TAU-angle)
+		b = Basis.IDENTITY if angle <= dt*0.36 else b.slerp(Basis.IDENTITY,dt*0.36/angle).orthonormalized()
+	rise = move_toward(rise,height,dt*38)
+	sky = Transform3D(b,CENTER+b.y*(rise-CENTER.y))
+	m.flock_inst.transform = sky
+	m.moon.actors.streak_node.transform = sky
+	# The tangent plane clears even the highest peak, including wing offsets.
+	f.sky_floor = 0 if f.roosting and sky == Transform3D.IDENTITY else crest+4+CENTER.y
+	if p.mode == p.BIRD:
+		f.ctrl_pos = sky.inverse()*p.pos
+		f.ctrl_vel = p.vel*b

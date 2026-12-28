@@ -20,6 +20,10 @@ void vertex() {
 		vec3 f = vel / sp;
 		vec3 r = normalize(cross(f, vec3(0.0, 1.0, 0.0)) + vec3(0.0001, 0.0, 0.0));
 		vec3 u = cross(r, f);
+		vel = mat3(MODEL_MATRIX) * vel;
+		f = mat3(MODEL_MATRIX) * f;
+		r = mat3(MODEL_MATRIX) * r;
+		u = mat3(MODEL_MATRIX) * u;
 		vec3 off = VERTEX;  // where in its small group this bird flies
 		float back = UV.x * seconds;
 		// leaning over means turning: about this hard, to the side it leans

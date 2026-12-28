@@ -65,6 +65,7 @@ var _path_t := 0.0
 var _path_life := 1.6
 
 # trails and constellations
+var streak_node: MultiMeshInstance3D
 var streak_mm: MultiMesh
 var streak_mat := ShaderMaterial.new()
 var streak_buf := PackedFloat32Array()
@@ -194,8 +195,9 @@ func _pool(mesh: Mesh, count: int, mat: Material) -> MultiMesh:
 	mm.mesh = mesh
 	mm.instance_count = count
 	mm.visible_instance_count = 0
-	mm.custom_aabb = AABB(Vector3(-400, -100, -400), Vector3(800, 400, 800))
-	place._show_many(mm, mat, self)
+	mm.custom_aabb = AABB(Vector3(-550, -550, -550), Vector3(1100, 1100, 1100))
+	var node: MultiMeshInstance3D = place._show_many(mm, mat, self)
+	if mat == streak_mat: streak_node = node
 	return mm
 
 
@@ -212,7 +214,7 @@ func _strip(steps: int) -> ArrayMesh:
 	a[Mesh.ARRAY_TEX_UV] = uv
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	mesh.custom_aabb = AABB(Vector3(-400, -100, -400), Vector3(800, 400, 800))
+	mesh.custom_aabb = AABB(Vector3(-550, -550, -550), Vector3(1100, 1100, 1100))
 	return mesh
 
 
@@ -239,7 +241,7 @@ func _build_ribbon() -> void:
 	a[Mesh.ARRAY_COLOR] = col
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	mesh.custom_aabb = AABB(Vector3(-400, -100, -400), Vector3(800, 400, 800))
+	mesh.custom_aabb = AABB(Vector3(-550, -550, -550), Vector3(1100, 1100, 1100))
 	swirl_mat.shader = preload("res://shaders/moon_swirl.gdshader")
 	swirl_mat.render_priority = 1
 	swirl_mat.set_shader_parameter("count", TRAIL)
@@ -384,7 +386,7 @@ func _gather(yes: bool) -> void:
 		if _roam < 0.0:
 			_roam = f.roam
 		f.roam = 0.12
-		f.follow = m.pilot.pos + m.pilot.vel * 0.8 - Vector3(f.HOME.x, f.lift + f.roost_c.y, f.HOME.z)
+		f.follow = place.flight.sky.inverse()*m.pilot.pos - Vector3(f.HOME.x, f.lift + f.roost_c.y, f.HOME.z)
 	elif _roam >= 0.0:
 		f.roam = _roam
 		f.follow = Vector3.ZERO
@@ -661,8 +663,8 @@ func _constellations() -> void:
 	var own := PackedByteArray()  # 1 for you, 2 for the fourth one's own stars, 3 for birds asleep
 	for k in POINTS:
 		var i := mini(k * hop, f.n - 1)
-		pts.append(Vector3(f.px[i], f.py[i], f.pz[i]))
-		vel.append(Vector3(f.vx[i], f.vy[i], f.vz[i]))
+		pts.append(place.flight.sky * Vector3(f.px[i], f.py[i], f.pz[i]))
+		vel.append(place.flight.sky.basis * Vector3(f.vx[i], f.vy[i], f.vz[i]))
 		own.append(3 if f.landed[i] == 1 or i == f.ctrl else 0)
 	var p: RefCounted = m.pilot
 	if kind == Pilot.BIRD:
@@ -771,7 +773,7 @@ func _steer_birds(how: int) -> void:
 	var line: PackedVector3Array
 	if how == 2:
 		guide = fourth.flock_guide()
-		line = guide.points
+		line = place.flight.sky.inverse() * (guide.points as PackedVector3Array)
 	var px := f.px
 	var py := f.py
 	var pz := f.pz
@@ -782,8 +784,8 @@ func _steer_birds(how: int) -> void:
 	var vz := f.vz
 	f.vz = PackedFloat32Array()
 	var landed := f.landed
-	var at: Vector3 = p.pos
-	var go: Vector3 = p.vel
+	var at: Vector3 = place.flight.sky.inverse()*p.pos
+	var go: Vector3 = p.vel*place.flight.sky.basis
 	var dt := 3.0 / 30.0
 	var reach := [40.0, 12.0 + 1.8, 0.0][how] as float
 	var wide := reach

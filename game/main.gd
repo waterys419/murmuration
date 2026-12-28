@@ -1086,6 +1086,13 @@ func _process(dt: float) -> void:
 	if flying:
 		_fly(dt)
 
+	if moon.here:
+		moon.flight.escort(self,dt)
+		var local: Transform3D = moon.flight.sky.inverse()
+		flock.ray_o = local*ro
+		flock.ray_d = local.basis*rd
+		if flock.wind_on: flock.wind_dir = local.basis*flock.wind_dir
+
 	# the falcon
 	falcon.step(dt, flock)
 	if falcon.started:
@@ -1129,7 +1136,7 @@ func _process(dt: float) -> void:
 
 	# sound follows the flock
 	if sound.on:
-		var to := flock.center - cam.global_position
+		var to := flock_inst.transform * flock.center - cam.global_position
 		var d := to.length()
 		var near := clampf(1.0 - (d - 30.0) / 200.0, 0.05, 1.0)
 		var live := 1.0 - float(flock.landed_count) / float(maxi(flock.n, 1))
@@ -1169,11 +1176,12 @@ func _place_camera(dt: float) -> void:
 	if moon.here:
 		flat = moon.keep_camera(flat)
 	var p := flat + Vector3(0, cam_h + (29.0 if place == CITY else (25.0 if west.here else calm.camera_lift())), 0)
-	cam.global_position = cam.global_position.lerp(p, minf(dt * 1.5, 1.0)) if dt < 1.0 else p
+	cam.global_position = (flock_inst.transform.inverse()*cam.global_position).lerp(p, minf(dt * 1.5, 1.0)) if dt < 1.0 else p
 	var look := focus - Vector3(0, 10.0, 0)
 	if look.distance_to(cam.global_position) > 1.0:
 		cam.look_at(look, Vector3.UP)
 		cam.rotate_object_local(Vector3.RIGHT, pitch)
+	if moon.here: cam.global_transform = moon.flight.sky * cam.global_transform
 	rain.global_position = cam.global_position + Vector3(-6, 32, 0) - cam.global_basis.z * 32.0
 	snow.global_position = cam.global_position + Vector3(0, 30, 0) - cam.global_basis.z * 30.0
 
@@ -1197,10 +1205,10 @@ func start_flying(kind: int) -> void:
 	stop_flying()
 	if kind == Pilot.BIRD:
 		# the bird nearest the middle of what you are looking at
-		var near := cam.global_position - cam.global_basis.z * cam.global_position.distance_to(flock.center)
-		if flock.take(near) < 0:
+		var near := cam.global_position - cam.global_basis.z * cam.global_position.distance_to(flock_inst.transform*flock.center)
+		if flock.take(flock_inst.transform.inverse()*near) < 0:
 			return
-		pilot.start(kind, flock.ctrl_pos, flock.ctrl_vel)
+		pilot.start(kind, flock_inst.transform*flock.ctrl_pos, flock_inst.basis*flock.ctrl_vel)
 	elif kind >= Pilot.STAR:
 		moon.start_actor(kind, previous if switching else Vector3.INF)
 	else:
@@ -1210,7 +1218,7 @@ func start_flying(kind: int) -> void:
 	if moon.here:
 		if switching: pilot.pos = previous
 		moon.flight.lift(pilot,Pilot.TUNE[kind].radius)
-		moon.flight.begin(pilot, direction if switching else (flock.ctrl_vel if kind == Pilot.BIRD else -cam.global_basis.z))
+		moon.flight.begin(pilot, direction if switching else (flock_inst.basis*flock.ctrl_vel if kind == Pilot.BIRD else -cam.global_basis.z))
 	else:
 		pilot.pos.y = maxf(pilot.pos.y, g.height(pilot.pos.x, pilot.pos.z) + Pilot.TUNE[kind].radius)
 	pilot.lowest = INF
@@ -1233,8 +1241,8 @@ func stop_flying() -> void:
 	if pilot.mode == Pilot.NONE:
 		return
 	if pilot.mode == Pilot.BIRD:
-		flock.ctrl_pos = pilot.pos
-		flock.ctrl_vel = pilot.vel
+		flock.ctrl_pos = flock_inst.transform.inverse()*pilot.pos
+		flock.ctrl_vel = pilot.vel*flock_inst.basis
 		flock.release()
 		if phase == NIGHT:
 			flock.land_everyone()  # everyone else is asleep, so it settles in beside them
@@ -1249,9 +1257,9 @@ func stop_flying() -> void:
 	calm.drifting = false
 	_set_pilot_draw()
 	# the watching camera carries on from where the chase camera is
-	var off := cam.global_position - flock.center
+	var off := flock_inst.transform.inverse()*cam.global_position - flock.center
 	yaw = atan2(off.x, off.z)
-	focus = pilot.pos
+	focus = flock_inst.transform.inverse()*pilot.pos
 	idle = 0.0
 	look_yaw = 0.0
 	look_pitch = 0.0
@@ -1723,7 +1731,7 @@ func _move_pad(dt: float) -> void:
 func _release_gust(aim: Vector2) -> void:
 	if not menu.visible and pilot.mode == Pilot.NONE and not west.busy() and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
 		var rd := cam.project_ray_normal(aim)
-		flock.add_wave(cam.global_position + rd * cam.global_position.distance_to(flock.center))
+		flock.add_wave(flock_inst.transform.inverse()*(cam.global_position + rd * cam.global_position.distance_to(flock_inst.transform*flock.center)))
 
 
 func _input(e: InputEvent) -> void:

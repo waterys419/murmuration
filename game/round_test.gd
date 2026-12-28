@@ -98,7 +98,47 @@ func run(test: Node) -> void:
 	w = m.moon
 	g = w.flight
 	p = m.pilot
+	if "--flock" in OS.get_cmdline_user_args():
+		endurance()
+		return
 	landings()
 	if "--land" in OS.get_cmdline_user_args(): return
 	for kind in ALL:
 		for fps in [60,30]: laps(kind,fps)
+	if "--flight" not in OS.get_cmdline_user_args(): endurance()
+
+func endurance() -> void:
+	var f: RefCounted = m.flock
+	f.lift_off()
+	f.set_count(3120)
+	var count: int = f.n
+	var dt := 1.0/30
+	start(Pilot.BIRD,Vector3.UP,Vector3.FORWARD,195)
+	var last := PackedVector3Array()
+	last.resize(count)
+	var low := INF
+	var farthest := 0.0
+	var stuck := 0
+	var seconds := 3600 if "--hour" in OS.get_cmdline_user_args() else 600
+	for j in 30*seconds:
+		p.step(dt,Vector2.ZERO,(j/900)%2,0,false,false,w.ground)
+		g.escort(m,dt)
+		f.step(dt)
+		var x: PackedFloat32Array = f.px
+		var y: PackedFloat32Array = f.py
+		var z: PackedFloat32Array = f.pz
+		var offset: float = g.rise-C.y
+		var sample := j%90 == 0
+		for i in count:
+			low = minf(low,y[i]+offset)
+			var at := Vector3(x[i],y[i],z[i])
+			if not at.is_finite() or at.length_squared()>100000:
+				check(false,"lost bird %d at %d" % [i,j])
+				return
+			if sample:
+				farthest = maxf(farthest,at.distance_to(Vector3(0,56,0)))
+				if j>0 and at.distance_squared_to(last[i])<0.0001: stuck += 1
+				last[i] = at
+		if j%1800==0: t._p("flock %ds low %.2f crest %.2f spread %.1f stuck %d" % [j/30,low,g.crest,farthest,stuck])
+	check(f.n==count and low>g.crest+3 and stuck==0 and farthest<230,"flock bounds")
+	t._p("flock %ds %d groups complete" % [seconds,count])

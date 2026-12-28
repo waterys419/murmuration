@@ -194,6 +194,8 @@ func build(main: Node3D) -> void:
 		_cells[key].append(s)
 	ground = world.build_ground()
 	flight.cap = ground.landing_mesh
+	for vertex: Vector3 in world.moon_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		flight.crest = maxf(flight.crest,vertex.distance_to(flight.CENTER))
 	flight.obstacles = world.solids
 	flight.loose = stone_at
 	flight.sizes = world.boulders
@@ -393,6 +395,7 @@ func leave() -> void:
 	if not here:
 		return
 	here = false
+	flight.reset_sky(m)
 	m.pilot.globe = null
 	root.visible = false
 	dust.emitting = false
