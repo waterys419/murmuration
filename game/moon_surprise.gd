@@ -285,7 +285,7 @@ func _ribbons() -> void:
 	a[Mesh.ARRAY_INDEX] = idx
 	var m := ArrayMesh.new()
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a)
-	m.custom_aabb = AABB(Vector3(-400, -200, -400), Vector3(800, 500, 800))
+	m.custom_aabb = AABB(Vector3(-550, -550, -550), Vector3(1100, 1100, 1100))
 	triangles += idx.size() / 3
 	ribbon_mat.shader = preload("res://shaders/moon_surprise_ribbon.gdshader")
 	ribbon_mat.render_priority = 3

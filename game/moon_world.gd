@@ -837,17 +837,6 @@ func build_ground() -> Ground:
 	var g := Ground.new(HALF, LIMIT, CEILING)
 	g.water = -40.0
 	g.add_surface(surface_grid)
-	# past the edge of the moon an unseen slope carries you back up to the rings
-	var rows := []
-	for q in 34:
-		var r := lerpf(90.0, 398.0, pow(q / 33.0, 2.0)) if q > 0 else 90.0
-		var row := []
-		var y := lerpf(-36.0, FLOOR, smoothstep(92.0, 126.0, r))
-		for s in 65:
-			var th := TAU * (s % 64) / 64.0
-			row.append(Vector3(cos(th) * r, y, sin(th) * r))
-		rows.append(row)
-	g.add_surface(rows)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = land_tris

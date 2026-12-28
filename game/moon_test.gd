@@ -527,7 +527,7 @@ func _birds() -> void:
 				landed += 1
 				break
 		var p: Vector3 = m.pilot.pos
-		ok(p.y >= w.ground.height(p.x, p.z) - 0.05, "sits on the ground")
+		ok(p.y >= w.ground.support(p) - 0.05 and absf(w.flight.clearance(p)-w.flight.feet(m.pilot))<0.03, "sits on the ground")
 	ok(landed == 6, "lands on the rims: %d of six" % landed)
 	m.fly_override = {"up": true}
 	_step(30)
@@ -647,7 +647,7 @@ func _secrets() -> void:
 	for i in w.comets.size():
 		for a in 60:
 			var at: Vector3 = w.comet_spot(i, TAU * a / 60.0)
-			ok(at.y - w.ground.height(at.x, at.z) > 6.0 and Vector2(at.x, at.z).length() < 215.0, "comets stay clear")
+			ok(w.flight.clearance(at) > 6.0 and Vector2(at.x, at.z).length() < 215.0, "comets stay clear")
 	# the lamp in the old wreck
 	_fly_as(Pilot.STAR, w.world.lanterns[0] + Vector3(0, 10, 10))
 	for i in 180:

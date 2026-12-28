@@ -89,6 +89,25 @@ func landings() -> void:
 		check(p.landing.state == p.landing.AIR and g.clearance(p.pos)>3,"takeoff %d" % i)
 	t._p("round landings: 20")
 
+func encounters() -> void:
+	var i: int = w.stone_at.size()-1
+	var at: Vector3 = w.stone_at[i]
+	var n := (at-C).normalized()
+	var way := n.cross(Vector3.UP).normalized()
+	start(Pilot.ASTEROID,n,way,at.distance_to(C))
+	var before: int = w.bumps
+	p.pos = at-way*2.0
+	w._move_stones(1.0/60)
+	check(w.bumps>before and w.stone_vel[i].dot(way)>0,"underside stone")
+	var wishes: int = w.wishes
+	p.pos = w.comet_spot(3,w.comet_a[3])
+	w._move_comets(1.0/60)
+	check(w.wishes>wishes,"underside comet")
+	p.pos = C+Vector3.DOWN*166
+	p.speed = 0
+	for j in 220: w._secrets(1.0/60)
+	check(w._hover==0,"distant crater stays quiet")
+
 func run(test: Node) -> void:
 	t = test
 	m = t.m
@@ -102,6 +121,7 @@ func run(test: Node) -> void:
 		endurance()
 		return
 	landings()
+	encounters()
 	if "--land" in OS.get_cmdline_user_args(): return
 	for kind in ALL:
 		for fps in [60,30]: laps(kind,fps)

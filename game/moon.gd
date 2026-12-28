@@ -42,14 +42,14 @@ const NIGHT := {
 const HINTS := {
 	Pilot.BIRD: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space flaps.   L land / take off.   Right drag looks around.   Esc to stop.",
 		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A flaps up.   X land / take off.   B to stop flying."],
-	Pilot.STAR: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space shines.   Right drag looks around.   Esc to stop.",
-		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A shines.   B to stop flying."],
-	Pilot.ASTEROID: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space pushes.   Right drag looks around.   Esc to stop.",
-		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A pushes.   B to stop flying."],
-	Pilot.SURPRISE: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space pulses.   Right drag looks around.   Esc to stop.",
-		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A pulses.   B to stop flying."],
+	Pilot.STAR: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space shines.   L land / take off.   Right drag looks around.   Esc to stop.",
+		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A shines.   X land / take off.   B to stop flying."],
+	Pilot.ASTEROID: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space pushes.   L land / take off.   Right drag looks around.   Esc to stop.",
+		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A pushes.   X land / take off.   B to stop flying."],
+	Pilot.SURPRISE: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space pulses.   L land / take off.   Right drag looks around.   Esc to stop.",
+		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A pulses.   X land / take off.   B to stop flying."],
 }
-const COMETS := [[128.0, 50.0, 9.5, 0.4], [165.0, 62.0, 11.0, 2.6], [192.0, 40.0, 8.2, 4.7]]  # how far out, how high, how fast, where it starts
+const COMETS := [[128.0, 50.0, 9.5, 0.4], [165.0, 62.0, 11.0, 2.6], [192.0, 40.0, 8.2, 4.7], [98.0, -312.0, 8.5, 2.2], [166.0, -265.0, 10.0, 5.3]]  # how far out, how high, how fast, where it starts
 const TAIL := 16
 const SONG := [5, 6, 7, 8, 9, 10, 11]  # the seven round the middle crater, as notes of moon_play.gd
 
@@ -178,6 +178,11 @@ func build(main: Node3D) -> void:
 	aurora_mat.render_priority = -2
 	nebula_mat.render_priority = -1
 	points_mat.render_priority = 1
+	# A broken train of loose stones on the lee side, away from the ridges.
+	for k in 14:
+		var a := k*2.399963
+		var n := Vector3(cos(a),-0.24-0.17*(k%6),sin(a)).normalized()
+		world.boulders.append([flight.CENTER+n*(194+5*(k%3)),1.4+0.42*(k%4),n])
 	_stones()
 	_comets()
 	_dust()
@@ -194,6 +199,7 @@ func build(main: Node3D) -> void:
 		_cells[key].append(s)
 	ground = world.build_ground()
 	flight.cap = ground.landing_mesh
+	flight.far_side = root.get_node_or_null("FarSide")
 	for vertex: Vector3 in world.moon_mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
 		flight.crest = maxf(flight.crest,vertex.distance_to(flight.CENTER))
 	flight.obstacles = world.solids
@@ -237,7 +243,7 @@ func _stones() -> void:
 	stone_mm.use_custom_data = true
 	stone_mm.mesh = world.rock_shape
 	stone_mm.instance_count = world.boulders.size()
-	stone_mm.custom_aabb = AABB(Vector3(-260, 0, -260), Vector3(520, 120, 520))
+	stone_mm.custom_aabb = AABB(Vector3(-300, -425, -300), Vector3(600, 580, 600))
 	for b in world.boulders:
 		stone_at.append(b[0])
 		stone_vel.append(Vector3.ZERO)
@@ -536,6 +542,11 @@ func _move_stones(dt: float) -> void:
 			# nearly still: ease the rest of the way home
 			stone_vel[i] += off.limit_length(1.6) * 0.5 * dt
 		stone_at[i] += stone_vel[i] * dt
+		var up := (stone_at[i]-flight.CENTER).normalized()
+		var depth: float = world.boulders[i][1]-flight.clearance(stone_at[i])
+		if depth > 0:
+			stone_at[i] += up*depth
+			stone_vel[i] = stone_vel[i].slide(up)
 		stone_spin[i] *= exp(-dt * 0.75)
 		if stone_spin[i].length() > 0.001:
 			stone_turn[i] = (Quaternion(stone_spin[i].normalized(), stone_spin[i].length() * dt) * stone_turn[i]).normalized()
@@ -550,7 +561,7 @@ func _secrets(dt: float) -> void:
 	var flying: bool = p.mode != Pilot.NONE
 	# the singing crater: stay quietly over the middle, and the crystals light up one after the other
 	_song_rest = maxf(_song_rest - dt, 0.0)
-	var over: bool = flying and Vector2(p.pos.x, p.pos.z).length() < 18.0 and p.pos.y < 32.0 and p.speed < 12.0
+	var over: bool = flying and Vector2(p.pos.x, p.pos.z).length() < 18.0 and p.pos.y > 0 and p.pos.y < 32.0 and p.speed < 12.0
 	_hover = _hover + dt if over else maxf(_hover - dt * 2.0, 0.0)
 	if song_at < 0 and _hover >= 3.0 and _song_rest <= 0.0:
 		song_at = 0
@@ -620,7 +631,7 @@ func _cell(p: Vector3) -> Vector3i:
 # Slide round the rocks, the crystals and the wrecks. Nothing here ever stops you dead.
 func slide(_dt: float) -> void:
 	var p: RefCounted = m.pilot
-	if p.mode == Pilot.NONE or p.landing.state != p.landing.AIR:
+	if p.mode == Pilot.NONE or p.landing.state in [p.landing.APPROACH,p.landing.REST]:
 		return
 	var radius: float = Pilot.TUNE[p.mode].radius
 	var at: Vector3 = p.pos

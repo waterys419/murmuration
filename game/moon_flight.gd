@@ -124,6 +124,15 @@ func open(at: Vector3, margin: float) -> bool:
 		if at.distance_squared_to(loose[i]) < pow(float(sizes[i][1])+margin,2): return false
 	return true
 
+func clear_path(a: Vector3,b: Vector3,body: float) -> bool:
+	for s in obstacles:
+		var near := Geometry3D.get_closest_point_to_segment(s[0],a,b)
+		if near.distance_to(s[0]) < body+float(s[1])-0.02: return false
+	for i in loose.size():
+		var near := Geometry3D.get_closest_point_to_segment(loose[i],a,b)
+		if near.distance_to(loose[i]) < body+float(sizes[i][1])*0.95-0.02: return false
+	return true
+
 func approach(p) -> void:
 	var l = p.landing
 	carry((p.pos-CENTER).normalized())
@@ -134,7 +143,7 @@ func approach(p) -> void:
 		var ahead := 10.0 if k == 0 else 2.4 * sqrt(k)
 		var n := (frame.y*R + forward.rotated(frame.y,k*2.399963)*ahead).normalized()
 		var at := CENTER + n * (radius(n)+feet(p))
-		if not open(at,body+1.0): continue
+		if not open(at,body+1.0) or not clear_path(p.pos,at,body): continue
 		var safe := true
 		for side in [frame.x, -frame.x, frame.z, -frame.z]:
 			if clearance(at+side*body) < feet(p)*0.6: safe = false

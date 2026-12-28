@@ -120,7 +120,7 @@ func _pool(mesh: Mesh, count: int, mat: ShaderMaterial, order: int) -> MultiMesh
 	mm.use_custom_data = true
 	mm.mesh = mesh
 	mm.instance_count = count
-	mm.custom_aabb = AABB(Vector3(-320, -40, -320), Vector3(640, 260, 640))
+	mm.custom_aabb = AABB(Vector3(-550, -550, -550), Vector3(1100, 1100, 1100))
 	mat.render_priority = order
 	place._show_many(mm, mat, self)
 	return mm
@@ -176,6 +176,7 @@ func sing(k: int, loud := 1.0) -> void:
 func note_up(at: Vector3, note: int, strong := 1.0, wait := 0.0) -> void:
 	var c := colour(note)
 	var drift := Vector3(rng.randf_range(-0.35, 0.35), rng.randf_range(1.5, 2.1) * (0.5 if still() else 1.0), rng.randf_range(-0.35, 0.35))
+	drift = Basis(Quaternion(Vector3.UP,(at-Vector3(0,World.MOON_Y,0)).normalized()))*drift
 	glyph_mm.set_instance_transform(_g, Transform3D(Basis(Vector3(rng.randf_range(1.35, 1.75), clock + wait, rng.randf_range(3.0, 3.8)), drift, Vector3(rng.randi() % 3, rng.randf(), 0)), at))
 	glyph_mm.set_instance_custom_data(_g, Color(c.r, c.g, c.b, clampf(0.45 + 0.55 * strong, 0.0, 1.0)))
 	_g = (_g + 1) % GLYPHS
@@ -364,7 +365,7 @@ func _over_craters(dt: float, at: Vector3) -> void:
 		if _crater_rest[k] > 0.0 or Vector2(at.x - c[0], at.z - c[1]).length() > float(c[2]) * 0.75:
 			continue
 		var low: float = place.world.height_at(c[0], c[1])
-		if at.y - low > 15.0:
+		if absf(at.y - low) > 15.0:
 			continue
 		_crater_rest[k] = 16.0
 		seen.crater += 1
