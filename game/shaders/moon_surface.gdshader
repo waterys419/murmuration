@@ -49,12 +49,14 @@ vec4 record_at(int i) {
 	return texelFetch(craters, ivec2(i % 512, i / 512), 0);
 }
 
-vec3 bowls(vec3 up, float footprint, inout vec3 normal) {
+vec3 bowls(vec3 up, float footprint, inout vec3 normal, out float old_dust) {
 	vec3 p = up * 160.0;
 	ivec3 cell = ivec3(floor(p / 11.0)) + ivec3(16);
 	vec2 entry = record_at(cell.x + 32 * cell.y + 1024 * cell.z).xy;
 	vec3 wall = vec3(0.0);
 	vec3 shade = vec3(0.0);
+	old_dust = 1.0;
+	// The atlas preserves impact order in every cell, oldest first.
 	for (int i = 0; i < int(entry.y); i++) {
 		vec4 strike = record_at(int(entry.x) + i);
 		vec3 delta = p - strike.xyz;
@@ -69,13 +71,20 @@ vec3 bowls(vec3 up, float footprint, inout vec3 normal) {
 		float skirt = smoothstep(0.96, 1.045, k) * (1.0 - smoothstep(1.045, 1.24, k));
 		float lip = 1.0 - smoothstep(0.018, 0.105, abs(k - 0.988));
 		float floor_k = 1.0 - smoothstep(0.33, 0.96, k);
+		float keep = 1.0 - visible * (1.0 - smoothstep(1.0, 1.15, k));
+		wall *= keep;
+		shade *= keep;
+		old_dust *= keep;
 		wall += outwards * (0.62 * skirt - 1.08 * inside) * visible;
 		// Keep the relief legible on the unlit side, with a directional
 		// blue bounce and a little luminous mineral on selected rims.
 		float side = dot(outwards, normalize(sun_dir + vec3(-0.16,0.18,-0.38)));
 		shade.x = max(shade.x, (0.44 * floor_k + inside * (0.23 + 0.27 * side)) * visible);
 		shade.y += (lip * (0.36 + 0.22 * side) + inside * max(-side, 0.0) * 0.45) * visible;
-		if (strike.w < 0.0) { shade.z += (lip + inside * 0.14) * visible; }
+		if (strike.w < 0.0 && k < 1.1) {
+			float mineral = noise3(p * 0.39) + 0.27 * noise3(p * 1.6);
+			shade.z += (lip + inside * 0.14) * visible * smoothstep(0.48, 0.79, mineral);
+		}
 	}
 	normal = normalize(normal + wall);
 	return min(shade, vec3(1.0));
@@ -138,7 +147,8 @@ void fragment() {
 		dark += shadow * 0.28 * close_k * fine;
 		n = normalize(n - close_k * (tilt.x * east + tilt.y * north));
 	}
-	vec3 impact = bowls(up, length(fwidth(up)) * 160.0, n);
+	float old_dust;
+	vec3 impact = bowls(up, length(fwidth(up)) * 160.0, n, old_dust);
 	// dark old seas, pale highlands, and bright dust thrown out by the youngest craters
 	vec3 q3 = at * 0.017;
 	float seas = noise3(q3) * 0.55 + noise3(q3 * 2.3 + 9.0) * 0.3 + noise3(q3 * 6.1) * 0.15;
@@ -167,7 +177,7 @@ void fragment() {
 		lit = mix(lit, lee * (1.0 - dark * 0.65), UV.x);
 	}
 	// Young rims and long, broken ejecta rays pick up the local light.
-	lit += UV.y * (lit * 0.86 + vec3(0.042,0.053,0.072));
+	lit += old_dust * UV.y * (lit * 0.86 + vec3(0.042,0.053,0.072));
 	lit *= 1.0 - impact.x;
 	lit += impact.y * (lit * 0.70 + vec3(0.085, 0.107, 0.145));
 	lit += impact.z * UV.x * vec3(0.095,0.63,0.72) * glow_scale;
