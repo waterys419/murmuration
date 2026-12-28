@@ -68,13 +68,6 @@ void sky() {
 		points += star_layer(d.zxy, 120.0, 0.984, 0.095) * 1.1;
 		points += star_layer(d.yzx, 46.0, 0.989, 0.055) * 2.2;
 		points += star_layer(d.yxz, 330.0, 0.95 - 0.12 * band, 0.16) * (0.28 + 0.8 * cloud);
-		// The second veil comes into view as the observer crosses the
-		// equator. Stars stay fixed in space even during a vertical climb.
-		float lee = smoothstep(0.0, 0.65, -normalize(POSITION - vec3(0.0, -142.0, 0.0)).y);
-		if (lee > 0.0) {
-			col *= mix(vec3(1.0), vec3(0.66, 0.62, 0.83), lee);
-			points += star_layer(d.xzy, 245.0, 0.958, 0.13) * (0.52 * lee);
-		}
 		col += points * stars;
 	}
 	float sd = max(dot(d, normalize(sun_dir)), 0.0);
