@@ -49,6 +49,14 @@ var relief_tex: ImageTexture
 var moon_mesh: ArrayMesh
 var far: Node3D
 var impacts := preload("res://moon_impacts.gd").new()
+# The cap is no longer a height grid with monotonically increasing xz
+# radii. Legacy vertical queries use the same triangles as radial flight.
+class CapGround extends Ground:
+	func height(x: float,z: float) -> float:
+		var y := support(Vector3(x,0,z))
+		return y if is_finite(y) else water
+
+var cap_ground: CapGround
 var surface_grid := []
 var land_tris := PackedVector3Array()
 var sheet_mesh: ArrayMesh
@@ -198,6 +206,7 @@ func relief_at(x: float, z: float) -> float:
 
 
 func height_at(x: float, z: float) -> float:
+	if cap_ground != null: return cap_ground.height(x,z)
 	return round_height(x * x + z * z) + relief_at(x, z)
 
 
@@ -846,15 +855,15 @@ func _ship(t: RefCounted, long: float, half: float, from: float, to: float, brok
 # ---------------------------------------------------------------- what you can bump into and land on
 
 func build_ground() -> Ground:
-	var g := Ground.new(HALF, LIMIT, CEILING)
+	var g := CapGround.new(HALF, LIMIT, CEILING)
 	g.water = -40.0
-	g.add_surface(surface_grid)
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = land_tris
 	var firm := ArrayMesh.new()
 	firm.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	g.set_landing_mesh(firm)
+	cap_ground = g
 	# the crater rims are good places to sit
 	for c in CRATERS:
 		for k in 10:

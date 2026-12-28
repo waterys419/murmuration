@@ -13,6 +13,7 @@ var _sites := [Vector3(1,-0.52,0.3).normalized(), Vector3(-0.35,-0.72,-1).normal
 var _cap: RefCounted
 var cap_mesh: TriangleMesh
 var _grid := PackedVector3Array()
+var crest := R
 var _tint := PackedVector2Array()
 var _parts := []
 var _solids := []
@@ -111,7 +112,11 @@ func _at(j: int, i: int) -> Vector3:
 # Intersect the actual triangle. Between meridians the row is a chord,
 # so undo its foreshortening before selecting the row. No pole singularity.
 func height(dir: Vector3) -> float:
-	if dir.y > cos(SEAM):
+	var a := atan2(dir.z,dir.x)
+	var i := floori(a / DA)
+	var flat := Vector2(dir.x,dir.z).length() * cos(a - (i+0.5)*DA) / cos(0.5*DA)
+	# Project against the polygonal boundary, not its circumscribed circle.
+	if flat < tan(SEAM)*dir.y-0.000001:
 		if cap_mesh == null:
 			cap_mesh = TriangleMesh.new()
 			cap_mesh.create_from_faces(_cap.land_tris)
@@ -123,11 +128,8 @@ func height(dir: Vector3) -> float:
 			var across := Vector3(-dir.z,0,dir.x).normalized() if absf(dir.y) < 1.0 else Vector3.RIGHT
 			hit = cap_mesh.intersect_ray(CENTRE + dir * 205.0 + across * 0.001, -dir)
 		if not hit.is_empty(): return (hit.position as Vector3).distance_to(CENTRE) - R
-		return _cap.relief_at(dir.x*R,dir.z*R) * dir.y
+		return _cap.relief_at(dir.x*R,dir.z*R) * dir.y + _cap.impacts.sample_at(dir).x
 	if dir.y <= -1.0 and dir.x == 0.0 and dir.z == 0.0: return -4.0
-	var a := atan2(dir.z,dir.x)
-	var i := floori(a / DA)
-	var flat := Vector2(dir.x,dir.z).length() * cos(a - (i+0.5)*DA) / cos(0.5*DA)
 	var j := clampi(floori((atan2(flat,dir.y)-SEAM)/DP),0,ROWS-1)
 	var p := _at(j,i)
 	var b := _at(j+1,i)
@@ -164,6 +166,7 @@ func _patch(row: int, col: int) -> void:
 			var a := y*27+x
 			idx.append_array([a,a+27,a+1])
 			if j < ROWS-1: idx.append_array([a+1,a+27,a+28])
+	crest = maxf(crest,outer)
 	var mesh: ArrayMesh = _cap._mesh(v,normals,idx,tint)
 	var part := MeshInstance3D.new()
 	part.mesh = mesh

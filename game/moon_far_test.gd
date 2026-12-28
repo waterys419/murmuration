@@ -34,6 +34,7 @@ func _initialize() -> void:
 	var side := Far.new()
 	side.build(w)
 	side.dress(null,null)
+	_border(w,side)
 	var faces := w.land_tris.duplicate()
 	var worst := 0.0
 	var lo := 200.0
@@ -118,3 +119,44 @@ func _visits(side: Far) -> void:
 		side.reset()
 		check(not side._memory.visible,"secret resets")
 	v.free()
+
+
+# Compare adjacent meridians on five rings. The shared shader mixes basalt
+# using UV.x and brightens ejecta with UV.y. Measure the actual mesh inputs.
+func _border(w: World,side: Far) -> void:
+	var cap := w.moon_mesh.surface_get_arrays(0)
+	var rows := w.surface_grid.size()
+	var cap_uv: PackedVector2Array = cap[Mesh.ARRAY_TEX_UV]
+	var cap_n: PackedVector3Array = cap[Mesh.ARRAY_NORMAL]
+	var lee := []
+	for k in 8:
+		lee.append(side._parts[k][0].mesh.surface_get_arrays(0))
+	var rough := []
+	var tint := []
+	for row in [-2,-1,0,2,4]:
+		var heights := PackedFloat32Array()
+		var sum := 0.0
+		for i in Far.N:
+			var a := (rows-1+mini(row,0))*(Far.N+1)+i
+			var patch: Array = lee[i/26]
+			var b := maxi(row,0)*27+i%26
+			if row == 0:
+				check(cap_n[a].distance_to(patch[Mesh.ARRAY_NORMAL][b])<0.001,"continuous normal")
+				check(cap_uv[a].distance_to(patch[Mesh.ARRAY_TEX_UV][b])<0.001,"continuous colour")
+				var middle := (side._at(0,i)+side._at(0,i+1))*0.5
+				check(absf(side.height(middle.normalized())+Far.R-middle.length())<0.004,"edge midpoint")
+			var p: Vector3 = cap[Mesh.ARRAY_VERTEX][a]-Far.CENTRE if row<=0 else patch[Mesh.ARRAY_VERTEX][b]
+			var uv: Vector2 = cap_uv[a] if row<=0 else patch[Mesh.ARRAY_TEX_UV][b]
+			heights.append(p.length())
+			sum += uv.x
+		var energy := 0.0
+		for i in Far.N:
+			energy += pow(heights[i]-heights[i-1],2)
+		rough.append(sqrt(energy/Far.N))
+		tint.append(sum/Far.N)
+	print("border height RMS ",rough," basalt ",tint)
+	var adjacent: float = (rough[1]+rough[3])*0.5
+	check(rough[2]>0.35 and rough[2]>adjacent*0.65 and rough[2]<adjacent*1.55,"no smooth belt or ridge")
+	check(absf(tint[2]-(tint[1]+tint[3])*0.5)<0.045,"no colour stripe")
+	for i in 4:
+		check(absf(tint[i+1]-tint[i])<0.13,"gradual transition")
