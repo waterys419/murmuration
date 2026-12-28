@@ -482,14 +482,18 @@ func _run() -> void:
 		_p("west tests done; failures=%d" % failures)
 		get_tree().quit(1 if failures > 0 else 0)
 		return
-	if "--roundtest" in OS.get_cmdline_user_args():
-		load("res://round_test.gd").new().run(self)
+	var comet := "--cometest" in OS.get_cmdline_user_args()
+	if comet or "--roundtest" in OS.get_cmdline_user_args():
+		if comet:
+			await load("res://comet_test.gd").new().run(self)
+		else:
+			load("res://round_test.gd").new().run(self)
 		m.stop_flying()
 		m.set_place(m.MARSH)
 		m.music.stop()
 		m.place_music.stop()
 		await _wait(0.4)
-		_p("round tests done; failures=%d" % failures)
+		_p("%s tests done; failures=%d" % ["comet" if comet else "round",failures])
 		get_tree().quit(int(failures > 0))
 		return
 	if "--moontest" in OS.get_cmdline_user_args():

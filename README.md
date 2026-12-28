@@ -36,6 +36,8 @@ The menu's second row of places is made just for resting:
   colour of that note and lets small glowing notes float up. From further away a soft shimmer shows
   which ones can sing. All the notes go together, in any order, and they are tuned to Golden Hour.
   The star leaves a living trail that curls when it turns and grows longer when it flies faster.
+  The ice comet grows a trail of blue fire in a dive. Its impacts leave little gardens of singing ice
+  for the rest of the visit. Fly close to play them, or use L for a soft landing.
   There are small surprises all round: some want you to fly through them, some to fly low, and some
   to come right up close.
 
@@ -131,5 +133,6 @@ Run the checks headless from the `game` folder:
 godot --headless --path . -- --selftest
 godot --headless --path . -- --westtest
 godot --headless --path . -- --moontest
+godot --headless --path . -- --cometest
 godot --headless --path . -- --edgetest
 ```

@@ -225,7 +225,7 @@ var clips: Node
 func _ready() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	Engine.max_fps = 60
-	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest", "--roundtest"]:
+	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest", "--roundtest", "--cometest"]:
 		test_mode = test_mode or flag in OS.get_cmdline_user_args()
 	if test_mode:
 		settings_path = "user://selftest_settings.cfg"
@@ -1378,6 +1378,7 @@ func _land_button() -> void:
 		_show_fly_hint()
 		return
 	var was_air := pilot.landing.state == pilot.landing.AIR
+	if pilot.mode == Pilot.ICE_COMET: moon.garden.reset()
 	pilot.landing.toggle(pilot, grounds[place])
 	if was_air and pilot.landing.state == pilot.landing.AIR and (calm.is_calm(place) or moon.here):
 		_say(calm.nowhere_to_land(), 0.0)
