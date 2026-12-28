@@ -4,6 +4,7 @@ render_mode unshaded, fog_disabled;
 // throws their shadows; ever smaller pits are added as you come close.
 #include "res://shaders/moon_light.gdshaderinc"
 uniform sampler2D relief : filter_linear, repeat_disable;
+uniform sampler2D craters : filter_nearest, repeat_disable;
 uniform float crystal_glow = 0.0;  // how brightly the middle crater is lit from its crystals
 varying vec3 at;
 varying vec3 round_n;
@@ -40,6 +41,44 @@ vec2 pits(vec2 p, float cell, float seed, out float floor_dark) {
 		}
 	}
 	return lean;
+}
+
+// Only a handful of strikes overlap each cell. Always evaluate the
+// circular profile on the sphere itself, including across mesh boundaries.
+vec4 record_at(int i) {
+	return texelFetch(craters, ivec2(i % 512, i / 512), 0);
+}
+
+vec3 bowls(vec3 up, float footprint, inout vec3 normal) {
+	vec3 p = up * 160.0;
+	ivec3 cell = ivec3(floor(p / 11.0)) + ivec3(16);
+	vec2 entry = record_at(cell.x + 32 * cell.y + 1024 * cell.z).xy;
+	vec3 wall = vec3(0.0);
+	vec3 shade = vec3(0.0);
+	for (int i = 0; i < int(entry.y); i++) {
+		vec4 strike = record_at(int(entry.x) + i);
+		vec3 delta = p - strike.xyz;
+		float radius = abs(strike.w);
+		float k = length(delta) / radius;
+		if (k >= 1.24) { continue; }
+		float visible = 1.0 - smoothstep(0.24, 0.74, footprint / radius);
+		vec3 outwards = delta - up * dot(up, delta);
+		outwards /= max(length(outwards), 0.001);
+		// The inner slope faces the centre. The outer skirt faces away.
+		float inside = smoothstep(0.22, 0.86, k) * (1.0 - smoothstep(0.86, 1.0, k));
+		float skirt = smoothstep(0.96, 1.045, k) * (1.0 - smoothstep(1.045, 1.24, k));
+		float lip = 1.0 - smoothstep(0.018, 0.105, abs(k - 0.988));
+		float floor_k = 1.0 - smoothstep(0.33, 0.96, k);
+		wall += outwards * (0.62 * skirt - 1.08 * inside) * visible;
+		// Keep the relief legible on the unlit side, with a directional
+		// blue bounce and a little luminous mineral on selected rims.
+		float side = dot(outwards, normalize(sun_dir + vec3(-0.16,0.18,-0.38)));
+		shade.x = max(shade.x, (0.44 * floor_k + inside * (0.23 + 0.27 * side)) * visible);
+		shade.y += (lip * (0.36 + 0.22 * side) + inside * max(-side, 0.0) * 0.45) * visible;
+		if (strike.w < 0.0) { shade.z += (lip + inside * 0.14) * visible; }
+	}
+	normal = normalize(normal + wall);
+	return min(shade, vec3(1.0));
 }
 
 void fragment() {
@@ -84,6 +123,22 @@ void fragment() {
 		}
 		sunlit = mix(1.0, smoothstep(0.0, 1.0, clamp(sunlit, 0.0, 1.0)), cap);
 	}
+	vec3 up = normalize(at - vec3(0.0, -142.0, 0.0));
+	// Stereographic coordinates preserve circles right down to the pole.
+	float close_k = (1.0 - cap) * (1.0 - smoothstep(55.0, 165.0, dist));
+	if (close_k > 0.0) {
+		vec2 q = up.xz / max(1.0 - up.y, 0.001);
+		vec3 east = vec3(1.0, q.x, 0.0) - up * q.x;
+		vec3 north = vec3(0.0, q.y, 1.0) - up * q.y;
+		float shadow;
+		vec2 tilt = pits(q * 320.0, 8.0, 23.0, shadow) * 0.68;
+		dark += shadow * 0.36 * close_k;
+		float fine = 1.0 - smoothstep(14.0, 62.0, dist);
+		tilt += pits(q * 320.0, 2.4, 10.0, shadow) * 0.46 * fine;
+		dark += shadow * 0.28 * close_k * fine;
+		n = normalize(n - close_k * (tilt.x * east + tilt.y * north));
+	}
+	vec3 impact = bowls(up, length(fwidth(up)) * 160.0, n);
 	// dark old seas, pale highlands, and bright dust thrown out by the youngest craters
 	vec3 q3 = at * 0.017;
 	float seas = noise3(q3) * 0.55 + noise3(q3 * 2.3 + 9.0) * 0.3 + noise3(q3 * 6.1) * 0.15;
@@ -109,9 +164,12 @@ void fragment() {
 		vec3 dusk = mix(vec3(0.032,0.065,0.15),vec3(0.25,0.105,0.23),smoothstep(-3.0,8.0,depth + seas * 3.0));
 		vec3 lee = dusk * (0.56 + 0.6 * grain) * (0.52 + 0.46 * all_light(at,n,1.0));
 		lee += vec3(0.02,0.29,0.33) * glow_scale * (0.12 + 0.88 * line) * (1.0 - smoothstep(-5.0,2.0,depth));
-		lit = mix(lit, lee, UV.x);
+		lit = mix(lit, lee * (1.0 - dark * 0.65), UV.x);
 	}
 	// Young rims and long, broken ejecta rays pick up the local light.
 	lit += UV.y * (lit * 0.86 + vec3(0.042,0.053,0.072));
+	lit *= 1.0 - impact.x;
+	lit += impact.y * (lit * 0.70 + vec3(0.085, 0.107, 0.145));
+	lit += impact.z * UV.x * vec3(0.095,0.63,0.72) * glow_scale;
 	ALBEDO = lit;
 }

@@ -156,6 +156,7 @@ func build(main: Node3D) -> void:
 	wreck_mat.shader = preload("res://shaders/moon_wreck.gdshader")
 	lit = [land_mat, earth_mat, ring_mat, boulder_mat, sheet_mat, nebula_mat, crystal_mat, aurora_mat, wreck_mat]
 	land_mat.set_shader_parameter("relief", world.relief_tex)
+	land_mat.set_shader_parameter("craters",world.impacts.atlas)
 	_show(world.moon_mesh, land_mat)
 	world.far = preload("res://moon_far.gd").new()
 	root.add_child(world.far)

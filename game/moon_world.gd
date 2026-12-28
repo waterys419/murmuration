@@ -81,6 +81,7 @@ var triangles := 0
 func build() -> void:
 	rng.seed = 20261227
 	_relief()
+	impacts.finish()
 	_moon()
 	_sheet()
 	_wrecks()
@@ -136,7 +137,7 @@ func _relief() -> void:
 		for c in CRATERS:
 			if spot.distance_to(Vector2(c[0],c[1])) < c[2]+1.6*r+4: clear = false
 		if clear:
-			_crater(spot.x,spot.y,r,r*0.24,r*0.12)
+			impacts.detail(Vector3(spot.x,sqrt(MOON_R*MOON_R-spot.length_squared()),spot.y)/MOON_R,r)
 			placed += 1
 			if placed == 39: break
 	# a level bed on the hill for the first wreck
