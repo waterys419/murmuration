@@ -159,9 +159,6 @@ func build(main: Node3D) -> void:
 	root.add_child(world.far)
 	world.far.build(world)
 	world.far.dress(land_mat, crystal_mat)
-	# The terrain can also run on its own, before round flight is installed.
-	if "flight" in self:
-		get("flight").far_side = world.far
 	var ball := SphereMesh.new()
 	ball.radius = World.EARTH_R
 	ball.height = World.EARTH_R * 2.0
