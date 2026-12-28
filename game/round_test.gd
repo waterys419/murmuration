@@ -124,6 +124,20 @@ func encounters() -> void:
 	for j in 220: w._secrets(1.0/60)
 	check(w._hover==0,"distant crater stays quiet")
 
+func lee() -> void:
+	if not g.far_side: return
+	var solids: Array = g.far_side.solids()
+	for k in range(2,solids.size(),3):
+		var s: Array = solids[k]
+		var n: Vector3 = s[0]
+		var crown: Vector3 = g.far_side.point(s)
+		start(Pilot.BIRD,n,n.cross(Vector3.UP).normalized(),crown.distance_to(C)+s[2]+0.5)
+		w.slide(1.0/60)
+		check(p.pos.distance_to(crown)>=s[2]+0.899,"crystal crown %d" % k)
+	for spot in g.far_side.perches():
+		check(absf(g.clearance(g.far_side.point(spot)))<0.02,"far ground matches perch")
+	t._p("round lee: %d crowns, %d perches" % [solids.size()/3,g.far_side.perches().size()])
+
 func controls() -> void:
 	m.fly_override = {}
 	var dt := 1.0/60
@@ -179,6 +193,7 @@ func run(test: Node) -> void:
 	landings()
 	encounters()
 	horizon()
+	lee()
 	controls()
 	if "--land" in OS.get_cmdline_user_args(): return
 	for kind in ALL:
@@ -196,6 +211,7 @@ func endurance() -> void:
 	last.resize(count)
 	var low := INF
 	var farthest := 0.0
+	var separation := 0.0
 	var stuck := 0
 	var seconds := 3600 if "--hour" in OS.get_cmdline_user_args() else 600
 	for j in 30*seconds:
@@ -205,7 +221,9 @@ func endurance() -> void:
 		var x: PackedFloat32Array = f.px
 		var y: PackedFloat32Array = f.py
 		var z: PackedFloat32Array = f.pz
-		var offset: float = g.rise-C.y
+		var sky: Transform3D = m.flock_inst.transform
+		var offset := (sky.origin-C).dot(sky.basis.y)
+		separation = maxf(separation,(sky*f.center).distance_to(p.pos))
 		var sample := j%90 == 0
 		for i in count:
 			low = minf(low,y[i]+offset)
@@ -218,5 +236,7 @@ func endurance() -> void:
 				if j>0 and at.distance_squared_to(last[i])<0.0001: stuck += 1
 				last[i] = at
 		if j%1800==0: t._p("flock %ds low %.2f crest %.2f spread %.1f stuck %d" % [j/30,low,g.crest,farthest,stuck])
+	t._p("maximum distance to flock centre %.1f m" % separation)
+	check(separation<135,"flock follows the flyer")
 	check(f.n==count and low>g.crest+3 and stuck==0 and farthest<230,"flock bounds")
 	t._p("flock %ds %d groups complete" % [seconds,count])
