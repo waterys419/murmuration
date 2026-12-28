@@ -735,6 +735,8 @@ func apply_sky(p: Dictionary, night: float) -> void:
 	sky_mat.set_shader_parameter("sun_col", p.sun)
 	var tint: Color = p.tint * (1.0 - night * 0.5)
 	sky_mat.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b) * 0.12 * glow)
+	var lee := smoothstep(0.0,0.65,-(m.cam.global_position-flight.CENTER).normalized().y)
+	sky_mat.set_shader_parameter("lee",lee)
 	sky_mat.set_shader_parameter("stars", float(p.stars) * (1.0 + night * 0.2) * lerpf(0.75, 1.0, (glow - 0.45) / 0.55))
 	sky_mat.set_shader_parameter("river", 0.22 * (0.55 if m.moon_less_glow else 1.0) * lerpf(1.0, 1.25, night))
 	sky_mat.set_shader_parameter("clock", clock if not still() else clock * 0.3)

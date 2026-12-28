@@ -13,10 +13,14 @@ var elevation := 0.0
 var distance := 0.0
 
 func radius(n: Vector3) -> float:
-	if n.y > 0.248:
-		var hit := cap.intersect_ray(CENTER + n * 205.0, -n)
-		if not hit.is_empty(): return (hit.position as Vector3).distance_to(CENTER)
 	if far_side != null: return R + far_side.height(n)
+	if n.y > 0.248:
+		var origin := CENTER+n*205
+		var hit := cap.intersect_ray(origin,-n)
+		# On an exact triangle edge the two tests can both round outwards.
+		if hit.is_empty():
+			hit = cap.intersect_ray(origin+Vector3(0.001,0,0.001),-n)
+		if not hit.is_empty(): return (hit.position as Vector3).distance_to(CENTER)
 	return R
 
 func clearance(at: Vector3) -> float:

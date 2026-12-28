@@ -55,6 +55,8 @@ vec3 all_light(vec3 p, vec3 n, float sunlit) {
 	vec3 l = sun_light * max(dot(n, sun_dir), 0.0) * sunlit;
 	l += earth_light * (dot(n, EARTH_DIR) * 0.5 + 0.5);
 	l += space_light;
+	// Cold reflected light on the underside of the Moon and its loose stones.
+	l += vec3(0.042, 0.085, 0.16) * (1.0 - smoothstep(-290.0, -108.0, p.y));
 	return l + star_on(p, n);
 }
 

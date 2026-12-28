@@ -89,6 +89,22 @@ func landings() -> void:
 		check(p.landing.state == p.landing.AIR and g.clearance(p.pos)>3,"takeoff %d" % i)
 	t._p("round landings: 20")
 
+func horizon() -> void:
+	# Track the centre of Earth for a north/south circuit, then test the
+	# line from below the ring plane out past the limb.
+	var seen := true
+	var crossings := 0
+	for j in 361:
+		var eye := C+Vector3.UP.rotated(Vector3.RIGHT,deg_to_rad(j))*190
+		var near := Geometry3D.get_closest_point_to_segment(C,eye,w.earth.position)
+		var clear: bool = near.distance_to(C)>g.radius((near-C).normalized())
+		if clear != seen: crossings += 1
+		seen = clear
+	check(crossings==2 and seen,"Earth sets and rises")
+	var ring := Vector3(210,w.World.RING_Y,0)
+	var below := C+Vector3(305,-115,0)
+	check(below.distance_to(C)<g.OUTER and Geometry3D.get_closest_point_to_segment(C,below,ring).distance_to(C)>g.crest,"outer orbit sees underside of rings")
+
 func encounters() -> void:
 	var i: int = w.stone_at.size()-1
 	var at: Vector3 = w.stone_at[i]
@@ -122,6 +138,7 @@ func run(test: Node) -> void:
 		return
 	landings()
 	encounters()
+	horizon()
 	if "--land" in OS.get_cmdline_user_args(): return
 	for kind in ALL:
 		for fps in [60,30]: laps(kind,fps)
