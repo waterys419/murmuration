@@ -94,31 +94,62 @@ vec3 bowls(vec3 up, float footprint, inout vec3 normal, out float old_dust) {
 uniform int ice_count = 0;
 uniform vec4 ice_marks[13];
 uniform vec4 ice_state[13];
-vec3 frozen(vec3 up, vec3 lit) {
+// Measure distance to broken radial cuts in the tangent plane. Each sector
+// has its own offset and fork point. The first and last sectors wrap together.
+float fractures(vec3 v, vec3 axis, float k, float frost, float pixel) {
+	vec3 east = normalize(cross(axis, abs(axis.y) < 0.9 ? vec3(0.0,1.0,0.0) : vec3(1.0,0.0,0.0)));
+	vec2 xy = vec2(dot(v,east),dot(v,cross(axis,east)));
+	if (dot(xy,xy) < 0.00001) { return 0.0; }
+	float sector = atan(xy.y,xy.x) * (11.0 / 6.2831853) + 5.5;
+	float seed = hash12(vec2(floor(sector),axis.z * 93.0));
+	float cut = fract(sector) - 0.5 + (seed-0.5)*0.38;
+	cut += 0.20*(frost-0.5) + 0.13*(noise3(v*2.4)-0.5) + 0.065*sin(seed*60.0+k*12.0);
+	float fork = k - 0.18 - seed*0.36;
+	float branch = cut + sign(seed-0.5)*fork*0.69;
+	float d = length(xy)*0.5712;
+	float width = mix(0.059,0.009,smoothstep(0.0,0.87,k));
+	float line = 1.0-smoothstep(0.0,width+pixel,abs(cut)*d);
+	float split = 1.0-smoothstep(0.0,width*0.62+pixel,abs(branch)*d);
+	line = max(line,split*smoothstep(0.0,0.02,fork)*(1.0-smoothstep(0.14,0.34,fork)));
+	return line*(1.0-smoothstep(0.47+seed*0.23,0.94,k))*width/(width+pixel);
+}
+
+vec3 frozen(vec3 up, vec3 lit, vec3 ground, float sunlit, float pixel, float lee_mix) {
 	vec3 p = up * 160.0;
 	for (int i = 0; i < ice_count; i++) {
 		vec4 mark = ice_marks[i];
 		vec3 v = p - mark.xyz;
 		float k = length(v) / mark.w;
 		vec3 state = ice_state[i].xyz;
-		if (k > (state.x < 1.2 ? 2.5 : 1.22)) { continue; }
+		if (k > (state.x < 1.2 ? 2.5 : 1.24)) { continue; }
 		float frost = noise3(p * 0.76);
 		float ring = abs(k - 2.0 * state.x + frost * 0.08);
 		vec3 dust = vec3(0.51,0.92,1.0) * (0.36 + frost);
-		lit += dust * state.z * glow_scale * ((1.0 - smoothstep(0.01,0.15,ring)) * (1.0-smoothstep(0.2,1.2,state.x))
-				+ (1.0-smoothstep(0.0,0.23,state.x)) * (1.0-smoothstep(0.0,1.6,k)));
-		if (k >= 1.22) { continue; }
-		vec3 radial = v / max(length(v),0.001);
-		float side = dot(radial,sun_dir);
-		float inside = smoothstep(0.24,0.85,k)*(1.0-smoothstep(0.85,1.0,k));
-		float lip = 1.0-smoothstep(0.01,0.115,abs(k-0.99));
-		vec3 ice = vec3(0.04,0.12,0.26)*(0.66+frost) + vec3(0.15,0.39,0.55)*inside*(0.76-side);
-		ice += dust * lip * (0.63 + 0.38 * side);
-		vec3 q = abs(fract(v * 0.34 + 0.19*noise3(p*2.6) + 0.32*frost) - 0.5);
-		float seam = min(q.x,min(q.y,q.z));
-		ice += glow_scale * vec3(0.25,0.97,1.45) * (1.0-smoothstep(0.002,0.031,seam))
-				* (1.0-smoothstep(0.68,0.96,k))*smoothstep(0.23,0.66,frost);
-		lit = mix(lit, ice, (1.0-smoothstep(1.0,1.22,k))*state.y*smoothstep(0.0,0.18,state.x));
+		float flash = (1.0-smoothstep(0.01,0.15,ring)) * (1.0-smoothstep(0.2,1.2,state.x))
+				+ (1.0-smoothstep(0.0,0.23,state.x)) * (1.0-smoothstep(0.0,1.6,k));
+		if (k < 1.24) {
+			// Match the inner slope and outer skirt of the atlas bowls.
+			vec3 radial = v - up*dot(up,v);
+			radial /= max(length(radial),0.001);
+			float inside = smoothstep(0.22,0.86,k)*(1.0-smoothstep(0.86,1.0,k));
+			float skirt = smoothstep(0.96,1.045,k)*(1.0-smoothstep(1.045,1.24,k));
+			float lip = 1.0-smoothstep(0.012,0.088,abs(k-0.988));
+			vec3 slope = normalize(up + radial*(0.62*skirt-1.08*inside));
+			float side = dot(radial,normalize(sun_dir+vec3(-0.16,0.18,-0.38)));
+			float floor_k = 1.0-smoothstep(0.30,0.92,k);
+			float pool = 1.0-smoothstep(0.15,0.54,k+(frost-0.5)*0.21);
+			vec3 soil = mix(ground,vec3(0.19,0.14,0.26)*(0.7+0.6*frost),lee_mix);
+			soil = mix(soil,vec3(0.53,0.63,0.75),0.12+0.20*frost);
+			soil = mix(soil,vec3(0.04,0.19,0.34)*(0.44+frost),pool);
+			vec3 bowl = soil * all_light(at,slope,sunlit);
+			bowl *= 1.0 - 0.46*floor_k - inside*(0.20+0.30*side);
+			bowl += (bowl+vec3(0.08,0.10,0.15)) * (lip*(0.42+0.35*side) + inside*max(-side,0.0)*0.52);
+			float heat = (1.0-smoothstep(0.15,3.0,state.x))*state.z;
+			float glass = fractures(v,mark.xyz/160.0,k,frost,pixel);
+			bowl += glow_scale * vec3(0.28,0.79,1.0) * (glass*(0.48+2.15*heat) + pool*(0.045+0.21*heat));
+			lit = mix(lit,bowl,(1.0-smoothstep(1.0,1.24,k))*state.y*smoothstep(0.0,0.18,state.x));
+		}
+		lit += dust * state.z * glow_scale * flash;
 	}
 	return lit;
 }
@@ -181,7 +212,8 @@ void fragment() {
 		n = normalize(n - close_k * (tilt.x * east + tilt.y * north));
 	}
 	float old_dust;
-	vec3 impact = bowls(up, length(fwidth(up)) * 160.0, n, old_dust);
+	float footprint = length(fwidth(up)) * 160.0;
+	vec3 impact = bowls(up, footprint, n, old_dust);
 	// dark old seas, pale highlands, and bright dust thrown out by the youngest craters
 	vec3 q3 = at * 0.017;
 	float seas = noise3(q3) * 0.55 + noise3(q3 * 2.3 + 9.0) * 0.3 + noise3(q3 * 6.1) * 0.15;
@@ -214,5 +246,5 @@ void fragment() {
 	lit *= 1.0 - impact.x;
 	lit += impact.y * (lit * 0.70 + vec3(0.085, 0.107, 0.145));
 	lit += impact.z * UV.x * vec3(0.095,0.63,0.72) * glow_scale;
-	ALBEDO = frozen(up,lit);
+	ALBEDO = frozen(up,lit,ground,sunlit,footprint*0.55,UV.x);
 }
