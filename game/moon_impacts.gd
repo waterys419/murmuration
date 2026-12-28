@@ -4,28 +4,59 @@ extends RefCounted
 const R := 160.0
 const SEAM := asin(155.0/R)
 const DP := (PI-SEAM)/112
+const SITES := [Vector3(1,-0.52,0.3),Vector3(-0.35,-0.72,-1),Vector3(-1,-0.42,0.85)]
 var noise := FastNoiseLite.new()
-var bowls := []
+var bands := {}
 var rim_normals := PackedVector3Array()
+var sites := PackedVector3Array()
 
 func _init() -> void:
 	noise.seed = 613
 	noise.frequency = 0.026
 	noise.fractal_octaves = 3
+	for site: Vector3 in SITES: sites.append(site.normalized())
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2771
+	# Old softened basins. The following strikes cut into their rims.
+	for i in 34:
+		_add(_dir(rng.randf()*TAU,rng.randf_range(-0.91,0.56)),rng.randf_range(13,32),true)
 	# Cross the old join at different angles, leaving some broad uplands.
 	for c in [[0.13,0.25,22.0],[0.72,0.31,15.0],[1.08,0.18,21.0],
 			[1.92,0.26,29.0],[2.66,0.21,12.0],[3.12,0.29,22.0],
 			[3.55,0.17,18.0],[4.38,0.23,25.0],[4.91,0.32,16.0],
-			[5.37,0.20,19.0],[5.87,0.29,11.0]]:
-		var xz := sqrt(1.0-c[1]*c[1])
-		bowls.append([Vector3(xz*cos(c[0]),c[1],xz*sin(c[0]))*R,c[2]])
+			[5.37,0.20,19.0],[5.87,0.29,11.0],[0.53,0.49,24.0],
+			[2.72,0.51,27.0],[5.8,-0.5,32.0],[1.28,-0.54,26.0],
+			[3.5,-0.68,25.0],[4.01,0.47,17.0],[2.18,-0.09,19.0]]:
+		_add(_dir(c[0],c[1]),c[2],false)
+	# Small secondary impacts in uneven fields and tapering chains.
+	for i in 124:
+		var d := _dir(rng.randf()*TAU,rng.randf_range(-0.96,0.63))
+		if noise.get_noise_3dv(d*70) < -0.23: continue
+		_add(d,lerpf(5,14,pow(rng.randf(),1.8)),false)
+	for chain in [[0.27,0.05,0.65],[1.43,0.53,-0.4],[3.05,-0.22,0.27],
+			[4.84,0.03,-0.6],[5.5,-0.68,0.76],[2.42,-0.68,-0.83]]:
+		var d := _dir(chain[0],chain[1])
+		var way := d.cross(Vector3.UP).normalized().rotated(d,chain[2])
+		for i in 6:
+			_add((d*R+way*(i*12-33)+way.cross(d)*rng.randf_range(-2,2)).normalized(),10.0-i,false)
 
-# Height above the original sphere, and a feathered border between the
-# silver uplands and the blue basalt. Keep the old terrain at both ends.
-func sample_at(d: Vector3) -> Vector2:
+func _dir(angle: float,y: float) -> Vector3:
+	var xz := sqrt(1-y*y)
+	return Vector3(xz*cos(angle),y,xz*sin(angle))
+
+# Bin at build time so mesh generation only visits nearby strikes.
+func _add(d: Vector3,r: float,old: bool) -> void:
+	var reach := r*(3.1 if r>=23 and not old else 1.7)
+	var p := d*R
+	var east := d.cross(Vector3.UP).normalized()
+	for k in range(floori((p.y-reach)/12),floori((p.y+reach)/12)+1):
+		if not bands.has(k): bands[k] = []
+		bands[k].append([p,r,old,reach*reach,east,d.cross(east)])
+
+# Height, basalt blend and ejecta brightness.
+func sample_at(d: Vector3) -> Vector3:
 	var value := _field(d)
 	# Bound the grade where the meridian spacing changes from 5 to 2.6 m.
-	# Keep the relief on the shared row itself and round off steep shoulders.
 	if absf(d.y-cos(SEAM)) < 0.052:
 		var arc := R*absf(acos(d.y)-SEAM)
 		var at := Vector3(d.x,0,d.z).normalized()*sin(SEAM)+Vector3.UP*cos(SEAM)
@@ -34,18 +65,36 @@ func sample_at(d: Vector3) -> Vector2:
 		value.x = clampf(value.x,h-step,h+step)
 	return value
 
-func _field(d: Vector3) -> Vector2:
+func _field(d: Vector3) -> Vector3:
 	var p := d*R
 	var drift := noise.get_noise_3dv(p*0.42)
 	var rock := noise.get_noise_3dv(p)
 	var mix_in := smoothstep(-0.14,0.15,d.y+0.08*drift)*(1.0-smoothstep(0.41,0.65,d.y+0.08*drift))
 	var h := (rock*6.2+drift*4.0+noise.get_noise_3dv(p*2.7)*1.15)*mix_in
-	for c in bowls:
-		var r: float = c[1]
-		var dist := p.distance_squared_to(c[0])
-		if dist > 2.56*r*r: continue
-		var t := sqrt(dist)/r + rock*0.065
-		var wall := (t-1.0)/0.23
-		h = h*lerpf(0.25,1.0,smoothstep(0.46,1.15,t)) + r*(0.097*exp(-wall*wall)-0.175*(1.0-smoothstep(0.33,0.98,t)))
+	var paint := 0.0
+	var free := (1.0-smoothstep(0.55,0.66,d.y))*smoothstep(34,48,d.distance_to(Vector3.DOWN)*R)
+	for site in sites:
+		free *= smoothstep(61,84,d.distance_to(site)*R)
+	var base := h
+	if free > 0:
+		for c in bands.get(floori(p.y/12),[]):
+			var off: Vector3 = p-c[0]
+			if off.length_squared()>c[3]: continue
+			var r: float = c[1]
+			var t := off.length()/r + rock*0.065
+			var old: bool = c[2]
+			if t<1.7:
+				var wall := (t-1.0)/(0.34 if old else 0.235)
+				var bowl := 1.0-smoothstep(0.33,0.98,t)
+				h *= 1.0-0.75*bowl
+				h += r*(0.095*exp(-wall*wall)-0.165*bowl)*(0.47 if old else 1.0)
+				paint *= 1.0-bowl
+				if not old: paint += exp(-wall*wall)*0.28
+			if not old and r>=23:
+				h += 0.15*r*(1.0-smoothstep(0.04,0.32,t))
+				if t>0.85:
+					var a := atan2(off.dot(c[4]),off.dot(c[5]))
+					var ray := pow(absf(sin(9*a+sin(5*a)+0.36*rock)),5.0)
+					paint += ray*smoothstep(0.85,1.1,t)*(1.0-smoothstep(1.1,3.05,t))
 	var colour := 1.0-smoothstep(-0.19,0.50,d.y+drift*0.42+rock*0.18)
-	return Vector2(h,colour)
+	return Vector3(lerpf(base,maxf(h,-6.0),free),colour,minf(paint*free,1.0))

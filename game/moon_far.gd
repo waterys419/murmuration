@@ -50,8 +50,8 @@ func build(world: RefCounted) -> void:
 	for j in ROWS + 1:
 		for i in N:
 			var d := _dir(SEAM+DP*j,i*DA)
-			var detail: Vector2 = world.impacts.sample_at(d)
-			_tint.append(Vector2(detail.y,0))
+			var detail: Vector3 = world.impacts.sample_at(d)
+			_tint.append(Vector2(detail.y,detail.z))
 			if j == 0:
 				_grid.append(world.surface_grid.back()[i] - CENTRE)
 			elif j == ROWS:

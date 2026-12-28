@@ -115,6 +115,22 @@ func _relief() -> void:
 	list.append_array(CRATERS)
 	for c in list:
 		_crater(c[0], c[1], c[2], c[3], c[4])
+	# Fill the open ground between the original craters. Use a private
+	# seed so the crystals, ice, wrecks and stars retain their old places.
+	var scatter := RandomNumberGenerator.new()
+	scatter.seed = 312
+	var placed := 0
+	for attempt in 500:
+		var spot := Vector2.RIGHT.rotated(scatter.randf()*TAU)*scatter.randf_range(43,120)
+		var r := scatter.randf_range(3.2,8.5)
+		if spot.distance_to(Vector2(W1.x,W1.z)) < 34+r: continue
+		var clear := true
+		for c in CRATERS:
+			if spot.distance_to(Vector2(c[0],c[1])) < c[2]+1.6*r+4: clear = false
+		if clear:
+			_crater(spot.x,spot.y,r,r*0.24,r*0.12)
+			placed += 1
+			if placed == 39: break
 	# a level bed on the hill for the first wreck
 	for j in range(80, 144):
 		var z := j + 0.5 - GH
@@ -204,7 +220,7 @@ func _moon() -> void:
 			var dir := (p-centre).normalized()
 			var relief_sample := impacts.sample_at(dir)
 			p += dir*relief_sample.x
-			tint.append(Vector2(relief_sample.y,0))
+			tint.append(Vector2(relief_sample.y,relief_sample.z))
 			row.append(p)
 			v.append(p)
 			n.append(Vector3(x, p.y - MOON_Y, z).normalized())

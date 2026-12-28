@@ -111,5 +111,7 @@ void fragment() {
 		lee += vec3(0.02,0.29,0.33) * glow_scale * (0.12 + 0.88 * line) * (1.0 - smoothstep(-5.0,2.0,depth));
 		lit = mix(lit, lee, UV.x);
 	}
+	// Young rims and long, broken ejecta rays pick up the local light.
+	lit += UV.y * (lit * 0.86 + vec3(0.042,0.053,0.072));
 	ALBEDO = lit;
 }
