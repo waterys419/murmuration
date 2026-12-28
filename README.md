@@ -31,12 +31,14 @@ The menu's second row of places is made just for resting:
 - **The ringed moon:** our moon with rings of ice, crystals and glowing clouds, and the Earth far
   behind it. The birds are made of starlight and draw constellations when they fly close together.
   Press 1 to fly as starlight, 2 as a star, 3 as an ice comet and 4 as ???. Space does something
-  different for each one. The view always stays level.
+  different for each one. You can fly all the way round it, over the top and along the far side, and the
+  ground is always below you.
   The crystals and the loose rocks sing: come close and each one plays its own note, lights up in the
   colour of that note and lets small glowing notes float up. From further away a soft shimmer shows
   which ones can sing. All the notes go together, in any order, and they are tuned to Golden Hour.
   The star leaves a living trail that curls when it turns and grows longer when it flies faster.
-  The ice comet grows a trail of blue fire in a dive. Its impacts leave little gardens of singing ice
+  The ice comet grows a trail of blue fire in a dive. Dive into the moon and it shatters, then pulls itself
+  together again. Its impacts leave little gardens of singing ice
   for the rest of the visit. Fly close to play them, or use L for a soft landing.
   There are small surprises all round: some want you to fly through them, some to fly low, and some
   to come right up close.
