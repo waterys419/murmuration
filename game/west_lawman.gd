@@ -288,6 +288,12 @@ func _play(dt: float) -> void:
 			man.steer = clampf(-(off - signf(off) * 0.6) * 1.3, -1.0, 1.0)
 
 
+# The mouse points here, right now: a click counts where it is made, not where the pointer was a frame ago.
+func point(at: Vector2) -> void:
+	if control.is_empty() and not m.pad_active:
+		spot = at / m.get_viewport().get_visible_rect().size
+
+
 # From the eye through the place he points at.
 func _ray() -> Array:
 	var p: Vector2 = spot * m.get_viewport().get_visible_rect().size
@@ -359,7 +365,7 @@ func _near_flock(o: Vector3, d: Vector3) -> float:
 	return clampf((m.flock.center - o).dot(d), 10.0, RANGE)
 
 
-# The bird nearest the line. A little kindness for far ones: they are small.
+# The bird nearest the line, as they are drawn. A little kindness for far ones: they are small.
 func _bird_on(o: Vector3, d: Vector3, reach: float) -> int:
 	var f: Flock = m.flock
 	var best := -1
@@ -373,10 +379,15 @@ func _bird_on(o: Vector3, d: Vector3, reach: float) -> int:
 			continue
 		var off := x * x + y * y + z * z - along * along
 		var room := 1.25 + along * 0.011
-		var k := off / (room * room) + along * 0.0006
-		if k < least:
-			least = k
-			best = i
+		if off > (room + 3.2) * (room + 3.2):
+			continue
+		for p in f.drawn(i, m.clock, m.sim_acc):
+			var q := p - o
+			along = q.dot(d)
+			var k := (q.length_squared() - along * along) / (room * room) + along * 0.0006
+			if k < least:
+				least = k
+				best = i
 	return best
 
 

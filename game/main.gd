@@ -1859,6 +1859,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			# one click is one puff of wind, never full screen; F and the menu do that now
 			lhold = e.pressed
 			if e.pressed and west.law.on:
+				west.law.point(mouse)
 				west.law.shoot()
 			if e.pressed and not flying and not menu.visible:
 				puff = PUFF

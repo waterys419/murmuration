@@ -79,6 +79,7 @@ var roost_prog := 0.0
 const REEDS := Vector3(60.0, 0.0, -40.0)
 var roost_c := REEDS
 var roost_r := 42.0
+var _beside: Array[Vector4] = []  # how the few birds of one group sit beside each other
 var landed_count := 0
 var perch_at := PackedVector3Array()  # if a place has them, each bird settles at a point of its own
 # How high the flock roams above its roost ground, and how low it dips. The calm places fly lower.
@@ -135,6 +136,7 @@ func _init() -> void:
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
 	mm.mesh = Meshes.bird_cluster(CLUSTER)
+	_beside = Meshes.beside(mm.mesh, CLUSTER)
 	mm.instance_count = MAXN
 	mm.custom_aabb = AABB(Vector3(-600, -300, -600), Vector3(1200, 600, 1200))
 	mm.visible_instance_count = n
@@ -287,6 +289,33 @@ func land_everyone() -> void:
 			buf[b + 12] = 0.0; buf[b + 13] = 0.0; buf[b + 14] = 0.0
 	_recount_landed()
 	RenderingServer.multimesh_set_buffer(mm.get_rid(), buf)
+
+
+# One bird of the list is drawn as a few that keep close together. Where each of them is in the
+# picture, worked out just as shaders/bird.gdshader does it. clock and ahead: as given to that shader.
+func drawn(i: int, clock: float, ahead: float) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	var o := Vector3(px[i], py[i], pz[i])
+	var v := Vector3(vx[i], vy[i], vz[i])
+	var sp := v.length()
+	if sp < 0.001:
+		return out
+	var f := v / sp
+	var r := f.cross(Vector3.UP)
+	r = r.normalized() if r.length() > 0.0001 else Vector3.RIGHT
+	var u := r.cross(f)
+	var roll := bank[i]
+	for w in waves:
+		var age: float = t - w.w
+		if age > 0.0 and age < 4.0:
+			var dd: float = o.distance_to(Vector3(w.x, w.y, w.z)) - age * 32.0
+			roll += exp(-dd * dd / 30.0) * 1.35 * (1.0 - age / 4.0)
+	var r2 := r * cos(roll) + u * sin(roll)
+	var u2 := u * cos(roll) - r * sin(roll)
+	for q in _beside:
+		var off := Vector3(q.x, q.y, q.z) + Vector3(sin(clock * 0.9 + q.w * 31.0), sin(clock * 1.3 + q.w * 17.0) * 0.5, sin(clock * 0.7 + q.w * 23.0)) * 0.35
+		out.append(o + r2 * off.x + u2 * off.y + f * (off.z + sp * ahead))
+	return out
 
 
 func add_wave(p: Vector3) -> void:

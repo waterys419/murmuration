@@ -67,6 +67,18 @@ static func bird_cluster(k: int) -> ArrayMesh:
 	return _arr(v, c, u, u2)
 
 
+# Where each bird of a cluster sits, and its own number, read back from the mesh itself.
+static func beside(cluster: ArrayMesh, k: int) -> Array[Vector4]:
+	var a := cluster.surface_get_arrays(0)
+	var u: PackedVector2Array = a[Mesh.ARRAY_TEX_UV]
+	var u2: PackedVector2Array = a[Mesh.ARRAY_TEX_UV2]
+	var out: Array[Vector4] = []
+	for b in k:
+		var i := b * u.size() / k
+		out.append(Vector4(u[i].x, u2[i].x, u[i].y, u2[i].y))
+	return out
+
+
 static func falcon() -> ArrayMesh:
 	var v := PackedVector3Array()
 	var c := PackedColorArray()
