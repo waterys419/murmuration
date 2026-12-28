@@ -184,7 +184,7 @@ func cull(eye: Vector3) -> void:
 # Five differently voiced fans per landmark, in walking order along each rim.
 # Batch each group independently so a hidden valley costs no draw calls.
 # Crystal rows hold direction, centre height, singing radius, pitch index,
-# tint, glow, inside flag and batch number. Solid rows end at radius.
+# tint, glow time left, inside flag and batch number. Solid rows end at radius.
 var _fans := []
 var _memory: MultiMeshInstance3D
 var _wake := 0.0
@@ -277,10 +277,14 @@ func reset() -> void:
 		_light(c,0.0)
 
 
-func _light(c: Array, amount: float) -> void:
-	c[5] = amount
+func _glow(left: float) -> float:
+	return smoothstep(0.0,0.35,3.0-left) * smoothstep(0.0,2.65,left)
+
+
+func _light(c: Array, left: float) -> void:
+	c[5] = left
 	var col: Color = c[4]
-	col.a = amount * 0.9 / 8.0
+	col.a = _glow(left) * 0.9 / 8.0
 	_fans[c[7]].set_instance_custom_data(c[3],col)
 
 
@@ -294,14 +298,14 @@ func step(place: Node, dt: float) -> void:
 	_awake = true
 	_gap = maxf(0.0, _gap-dt)
 	for c in _crystals:
-		if c[5] > 0.0: _light(c,maxf(0.0,c[5]-dt*0.39))
+		if c[5] > 0.0: _light(c,maxf(0.0,c[5]-dt))
 		var p := point(c)
 		var gap := at.distance_to(p) - float(c[2])
 		if gap > 18.0: c[6] = false
 		if gap < 14.0 and not c[6] and _gap == 0.0:
 			c[6] = true
 			_gap = 0.32
-			_light(c,1.0)
+			_light(c,3.0)
 			place.ear.sing(place.play.pitch(c[3])*0.5,0.46,p,false)
 			place.play.note_up(p+c[0]*c[2],c[3],0.52)
 	var near := at.distance_to(position+WELL*(R-4.0)) < 15.0

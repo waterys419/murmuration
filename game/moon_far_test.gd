@@ -91,6 +91,7 @@ func _visits(side: Far) -> void:
 		for s in side.solids():
 			check(side.point(item).distance_to(side.point(s))>s[2]+1.6,"clear perch")
 	check(side.crystals().size()==15 and side.solids().size()==45,"three choirs")
+	check(side._glow(3.0)==0.0 and side._glow(2.9)<0.3 and side._glow(2.65)>0.99 and side._glow(0.0)==0.0,"soft light attack and release")
 	for c in side.crystals():
 		v.listener = side.point(c)
 		v.m.cam.global_position = v.listener
