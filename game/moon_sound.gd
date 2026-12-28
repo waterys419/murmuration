@@ -56,7 +56,7 @@ func build(from: Node) -> void:
 	add_child(air)
 	held.stream = _round(preload("res://moon_sounds/held.wav"))
 	add_child(held)
-	for pair in [[3, preload("res://moon_sounds/hum_star.wav")], [4, preload("res://moon_sounds/hum_stone.wav")], [5, preload("res://moon_sounds/hum_flow.wav")]]:
+	for pair in [[3, preload("res://moon_sounds/hum_star.wav")], [4, preload("res://moon_sounds/air.wav")], [5, preload("res://moon_sounds/hum_flow.wav")]]:
 		var p := AudioStreamPlayer.new()
 		p.stream = _round(pair[1])
 		p.bus = BUS
@@ -153,7 +153,7 @@ func step(dt: float) -> void:
 			if not h.playing:
 				h.play(rng.randf() * 8.0)
 			h.volume_db = [-27.0, -17.0, -21.0][who - 3] + linear_to_db(maxf(k * (0.35 + _speed), 0.0001))
-			h.pitch_scale = 1.0 + 0.05 * _speed
+			h.pitch_scale = (0.38 + 0.36 * _speed) if who == 4 else 1.0 + 0.05 * _speed
 		elif h.playing:
 			h.stop()
 	while not _queue.is_empty() and _queue[0][0] <= _clock:

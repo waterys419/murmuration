@@ -44,7 +44,7 @@ void fragment() {
 	body *= body;
 	float k = pow(max(1.0 - a, 0.0), 1.7) * smoothstep(0.0, 0.05, a) * body * near;
 	if (dusty > 0.5) {
-		k *= 0.55 + 0.45 * sin(across * 9.0 + a * 40.0);
+		k *= 0.32 + 0.68 * pow(abs(cos(across * 7.0 + 0.7 * sin(a * 12.0))), 6.0);
 	}
 	ALBEDO = mix(near_col, far_col, smoothstep(0.0, 0.8, a)) * k * strength * mix(0.45, 1.0, glow_scale);
 }

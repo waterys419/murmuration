@@ -2,7 +2,7 @@ extends RefCounted
 ## You, flying: one starling taken from the flock, or the falcon. Easy, forgiving flight:
 ## steer toward where you point, never stall, never crash. Land and walls are slid along.
 
-enum { NONE, BIRD, HAWK, STAR, ASTEROID, SURPRISE }
+enum { NONE, BIRD, HAWK, STAR, ICE_COMET, SURPRISE }
 
 # cruise, fast, slow, dive speed, turn rate, how far it reaches out (body radius)
 const TUNE := {
@@ -10,7 +10,7 @@ const TUNE := {
 	HAWK: {"cruise": 17.0, "fast": 30.0, "slow": 10.0, "dive": 46.0, "turn": 0.8, "radius": 1.9},
 	# by the ringed moon: slower, gentler, with a vertical reach on full input
 	STAR: {"cruise": 14.0, "fast": 24.0, "slow": 6.0, "dive": 14.0, "turn": 0.85, "radius": 1.4, "pitch": 0.42, "bank": 0.0},
-	ASTEROID: {"cruise": 10.5, "fast": 18.0, "slow": 4.5, "dive": 10.5, "turn": 0.55, "radius": 1.9, "pitch": 0.42, "bank": 0.08, "gather": 0.65, "swing": 1.3},
+	ICE_COMET: {"cruise": 10.5, "fast": 18.0, "slow": 4.5, "dive": 10.5, "turn": 0.55, "radius": 1.9, "pitch": 0.42, "bank": 0.08, "gather": 0.65, "swing": 1.3},
 	SURPRISE: {"cruise": 11.0, "fast": 17.5, "slow": 5.5, "dive": 11.0, "turn": 0.5, "radius": 2.6, "pitch": 0.35, "bank": 0.34, "gather": 0.85, "swing": 1.5},
 }
 # The starling is a little calmer by the moon than over the marsh.
@@ -96,6 +96,8 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 		want += 2.0
 	if diving:
 		want = tune.dive
+	if globe and mode == ICE_COMET:
+		want += 10.0 * smoothstep(0.1,1.35,-pitch)
 	want += push
 	speed = lerpf(speed, want, minf(dt * (1.6 if diving else gentle.get("gather", 1.1)), 1.0))
 	# a dive keeps its speed for a moment after you pull out

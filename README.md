@@ -30,7 +30,7 @@ The menu's second row of places is made just for resting:
 
 - **The ringed moon:** our moon with rings of ice, crystals and glowing clouds, and the Earth far
   behind it. The birds are made of starlight and draw constellations when they fly close together.
-  Press 1 to fly as starlight, 2 as a star, 3 as an asteroid and 4 as ???. Space does something
+  Press 1 to fly as starlight, 2 as a star, 3 as an ice comet and 4 as ???. Space does something
   different for each one. The view always stays level.
   The crystals and the loose rocks sing: come close and each one plays its own note, lights up in the
   colour of that note and lets small glowing notes float up. From further away a soft shimmer shows

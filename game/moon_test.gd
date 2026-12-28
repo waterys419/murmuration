@@ -5,8 +5,8 @@ extends RefCounted
 const Pilot := preload("res://pilot.gd")
 const World := preload("res://moon_world.gd")
 const DT := 1.0 / 60.0
-const ALL := [Pilot.BIRD, Pilot.STAR, Pilot.ASTEROID, Pilot.SURPRISE]
-const WHO := {Pilot.BIRD: "starlight", Pilot.STAR: "star", Pilot.ASTEROID: "asteroid", Pilot.SURPRISE: "the fourth"}
+const ALL := [Pilot.BIRD, Pilot.STAR, Pilot.ICE_COMET, Pilot.SURPRISE]
+const WHO := {Pilot.BIRD: "starlight", Pilot.STAR: "star", Pilot.ICE_COMET: "ice comet", Pilot.SURPRISE: "the fourth"}
 
 var t: Node  # the self test
 var m: Node
@@ -189,7 +189,7 @@ func _doors() -> void:
 			elif a is Vector3:
 				same = a.distance_to(b) < 0.001
 			ok(same, "%s not put back in %s: %s, was %s" % [key, where, str(b).left(60), str(a).left(60)])
-		for kind in [Pilot.STAR, Pilot.ASTEROID, Pilot.SURPRISE]:
+		for kind in [Pilot.STAR, Pilot.ICE_COMET, Pilot.SURPRISE]:
 			m.start_flying(kind)
 			m.fly_by_moon(kind)
 			ok(m.pilot.mode == Pilot.NONE, "only by the moon can you be " + WHO[kind])
@@ -242,7 +242,7 @@ func _menu() -> void:
 	_enter()
 	m.show_moon_menu()
 	var buttons: Array = m.moon_fly.get_children()
-	ok(buttons.size() == 4 and buttons[0].text == "fly as starlight" and buttons[1].text == "fly as a star" and buttons[2].text == "fly as an asteroid", "who you can be")
+	ok(buttons.size() == 4 and buttons[0].text == "fly as starlight" and buttons[1].text == "fly as a star" and buttons[2].text == "fly as an ice comet", "who you can be")
 	var hidden: Button = buttons[3]
 	ok(hidden.text == "???" and hidden.tooltip_text == "", "the last one is a secret")
 	var said := hidden.text
@@ -454,7 +454,7 @@ func _stone() -> void:
 	_enter()
 	var home: Vector3 = w.stone_at[0]
 	var puffs: int = w.actors.puffed
-	_fly_as(Pilot.ASTEROID, home + Vector3(0, 0, 12), 0.0)
+	_fly_as(Pilot.ICE_COMET, home + Vector3(0, 0, 12), 0.0)
 	_step(1)
 	var hit := false
 	var fastest := 0.0
@@ -476,7 +476,7 @@ func _stone() -> void:
 		w._move_stones(DT)
 		far = maxf(far, w.stone_at[0].distance_to(home))
 	ok(far < 60.0 and w.stone_at[0].distance_to(home) < 1.0, "and finds its way home: %.2f m off, at most %.1f" % [w.stone_at[0].distance_to(home), far])
-	_fly_as(Pilot.ASTEROID)
+	_fly_as(Pilot.ICE_COMET)
 	_step(30)
 	var v: float = m.pilot.speed
 	m.fly_override = {"up": true}

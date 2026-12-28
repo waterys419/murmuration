@@ -3,7 +3,7 @@ extends RefCounted
 const Pilot := preload("res://pilot.gd")
 const Flight := preload("res://moon_flight.gd")
 const C := Flight.CENTER
-const ALL := [Pilot.BIRD,Pilot.STAR,Pilot.ASTEROID,Pilot.SURPRISE]
+const ALL := [Pilot.BIRD,Pilot.STAR,Pilot.ICE_COMET,Pilot.SURPRISE]
 var t: Node
 var m: Node
 var w: Node
@@ -110,7 +110,7 @@ func encounters() -> void:
 	var at: Vector3 = w.stone_at[i]
 	var n := (at-C).normalized()
 	var way := n.cross(Vector3.UP).normalized()
-	start(Pilot.ASTEROID,n,way,at.distance_to(C))
+	start(Pilot.ICE_COMET,n,way,at.distance_to(C))
 	var before: int = w.bumps
 	p.pos = at-way*2.0
 	w._move_stones(1.0/60)
@@ -170,7 +170,7 @@ func controls() -> void:
 				3,4: t._mouse_button(false,at,false,MOUSE_BUTTON_RIGHT)
 	start(Pilot.BIRD,Vector3.DOWN,Vector3.LEFT,190)
 	for k in 240: tick(dt,Vector2(0,1),true)
-	for kind in [Pilot.STAR,Pilot.ASTEROID,Pilot.SURPRISE,Pilot.BIRD]:
+	for kind in [Pilot.STAR,Pilot.ICE_COMET,Pilot.SURPRISE,Pilot.BIRD]:
 		var before: Transform3D = m.cam.global_transform
 		m.start_flying(kind)
 		m._chase_camera(dt)

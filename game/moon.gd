@@ -44,7 +44,7 @@ const HINTS := {
 		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A flaps up.   X land / take off.   B to stop flying."],
 	Pilot.STAR: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space shines.   L land / take off.   Right drag looks around.   Esc to stop.",
 		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A shines.   X land / take off.   B to stop flying."],
-	Pilot.ASTEROID: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space pushes.   L land / take off.   Right drag looks around.   Esc to stop.",
+	Pilot.ICE_COMET: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space pushes.   L land / take off.   Right drag looks around.   Esc to stop.",
 		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A pushes.   X land / take off.   B to stop flying."],
 	Pilot.SURPRISE: ["A and D turn, W and S climb or descend.   Shift faster, Ctrl slower, Space pulses.   L land / take off.   Right drag looks around.   Esc to stop.",
 		"Left stick steers, right stick looks around, click it to centre.   RT faster, LT slower, A pulses.   X land / take off.   B to stop flying."],
@@ -520,10 +520,10 @@ func comet_spot(i: int, a: float) -> Vector3:
 	return Vector3(cos(a) * float(c[0]) * 0.94, float(c[1]), sin(a) * float(c[0]) * 1.06)
 
 
-# The loose boulders: whoever flies the asteroid knocks them on, and each finds its own way home.
+# The loose boulders: whoever flies the ice comet knocks them on, and each finds its own way home.
 func _move_stones(dt: float) -> void:
 	var p: RefCounted = m.pilot
-	var heavy: bool = p.mode == Pilot.ASTEROID
+	var heavy: bool = p.mode == Pilot.ICE_COMET
 	var busy := _stone_calm > 0.0
 	_stone_calm = maxf(_stone_calm - dt, 0.0)
 	if heavy:
@@ -668,7 +668,7 @@ func slide(_dt: float) -> void:
 						by = s
 	if closest < INF:
 		play.passing(by[0], by[1])
-	if p.mode != Pilot.ASTEROID:
+	if p.mode != Pilot.ICE_COMET:
 		for i in stone_at.size():
 			var was := at
 			at = _push_out(at, stone_at[i], float(world.boulders[i][1]) * 0.95 + radius)

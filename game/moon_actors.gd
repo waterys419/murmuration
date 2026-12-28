@@ -1,5 +1,5 @@
 extends Node3D
-## Everyone you can be by the ringed moon, and the light they fly in: the star, the asteroid, the
+## Everyone you can be by the ringed moon, and the light they fly in: the star, the ice comet, the
 ## starling turned to starlight, the fourth one, the trails, and the constellations.
 
 const Pilot := preload("res://pilot.gd")
@@ -19,7 +19,7 @@ var m: Node3D
 var camera := {
 	Pilot.BIRD: {"dist": 7.5, "height": 2.1, "smooth": 3.0, "turn": 1.4, "near": 3.5, "far": 32.0},
 	Pilot.STAR: {"dist": 10.5, "height": 2.4, "smooth": 3.2, "turn": 1.6, "near": 6.0, "far": 28.0},
-	Pilot.ASTEROID: {"dist": 14.0, "height": 3.4, "smooth": 2.4, "turn": 1.2, "near": 8.0, "far": 36.0},
+	Pilot.ICE_COMET: {"dist": 14.0, "height": 3.4, "smooth": 2.4, "turn": 1.2, "near": 8.0, "far": 36.0},
 }
 var fourth: Node3D
 var kind := 0
@@ -33,12 +33,9 @@ var flare := 0.0
 var _flare_t := 99.0
 var _call_t := 0.0  # while it calls the birds to it
 
-# the asteroid
-var stone := Node3D.new()
-var stone_mat := ShaderMaterial.new()
-var stone_warm := 0.0
+# the ice comet
+var ice := preload("res://ice_comet.gd").new()
 var _push_t := 99.0
-var _lean := 0.0
 
 var hero_mat := ShaderMaterial.new()
 var halo: MultiMesh  # a small warm glow, so you never lose yourself in a thick flock
@@ -96,7 +93,8 @@ func build(from: Node) -> void:
 	place = from
 	m = place.m
 	_build_star()
-	_build_stone()
+	add_child(ice)
+	ice.build(place, _strip(20))
 	_build_birds()
 	_build_ribbon()
 	_build_lines()
@@ -128,16 +126,6 @@ func _build_star() -> void:
 			st.set_uv(q)
 			st.add_vertex(Vector3(q.x * 2.0 - 1.0, 1.0 - q.y * 2.0, 0))
 	place._show(st.commit(), corona_mat, star).custom_aabb = AABB(Vector3.ONE * -30.0, Vector3.ONE * 60.0)
-
-
-func _build_stone() -> void:
-	add_child(stone)
-	stone_mat.shader = preload("res://shaders/moon_ring_rock.gdshader")
-	stone_mat.set_shader_parameter("crust", 0.55)
-	stone_mat.set_shader_parameter("basalt", 1.0)
-	stone_mat.set_shader_parameter("bob", 0.0)
-	place.lit.append(stone_mat)
-	place._show(place.world.rock(3, 58, 0.42), stone_mat, stone).scale = Vector3.ONE * 1.85
 
 
 func _build_birds() -> void:
@@ -358,11 +346,11 @@ func select(now: int) -> void:
 	var fresh := now != kind
 	kind = now
 	star.visible = now == Pilot.STAR
-	stone.visible = now == Pilot.ASTEROID
+	ice.visible = now == Pilot.ICE_COMET
 	if fourth.visible != (now == Pilot.SURPRISE) or fresh and now == Pilot.SURPRISE:
 		fourth.set_active(now == Pilot.SURPRISE)
 	halo_at.visible = now == Pilot.BIRD
-	ribbon.visible = now in [Pilot.BIRD, Pilot.STAR, Pilot.ASTEROID]
+	ribbon.visible = now in [Pilot.BIRD, Pilot.STAR, Pilot.ICE_COMET]
 	swirls.visible = now == Pilot.STAR
 	if fresh and ribbon.visible:
 		_fresh_ribbon()
@@ -372,9 +360,7 @@ func start(now: int) -> void:
 	_up_was = true  # the key that chose it should not also set it off
 	_flare_t = 99.0
 	_push_t = 99.0
-	_lean = 0.0
 	flare = 0.0
-	stone_warm = 0.0
 	_call_t = 0.0
 	select(now)
 
@@ -411,7 +397,7 @@ func _fresh_ribbon() -> void:
 	var how := {
 		Pilot.BIRD: [24.0, 1.6, 0.55, 0.42, Color("b0eeff"), Color("ffe8a8"), 0.0],
 		Pilot.STAR: [TRAIL, TRAIL_LIFE, 0.7, 0.20, Color("ffe89e"), Color("ff8ec7"), 0.0],  # only a faint heart for the swirls
-		Pilot.ASTEROID: [16.0, 2.4, 2.2, 0.30, Color("9ad8f0"), Color("6fa6d8"), 1.0],
+		Pilot.ICE_COMET: [24.0, 2.6, 3.8, 1.2, Color("93faff"), Color("5478ff"), 1.0],
 	}
 	var h: Array = how[kind]
 	_path_life = h[1]
@@ -441,7 +427,7 @@ func act(dt: float, up: bool, _steering: bool) -> void:
 				_call_t = 5.0
 				place.ear.chord(m.pilot.pos)
 				place.play.answer(m.pilot.pos)
-		Pilot.ASTEROID:
+		Pilot.ICE_COMET:
 			if pressed and _push_t > 2.5:
 				_push_t = 0.0
 				place.ear.shove(m.pilot.pos)
@@ -455,7 +441,6 @@ func act(dt: float, up: bool, _steering: bool) -> void:
 
 
 func bumped(at: Vector3, big: float) -> void:
-	stone_warm = 1.0
 	place.ear.bump(at, big)
 	if m.moon_less_dust and _puff_i % 2 == 1:
 		_puff_i += 1
@@ -482,7 +467,7 @@ func star_power() -> float:
 func presence(now: int) -> String:
 	match now:
 		Pilot.STAR: return "flying as a star"
-		Pilot.ASTEROID: return "drifting as an asteroid"
+		Pilot.ICE_COMET: return "flying as an ice comet"
 	return fourth.presence_state() if m.moon_surprise_found else "flying as a secret"
 
 
@@ -494,9 +479,8 @@ func write(dt: float) -> void:
 	match kind:
 		Pilot.STAR:
 			star.position = p.pos
-		Pilot.ASTEROID:
-			_lean = lerpf(_lean, -p.bank, minf(dt * 2.0, 1.0))
-			stone.transform = Transform3D(p.globe.frame * Basis(Vector3.UP, p.yaw) * Basis(Vector3.BACK, _lean), p.pos)
+		Pilot.ICE_COMET:
+			ice.pose(p,dt)
 		Pilot.SURPRISE:
 			fourth.step(dt, p, place.still(), m.moon_less_glow)
 
@@ -509,8 +493,6 @@ func step(dt: float) -> void:
 	_chime_rest = maxf(_chime_rest - dt, 0.0)
 	# half a second up, then slowly back
 	flare = smoothstep(0.0, 0.5, _flare_t) * (1.0 - smoothstep(0.7, 3.2, _flare_t)) if kind == Pilot.STAR else 0.0
-	stone_warm = maxf(stone_warm - dt * 0.6, 0.0)
-	stone_mat.set_shader_parameter("warm", stone_warm)
 	star_mat.set_shader_parameter("clock", clock)
 	star_mat.set_shader_parameter("flare", flare)
 	corona_mat.set_shader_parameter("clock", clock)
@@ -523,6 +505,8 @@ func step(dt: float) -> void:
 	if halo_at.visible:
 		halo_at.position = m.pilot.pos
 	if ribbon.visible:
+		if kind == Pilot.ICE_COMET:
+			ribbon_mat.set_shader_parameter("strength", (0.74 + ice.power) * ice.whole)
 		_grow_ribbon(dt)
 	if swirls.visible:
 		_grow_swirls(dt)
@@ -625,7 +609,7 @@ func after_flock() -> void:
 		_constellations()
 	if kind == Pilot.STAR and _call_t > 0.0:
 		_steer_birds(0)
-	elif kind == Pilot.ASTEROID:
+	elif kind == Pilot.ICE_COMET:
 		_steer_birds(1)
 	elif kind == Pilot.SURPRISE:
 		_steer_birds(2)
@@ -764,7 +748,7 @@ func _constellations() -> void:
 	RenderingServer.multimesh_set_buffer(node_mm.get_rid(), node_buf)
 
 
-# How the birds answer you: they gather round the star when it calls, part before the asteroid,
+# How the birds answer you: they gather round the star when it calls, part before the ice comet,
 # and keep the fourth one company. One bird in three is looked at each time, so it stays light.
 func _steer_birds(how: int) -> void:
 	var f: Flock = m.flock

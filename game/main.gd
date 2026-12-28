@@ -1863,7 +1863,7 @@ func _unhandled_input(e: InputEvent) -> void:
 				var one: bool = e.keycode in [KEY_1, KEY_KP_1]
 				var two: bool = e.keycode in [KEY_2, KEY_KP_2]
 				var three: bool = e.keycode in [KEY_3, KEY_KP_3]
-				fly_by_moon(Pilot.BIRD if one else (Pilot.STAR if two else (Pilot.ASTEROID if three else Pilot.SURPRISE)))
+				fly_by_moon(Pilot.BIRD if one else (Pilot.STAR if two else (Pilot.ICE_COMET if three else Pilot.SURPRISE)))
 			KEY_1, KEY_KP_1: start_flying(Pilot.BIRD)
 			KEY_2, KEY_KP_2: start_flying(Pilot.HAWK)
 			KEY_3, KEY_KP_3: start_drift()
@@ -2339,7 +2339,7 @@ func _build_ui() -> void:
 	moon_fly.add_theme_constant_override("separation", 12)
 	_button(moon_fly, "fly as starlight", func(): fly_by_moon(Pilot.BIRD))
 	_button(moon_fly, "fly as a star", func(): fly_by_moon(Pilot.STAR))
-	_button(moon_fly, "fly as an asteroid", func(): fly_by_moon(Pilot.ASTEROID))
+	_button(moon_fly, "fly as an ice comet", func(): fly_by_moon(Pilot.ICE_COMET))
 	_button(moon_fly, "", func(): fly_by_moon(Pilot.SURPRISE))
 	vb.add_child(moon_fly)
 	ride_btn = HBoxContainer.new()

@@ -27,7 +27,7 @@ func run(from: Node) -> void:
 	m.auto_evening = false
 	for where: String in m.grounds:
 		m.set_place(where)
-		for kind in ([m.Pilot.BIRD, m.Pilot.STAR, m.Pilot.ASTEROID, m.Pilot.SURPRISE] if where == m.MOON else [m.Pilot.BIRD, m.Pilot.HAWK]):
+		for kind in ([m.Pilot.BIRD, m.Pilot.STAR, m.Pilot.ICE_COMET, m.Pilot.SURPRISE] if where == m.MOON else [m.Pilot.BIRD, m.Pilot.HAWK]):
 			_fly(where, kind)
 	m.set_place(m.MARSH)
 	m.set_place(m.WEST)
