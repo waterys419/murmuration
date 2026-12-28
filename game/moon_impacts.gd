@@ -124,6 +124,10 @@ func finish() -> void:
 		if d.y>0.72 or d.y< -0.994: continue
 		var r := lerpf(2.2,10.3,pow(rng.randf(),2.3))
 		if _clear(d*R,r): detail(d,r)
+	atlas = ImageTexture.create_from_image(_atlas_image())
+
+
+func _atlas_image() -> Image:
 	var cells := {}
 	var size := 32768
 	for strike in strikes:
@@ -148,7 +152,7 @@ func finish() -> void:
 		for strike: Vector4 in cells[key]:
 			img.set_pixel(at%512,at/512,Color(strike.x,strike.y,strike.z,strike.w))
 			at += 1
-	atlas = ImageTexture.create_from_image(img)
+	return img
 
 
 func _clear(p: Vector3,r: float) -> bool:

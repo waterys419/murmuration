@@ -35,6 +35,7 @@ func _initialize() -> void:
 	side.build(w)
 	side.dress(null,null)
 	_border(w,side)
+	_atlas(w)
 	_cost(w,side)
 	var faces := w.land_tris.duplicate()
 	var worst := 0.0
@@ -196,3 +197,43 @@ func _cost(w: World,side: Far) -> void:
 		if sample<3:
 			print("terrain ",d," calls ",calls," triangles ",triangles)
 			check(calls<=[2,15,24][sample],"terrain draw budget")
+
+
+# Reproduce the shader's texture lookup without a graphics device. A rim
+# must survive crossing any cube boundary, including at the date line.
+func _atlas(w: World) -> void:
+	var atlas := w.impacts._atlas_image()
+	var strikes := w.impacts.strikes
+	var glowing := 0
+	var largest := 0
+	for strike in strikes:
+		var p := Vector3(strike.x,strike.y,strike.z)
+		if strike.w<0: glowing += 1
+		var tangent := p.cross(Vector3.UP).normalized()
+		for j in 12:
+			var dir := p.normalized()
+			var turn := 2*asin(absf(strike.w)/(2*Far.R))
+			var q := dir.rotated(tangent.rotated(dir,j*TAU/12),turn)*Far.R
+			var cell := Vector3i((q/11.0).floor())+Vector3i(16,16,16)
+			var key := cell.x+32*cell.y+1024*cell.z
+			var entry := atlas.get_pixel(key%512,key/512)
+			largest = maxi(largest,int(entry.g))
+			var found := false
+			for k in int(entry.g):
+				var id := int(entry.r)+k
+				var c := atlas.get_pixel(id%512,id/512)
+				if Vector4(c.r,c.g,c.b,c.a)==strike: found = true
+			check(found,"missing crater rim")
+	var minimum := 999
+	var fewest := Vector3.ZERO
+	for i in 256:
+		var p := w.impacts._dir(i*2.39996,lerpf(-1,0.7,i/255.0))*Far.R
+		var count := 0
+		for s in strikes:
+			if p.distance_to(Vector3(s.x,s.y,s.z))<60: count += 1
+		if count<minimum:
+			minimum = count
+			fewest = p
+	print("shader bowls ",strikes.size()," glowing ",glowing," atlas bytes ",atlas.get_data_size()," max cell ",largest," minimum within 60 m ",minimum," at ",fewest)
+	check(glowing>0 and glowing<strikes.size()/4,"selective glow")
+	check(minimum>=8,"middle and far crater coverage")
