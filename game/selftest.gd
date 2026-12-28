@@ -484,6 +484,11 @@ func _run() -> void:
 		return
 	if "--roundtest" in OS.get_cmdline_user_args():
 		load("res://round_test.gd").new().run(self)
+		m.stop_flying()
+		m.set_place(m.MARSH)
+		m.music.stop()
+		m.place_music.stop()
+		await _wait(0.4)
 		_p("round tests done; failures=%d" % failures)
 		get_tree().quit(int(failures > 0))
 		return
