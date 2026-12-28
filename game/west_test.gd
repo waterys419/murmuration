@@ -1200,6 +1200,7 @@ func _counting() -> void:
 	w.stop_ride()
 	sight._process(0.1)
 	ok(not sight.visible, "only while you are the sheriff")
+	ok(sight.bonus.text.is_empty() and not sight.bonus.visible, "no multiplier text in other places")
 	ok(law._falls.all(func(b): return not b.visible), "no leftover birds")
 	w.start_law()
 	sight._process(0.1)

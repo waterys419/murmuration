@@ -39,11 +39,13 @@ func _process(dt: float) -> void:
 		if not show_:
 			count.text = ""
 			best.text = ""
+	bonus.visible = show_ and law.hit_age < law.FLOAT_TIME and law._birds.size() > 1
+	if not bonus.visible:
+		bonus.text = ""
 	if show_:
 		if Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not law.m.test_mode:
 			Input.mouse_mode = Input.MOUSE_MODE_HIDDEN
 		var shown: int = law.shown_hits()
-		bonus.visible = law.hit_age < law.FLOAT_TIME and law._birds.size() > 1
 		if bonus.visible:
 			var t: float = law.hit_age / law.FLOAT_TIME
 			bonus.text = "x%d" % law._birds.size()
