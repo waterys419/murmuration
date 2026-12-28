@@ -148,6 +148,7 @@ func _patch(row: int, col: int) -> void:
 	var centre := _dir(SEAM + (row+14)*DP, (col+13)*DA)
 	var edge := 1.0
 	var outer := R
+	var zone := Vector2(PI,0)
 	for y in 29:
 		for x in 27:
 			var j := row + y
@@ -155,6 +156,12 @@ func _patch(row: int, col: int) -> void:
 			var p := _at(j,i)
 			v.append(p)
 			outer = maxf(outer,p.length())
+			# Bound latitude separately. A peak near the opposite edge of a
+			# patch need not bring the entire patch into view from the pole.
+			var ph := SEAM+j*DP
+			var horizon := acos(150.0/p.length())+0.01
+			zone.x = minf(zone.x,ph-horizon)
+			zone.y = maxf(zone.y,ph+horizon)
 			edge = minf(edge,centre.dot(p.normalized()))
 			var n := p.normalized()
 			if j > 0 and j < ROWS:
@@ -170,15 +177,15 @@ func _patch(row: int, col: int) -> void:
 	var mesh: ArrayMesh = _cap._mesh(v,normals,idx,tint)
 	var part := MeshInstance3D.new()
 	part.mesh = mesh
-	_track(part,centre,acos(edge),outer)
+	_track(part,centre,acos(edge),outer,zone)
 
 
 # The inner sphere fits under every crater. Hide a whole patch only when
 # even its tallest point would be behind that sphere for the current camera.
-func _track(part: GeometryInstance3D, dir: Vector3, span: float, outer: float) -> void:
+func _track(part: GeometryInstance3D, dir: Vector3, span: float, outer: float,zone := Vector2(0,PI)) -> void:
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(part)
-	_parts.append([part,dir,span + acos(150.0/outer)])
+	_parts.append([part,dir,span + acos(150.0/outer),zone])
 	part.visible = false
 
 
@@ -186,8 +193,10 @@ func cull(eye: Vector3) -> void:
 	var p := eye - position
 	var reach := acos(150.0/maxf(150.0,p.length()))
 	var d := p.normalized()
+	var ph := acos(clampf(d.y,-1,1))
 	for part in _parts:
-		part[0].visible = d.dot(part[1]) >= cos(minf(PI, reach + part[2]))
+		var zone: Vector2 = part[3]
+		part[0].visible = ph+reach>=zone.x and ph-reach<=zone.y and d.dot(part[1])>=cos(minf(PI,reach+part[2]))
 
 
 # Five differently voiced fans per landmark, in walking order along each rim.

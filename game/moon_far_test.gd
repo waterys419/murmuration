@@ -35,6 +35,7 @@ func _initialize() -> void:
 	side.build(w)
 	side.dress(null,null)
 	_border(w,side)
+	_cost(w,side)
 	var faces := w.land_tris.duplicate()
 	var worst := 0.0
 	var lo := 200.0
@@ -160,3 +161,38 @@ func _border(w: World,side: Far) -> void:
 	check(absf(tint[2]-(tint[1]+tint[3])*0.5)<0.045,"no colour stripe")
 	for i in 4:
 		check(absf(tint[i+1]-tint[i])<0.13,"gradual transition")
+
+
+# Count terrain surfaces offered to the renderer before frustum culling.
+# Every hidden vertex must be behind the conservative 150 m inner sphere.
+func _cost(w: World,side: Far) -> void:
+	var cap := w.moon_mesh.get_faces().size()/3
+	var crest := side.crest
+	for p in w.land_tris: crest = maxf(crest,p.distance_to(Far.CENTRE))
+	var total := cap
+	for part in side._parts:
+		if part[0] is MeshInstance3D: total += part[0].mesh.get_faces().size()/3
+	print("terrain total ",total)
+	check(total<=87984,"terrain triangle budget")
+	for sample in 21:
+		var d := [Vector3.UP, Vector3.RIGHT, Vector3.DOWN][sample%3] as Vector3
+		if sample>=3: d = side._dir((sample-3)*PI/18.0,sample*2.39996)
+		var eye: Vector3 = d*(195.0 if sample<3 else [168.0,210.0,340.0][sample%3])
+		side.cull(Far.CENTRE+eye)
+		var horizon := acos(145.0/eye.length())+acos(145.0/crest)
+		var calls := int(d.y>=cos(minf(PI,horizon+Far.SEAM+0.01)))
+		var triangles := cap*calls
+		for part in side._parts:
+			if not part[0] is MeshInstance3D: continue
+			var mesh: ArrayMesh = part[0].mesh
+			if part[0].visible:
+				calls += 1
+				triangles += mesh.get_faces().size()/3
+			else:
+				for p in mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+					if Geometry3D.get_closest_point_to_segment(Vector3.ZERO,eye,p).length()>150:
+						check(false,"culled visible vertex")
+						break
+		if sample<3:
+			print("terrain ",d," calls ",calls," triangles ",triangles)
+			check(calls<=[2,15,24][sample],"terrain draw budget")
