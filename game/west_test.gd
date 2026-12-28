@@ -707,6 +707,7 @@ func _sheriff() -> void:
 	var seen := {}
 	var last: Vector3 = man.pos
 	w.horse.put(Vector3(4, 0, -20), 0.0)
+	man.stretch = 0.0  # only these five minutes count, not what you did with him before
 	for i in 40 * 300:
 		law.step(1.0 / 40.0)
 		went += last.distance_to(man.pos)
