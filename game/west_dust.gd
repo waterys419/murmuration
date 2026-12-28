@@ -42,7 +42,7 @@ var rng := RandomNumberGenerator.new()
 
 var _puffs := MultiMesh.new()
 var _next := 0
-var _sheets := MultiMeshInstance3D.new()
+var _sheets: MultiMeshInstance3D
 var _storm_t := 0.0
 var _storm_wait := 170.0
 
