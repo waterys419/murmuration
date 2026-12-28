@@ -1305,7 +1305,12 @@ func _presence_state() -> String:
 	if west and west.busy():
 		if west.driving:
 			return "driving the train"
-		return "riding the horse with no name" if west.riding else "playing as the sheriff"
+		if west.riding:
+			return "riding the horse with no name"
+		var birds: int = west.law.hits
+		if birds > 0:
+			return "playing as the sheriff · %d %s" % [birds, "bird" if birds == 1 else "birds"]
+		return "playing as the sheriff"
 	match pilot.mode:
 		Pilot.BIRD: return "flying as starlight" if moon.here else "flying as the brightest star"
 		Pilot.HAWK: return "flying as the hawk"

@@ -351,16 +351,22 @@ func shoot() -> bool:
 		return false
 	var at := Vector3(f.px[hit_bird], f.py[hit_bird], f.pz[hit_bird])
 	var v := Vector3(f.vx[hit_bird], f.vy[hit_bird], f.vz[hit_bird])
-	hits += 1
-	if hits > best:
-		best = hits
-		m.save_settings()
+	_score(f.drawn(hit_bird, m.clock, m.sim_acc).size())
 	_burst(at, v)
 	_take(hit_bird)
 	hub.ear.pof(at)
 	_scare(at, 34.0, 13.0)
 	f.add_wave(at)
 	return true
+
+
+# Score the whole mesh before removing its one simulation agent.
+func _score(birds: int) -> void:
+	hits += birds
+	if hits > best:
+		best = hits
+		m.save_settings()
+	Presence.update_activity(m.place + " · " + m.sky_name(), m._presence_state())
 
 
 func _near_flock(o: Vector3, d: Vector3) -> float:

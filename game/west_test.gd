@@ -891,12 +891,12 @@ func _aiming() -> void:
 				t._axis(JOY_AXIS_TRIGGER_RIGHT, 0.0)
 			tried += 1
 			got[how][1] += 1
-			got[how][0] += law.hits - before
-			counted = counted and law.hits - before in [0, 1]
+			got[how][0] += int(law.hits > before)
+			counted = counted and law.hits - before == Flock.CLUSTER
 	t._p("aiming: mouse %d of %d, stick %d of %d" % [got.mouse[0], got.mouse[1], got.stick[0], got.stick[1]])
 	for how: String in got:
 		ok(got[how][1] == 16 and got[how][0] == 16, "%s: every shot at a bird in the open hits (%d of %d)" % [how, got[how][0], got[how][1]])
-	ok(counted and law.hits == got.mouse[0] + got.stick[0], "and every hit is counted")
+	ok(counted and law.hits == Flock.CLUSTER * (got.mouse[0] + got.stick[0]), "and every hit is counted")
 	m._use_pad(false)
 	m.look_pitch = 0.0
 	w.stop_ride()
@@ -941,7 +941,7 @@ func _shooting() -> void:
 		tried += 1
 		if hit:
 			hits += 1
-			ok(f.n == n - 1 and f.mm.visible_instance_count == f.n, "one bird fewer")
+			ok(f.n == n - 1 and f.mm.visible_instance_count == f.n, "one cluster fewer")
 		ok(not law.shoot(), "one shot at a time")
 		law.camera(DT)
 		moved = maxf(moved, eye.origin.distance_to(m.cam.global_position) + eye.basis.z.distance_to(m.cam.global_basis.z))
@@ -1183,21 +1183,24 @@ func _counting() -> void:
 				shot += 1 if law.shoot() else 0
 				break
 	sight._process(0.1)
-	ok(shot == 3 and law.hits == 3 and law.best == 3, "counts every bird (%d, %d)" % [shot, law.hits])
-	ok(sight.visible and sight.count.text == "3" and sight.best.text == "best 3", "and shows it")
+	ok(shot == 3 and law.hits == 9 and law.best == 9, "counts every bird (%d, %d)" % [shot, law.hits])
+	ok(sight.visible and sight.count.text == "9" and sight.best.text == "best 9", "and shows it")
+	ok(Presence.last_activity.state == "playing as the sheriff · 9 birds", "Discord counts the same birds")
 	law.shoot()
 	w.stop_ride()
 	sight._process(0.1)
 	ok(not sight.visible, "only while you are the sheriff")
 	w.start_law()
 	sight._process(0.1)
-	ok(law.hits == 0 and law.best >= 3 and sight.count.text == "0", "from nothing the next time, and the best stays")
+	ok(law.hits == 0 and law.best >= 9 and sight.count.text == "0", "from nothing the next time, and the best stays")
+	law._score(1)
+	ok(law.hits == 1 and Presence.last_activity.state.ends_with("1 bird"), "a single bird counts once")
 	law.control = {}
 	w.stop_ride()
 	m.west_best = 0
 	law.best = 0
 	m.load_settings()
-	ok(law.best >= 3, "the best is kept with the settings (%d)" % law.best)
+	ok(law.best >= 9, "the best is kept with the settings (%d)" % law.best)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(m.settings_path))
 	m.west_best = 0
 	law.best = 0
