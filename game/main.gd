@@ -1190,6 +1190,9 @@ func start_flying(kind: int) -> void:
 		return
 	if kind >= Pilot.STAR and not moon.here or kind == Pilot.HAWK and moon.here:
 		return
+	var switching := moon.here and pilot.mode != Pilot.NONE
+	var previous := pilot.pos
+	var direction := pilot.forward()
 	var kept := Vector2(look_yaw, look_pitch) if pilot.mode != Pilot.NONE and camera_stays else Vector2.ZERO
 	stop_flying()
 	if kind == Pilot.BIRD:
@@ -1199,14 +1202,15 @@ func start_flying(kind: int) -> void:
 			return
 		pilot.start(kind, flock.ctrl_pos, flock.ctrl_vel)
 	elif kind >= Pilot.STAR:
-		moon.start_actor(kind)
+		moon.start_actor(kind, previous if switching else Vector3.INF)
 	else:
 		falcon.take(flock)
 		pilot.start(kind, falcon.pos, falcon.vel)
 	var g: RefCounted = grounds[place]
 	if moon.here:
+		if switching: pilot.pos = previous
 		moon.flight.lift(pilot,Pilot.TUNE[kind].radius)
-		moon.flight.begin(pilot, flock.ctrl_vel if kind == Pilot.BIRD else -cam.global_basis.z)
+		moon.flight.begin(pilot, direction if switching else (flock.ctrl_vel if kind == Pilot.BIRD else -cam.global_basis.z))
 	else:
 		pilot.pos.y = maxf(pilot.pos.y, g.height(pilot.pos.x, pilot.pos.z) + Pilot.TUNE[kind].radius)
 	pilot.lowest = INF

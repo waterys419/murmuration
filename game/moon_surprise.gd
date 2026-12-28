@@ -335,7 +335,7 @@ func pulse() -> void:
 
 
 func _pose(p: RefCounted) -> void:
-	transform = Transform3D(Basis(Vector3.UP, p.yaw) * Basis(Vector3.RIGHT, p.pitch * 0.85) * Basis(Vector3.BACK, lean), p.pos)
+	transform = Transform3D(p.globe.frame * Basis(Vector3.UP, p.yaw) * Basis(Vector3.RIGHT, p.pitch * 0.85) * Basis(Vector3.BACK, lean), p.pos)
 
 
 func _tip(k: int) -> Vector3:

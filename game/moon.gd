@@ -662,13 +662,12 @@ func before_flight(dt: float, up: bool, steering: bool) -> bool:
 	return false
 
 
-func start_actor(kind: int) -> void:
-	# just in front of where you are looking from, over the edge of the moon and heading the same way
+func start_actor(kind: int, at: Vector3) -> void:
 	var f: Vector3 = -m.cam.global_basis.z
-	f = Vector3(f.x, 0, f.z).normalized() if Vector2(f.x, f.z).length() > 0.01 else Vector3.FORWARD
-	var at: Vector3 = m.cam.global_position + f * 30.0
-	var flat := Vector2(at.x, at.z).limit_length(150.0)
-	at = Vector3(flat.x, clampf(at.y, 40.0, 90.0), flat.y)
+	if not at.is_finite():
+		at = m.cam.global_position + f * 30.0
+		var n := (at-flight.CENTER).normalized()
+		at = flight.CENTER + n * clampf(at.distance_to(flight.CENTER),flight.radius(n)+20.0,260.0)
 	m.pilot.start(kind, at, f * float(Pilot.TUNE[kind].cruise))
 	actors.start(kind)
 

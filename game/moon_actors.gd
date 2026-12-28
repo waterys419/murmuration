@@ -494,7 +494,7 @@ func write(dt: float) -> void:
 			star.position = p.pos
 		Pilot.ASTEROID:
 			_lean = lerpf(_lean, -p.bank, minf(dt * 2.0, 1.0))
-			stone.transform = Transform3D(Basis(Vector3.UP, p.yaw) * Basis(Vector3.BACK, _lean), p.pos)
+			stone.transform = Transform3D(p.globe.frame * Basis(Vector3.UP, p.yaw) * Basis(Vector3.BACK, _lean), p.pos)
 		Pilot.SURPRISE:
 			fourth.step(dt, p, place.still(), m.moon_less_glow)
 
@@ -566,7 +566,7 @@ func _grow_swirls(dt: float) -> void:
 	var play: Node3D = place.play
 	var rng: RandomNumberGenerator = play.rng
 	var f: Vector3 = p.forward()
-	var side := f.cross(Vector3.UP).normalized()
+	var side: Vector3 = p.attitude().x
 	var up := side.cross(f)
 	_spill += dt * p.speed * (1.5 if calm else 7.0)
 	while _spill >= 1.0:
