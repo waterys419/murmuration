@@ -29,6 +29,7 @@ const _RETRY_SECONDS: float = 20.0
 const _BUSY_RETRY_SECONDS := 2.5
 const _BUSY_WINDOW_SECONDS := 60.0
 const _REPLY_SECONDS := 10.0
+const _GAP_SECONDS := 4.5
 const _REFRESH_SECONDS := 60.0
 const _MAX_PAYLOAD := 1024 * 1024
 const _RELAY_BACKOFF := 60.0
@@ -89,6 +90,7 @@ var _retired: Array[Thread] = []
 var _pending_nonce := ""
 var _reply_left := 0.0
 var _refresh_left := 0.0
+var _gap_left := 0.0
 var _open_failures := 0
 var _open_elapsed := 0.0
 var _relay_pid := 0
@@ -142,14 +144,18 @@ func _process(delta: float) -> void:
 			return
 	# An idle pipe may disappear without CLOSE when Discord restarts.
 	_refresh_left -= delta
+	_gap_left -= delta
+	if _gap_left > 0.0:
+		return  # Discord takes about five changes in 20 s. The newest one waits its turn.
 	if _activity_dirty or (_refresh_left <= 0.0 and not _wanted_activity.is_empty()):
 		_activity_dirty = false
 		_pending_nonce = str(_nonce)
 		_nonce += 1
 		_reply_left = _REPLY_SECONDS
+		_gap_left = _GAP_SECONDS
 		var args := {"pid": OS.get_process_id()}
 		args["activity"] = null if _wanted_activity.is_empty() else _wanted_activity
-		print("Discord IPC: SET_ACTIVITY nonce=", _pending_nonce, " details=", _wanted_activity.get("details", "<clear>"))
+		print("Discord IPC: SET_ACTIVITY nonce=", _pending_nonce, " details=", _wanted_activity.get("details", "<clear>"), " / ", _wanted_activity.get("state", ""))
 		_send(_OP_FRAME, {"cmd": "SET_ACTIVITY", "args": args, "nonce": _pending_nonce})
 
 
