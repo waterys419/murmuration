@@ -128,7 +128,7 @@ func controls() -> void:
 	m.fly_override = {}
 	var dt := 1.0/60
 	for n in [Vector3.UP,Vector3.RIGHT,Vector3.DOWN]:
-		for device in 4:
+		for device in 5:
 			start(Pilot.BIRD,n,Vector3.FORWARD,191)
 			m.fly_steer = Vector2.ZERO
 			var left: Vector3 = -m.cam.global_basis.x
@@ -137,12 +137,13 @@ func controls() -> void:
 				0: t._hold(KEY_A,true)
 				1: t._axis(JOY_AXIS_LEFT_X,-1)
 				2: t._axis(JOY_AXIS_RIGHT_X,-1)
-				3:
+				3,4:
 					t._mouse_button(true,at,false,MOUSE_BUTTON_RIGHT)
 					var e := InputEventMouseMotion.new()
 					e.position = at
-					e.relative = Vector2(-90,0)
-					t.get_viewport().push_input(e)
+					e.relative = Vector2(-90 if device==3 else -900,0)
+					e.button_mask = MOUSE_BUTTON_MASK_RIGHT
+					t.get_viewport().push_input(e,true)
 			for k in 30:
 				m._fly(dt)
 				m._chase_camera(dt)
@@ -152,7 +153,7 @@ func controls() -> void:
 				0: t._hold(KEY_A,false)
 				1: t._axis(JOY_AXIS_LEFT_X,0)
 				2: t._axis(JOY_AXIS_RIGHT_X,0)
-				3: t._mouse_button(false,at,false,MOUSE_BUTTON_RIGHT)
+				3,4: t._mouse_button(false,at,false,MOUSE_BUTTON_RIGHT)
 	start(Pilot.BIRD,Vector3.DOWN,Vector3.LEFT,190)
 	for k in 240: tick(dt,Vector2(0,1),true)
 	for kind in [Pilot.STAR,Pilot.ASTEROID,Pilot.SURPRISE,Pilot.BIRD]:

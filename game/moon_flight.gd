@@ -102,7 +102,12 @@ func camera(m, dt: float, settings: Dictionary) -> void:
 		distance = d
 	else:
 		var rate := maxf(1.05,absf(p.turn_vel)+0.05) if absf(m.look_yaw) < 0.001 else 2.6
-		heading = wrapf(heading + clampf(angle_difference(heading,yaw)*(1-exp(-dt*settings.turn*1.8)),-rate*dt,rate*dt),-PI,PI)
+		var delta := angle_difference(heading,yaw)
+		# At exactly half a turn either direction is shortest. Honour the
+		# drag direction even when one mouse event reached the end stop.
+		if is_equal_approx(absf(delta),PI) and absf(m.look_yaw)>0.01:
+			delta = signf(m.look_yaw)*PI
+		heading = wrapf(heading + clampf(delta*(1-exp(-dt*settings.turn*1.8)),-rate*dt,rate*dt),-PI,PI)
 		elevation = move_toward(elevation,lerpf(elevation,angle,1-exp(-dt*settings.smooth)),dt*0.72)
 		distance = lerpf(distance,d,1-exp(-dt*settings.smooth))
 	var view := frame * Basis(Vector3.UP,heading) * Basis(Vector3.RIGHT,elevation)
