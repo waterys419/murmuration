@@ -205,7 +205,7 @@ func reset_sky(m) -> void:
 	rise = 0
 	m.flock_inst.transform = sky
 	m.moon.actors.streak_node.transform = sky
-	m.flock.sky_floor = 0
+	m.flock.sky_floor = -INF
 
 func escort(m,dt: float) -> void:
 	var f = m.flock
@@ -235,7 +235,7 @@ func escort(m,dt: float) -> void:
 	m.flock_inst.transform = sky
 	m.moon.actors.streak_node.transform = sky
 	# The tangent plane clears even the highest peak, including wing offsets.
-	f.sky_floor = 0 if f.roosting and sky == Transform3D.IDENTITY else crest+4+CENTER.y
+	f.sky_floor = -INF if f.roosting and sky == Transform3D.IDENTITY else crest+4+CENTER.y
 	if p.mode == p.BIRD:
 		f.ctrl_pos = sky.inverse()*p.pos
 		f.ctrl_vel = p.vel*b

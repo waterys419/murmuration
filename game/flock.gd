@@ -84,7 +84,7 @@ var landed_count := 0
 var perch_at := PackedVector3Array()  # if a place has them, each bird settles at a point of its own
 # How high the flock roams above its roost ground, and how low it dips. The calm places fly lower.
 var lift := 46.0
-var sky_floor := 0.0
+var sky_floor := -INF
 var floor_h := 14.0
 # A slow swell of how far apart they keep, from -1 to 1. Zero leaves them as they always were.
 var breath := 0.0

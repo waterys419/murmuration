@@ -57,6 +57,7 @@ var m: Node3D
 var here := false
 var world: RefCounted
 var root := Node3D.new()
+var cap_surface: MeshInstance3D
 var actors: Node3D
 var ear: Node
 var play: Node3D
@@ -220,6 +221,7 @@ func build(main: Node3D) -> void:
 func _show(mesh: Mesh, mat: Material, parent: Node3D = root) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
+	if mesh == world.moon_mesh: cap_surface = mi
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(mi)
@@ -462,6 +464,11 @@ func keep_camera(flat: Vector3) -> Vector3:
 func step(dt: float) -> void:
 	if not here:
 		return
+	# Cull the old cap only if even its highest peak is behind a
+	# conservative inner sphere. Keep the rim and rings independent.
+	var eye: Vector3 = m.cam.global_position-flight.CENTER
+	var horizon := acos(145.0/maxf(145,eye.length()))+acos(145.0/flight.crest)
+	cap_surface.visible = eye.normalized().y >= cos(minf(PI,horizon+asin(World.CAP_R/World.MOON_R)+0.01))
 	clock += dt
 	drift += dt * (0.0 if still() else 1.0)
 	_move_comets(dt)
@@ -735,8 +742,6 @@ func apply_sky(p: Dictionary, night: float) -> void:
 	sky_mat.set_shader_parameter("sun_col", p.sun)
 	var tint: Color = p.tint * (1.0 - night * 0.5)
 	sky_mat.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b) * 0.12 * glow)
-	var lee := smoothstep(0.0,0.65,-(m.cam.global_position-flight.CENTER).normalized().y)
-	sky_mat.set_shader_parameter("lee",lee)
 	sky_mat.set_shader_parameter("stars", float(p.stars) * (1.0 + night * 0.2) * lerpf(0.75, 1.0, (glow - 0.45) / 0.55))
 	sky_mat.set_shader_parameter("river", 0.22 * (0.55 if m.moon_less_glow else 1.0) * lerpf(1.0, 1.25, night))
 	sky_mat.set_shader_parameter("clock", clock if not still() else clock * 0.3)

@@ -13,7 +13,6 @@ const RING_Y := 46.0
 const LIMIT := 232.0
 const CEILING := 145.0
 const HALF := 280.0
-const FLOOR := 18.0  # out past the edge of the moon you never sink lower than this
 const EARTH := Vector3(0, 195, -1350)
 const EARTH_R := 260.0
 const SUN_DIR := Vector3(0.840, 0.309, -0.446)

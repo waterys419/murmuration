@@ -915,6 +915,10 @@ func set_place(next: String) -> void:
 		at.y = maxf(at.y, g.height(at.x, at.z) + 12.0)
 		pilot.landing.reset()
 		pilot.pos = at
+		if in_moon:
+			moon.flight.begin(pilot,pilot.forward())
+		elif was_moon:
+			pilot.pitch = clampf(pilot.pitch,-0.4,0.4)
 		if pilot.speed < pilot.TUNE[pilot.mode].slow: # it was standing
 			pilot.speed = pilot.TUNE[pilot.mode].cruise
 		pilot.vel = pilot.forward() * pilot.speed
@@ -1466,27 +1470,23 @@ func _chase_camera(dt: float) -> void:
 		moon.flight.camera(self,dt,moon.chase(pilot.mode))
 		return
 	var rest := pilot.landing.folded
-	# by the moon each one you fly as has a distance, a height and a softness of its own
-	var own: Dictionary = moon.chase(pilot.mode) if moon.here else {}
-	var d: float = lerpf(own.dist if moon.here else fly_dist[pilot.mode], 1.75 * pilot.landing.scale, rest)
+	var d: float = lerpf(fly_dist[pilot.mode], 1.75 * pilot.landing.scale, rest)
 	var snap := dt >= 1.0
 	var f := pilot.forward()
-	chase_fwd = f if snap else chase_fwd.slerp(f, minf(dt * (own.turn if moon.here else 1.4), 1.0)).normalized()
+	chase_fwd = f if snap else chase_fwd.slerp(f, minf(dt * 1.4, 1.0)).normalized()
 	_ease_look(dt)
 	# follow climbs and dives only partly, so the horizon stays in view
 	var flat := Vector2(chase_fwd.x, chase_fwd.z)
 	flat = flat.normalized() if flat.length() > 0.05 else Vector2(-sin(pilot.yaw), -cos(pilot.yaw))
 	flat = flat.rotated(-look_yaw)
 	var e := clampf(asin(clampf(chase_fwd.y, -1.0, 1.0)) * 0.45, -0.3, 0.3) - look_pitch
-	if moon.here:
-		e = clampf(asin(clampf(chase_fwd.y, -1.0, 1.0)) * 0.35, -0.22, 0.22) - look_pitch
 	var back := Vector3(flat.x * cos(e), sin(e), flat.y * cos(e))
-	var goal := pilot.pos - back * d + Vector3.UP * lerpf(own.height if moon.here else d * 0.3 + 0.6, 0.32 * pilot.landing.scale, rest)
+	var goal := pilot.pos - back * d + Vector3.UP * lerpf(d * 0.3 + 0.6, 0.32 * pilot.landing.scale, rest)
 	var clearance := lerpf(1.6, 0.24, rest)
 	var g: RefCounted = grounds[place]
 	goal.y = maxf(goal.y, g.height(goal.x, goal.z) + clearance)
 	goal = _clear_view(pilot.pos, goal, g, lerpf(0.6, 0.05, rest))
-	var p := goal if snap else cam.global_position.lerp(goal, minf(dt * (own.smooth if moon.here else 3.0), 1.0))
+	var p := goal if snap else cam.global_position.lerp(goal, minf(dt * 3.0, 1.0))
 	p.y = maxf(p.y, g.height(p.x, p.z) + clearance)
 	cam.global_position = p
 	var look := pilot.pos + chase_fwd * d * 0.35 + Vector3.UP * 0.3

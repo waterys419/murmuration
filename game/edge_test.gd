@@ -46,6 +46,7 @@ func _fly(where: String, kind: int) -> void:
 	var p: RefCounted = m.pilot
 	ok(p.mode == kind, "nobody to fly as in " + where)
 	var round_world: bool = where == m.MOON
+	var limit: float = m.moon.flight.OUTER if round_world else g.limit
 	var far := 0.0
 	var bump := 0.0
 	var spin := 0.0
@@ -104,8 +105,8 @@ func _fly(where: String, kind: int) -> void:
 			cam_v = cam_now
 	m.fly_override = {}
 	m.stop_flying()
-	t._p("edge of %s as %d: %.1f of %.0f, bump %.0f, camera %.0f, turns %.2f a second, still sliding at %.0f" % [where, kind, far, g.limit, bump, lurch, spin, along])
-	ok(far <= (m.moon.flight.OUTER if round_world else g.limit) + 0.1, "%s as %d holds (%.1f of %.0f)" % [where, kind, far, g.limit])
+	t._p("edge of %s as %d: %.1f of %.0f, bump %.0f, camera %.0f, turns %.2f a second, still sliding at %.0f" % [where, kind, far, limit, bump, lurch, spin, along])
+	ok(far <= limit + 0.1, "%s as %d holds (%.1f of %.0f)" % [where, kind, far, limit])
 	ok(bump < 75.0 and lurch < 75.0, "%s as %d is soft (%.0f, %.0f)" % [where, kind, bump, lurch])
 	ok(spin < 2.0 and tilt < 0.0005, "%s as %d turns gently (%.2f)" % [where, kind, spin])
 	ok(along > p.TUNE[kind].slow, "%s as %d slides on (%.1f)" % [where, kind, along])

@@ -1,5 +1,4 @@
 shader_type sky;
-uniform float lee = 0.0;
 // Deep space over the ringed moon: no clouds, no haze, no horizon. Many fine stars, the river of
 // the Milky Way, and a small far sun. Nothing here turns and nothing blinks.
 uniform vec3 zenith : source_color = vec3(0.012, 0.020, 0.063);
@@ -65,7 +64,7 @@ void sky() {
 		col += vec3(0.75, 0.82, 1.0) * cloud * (1.0 - lane) * river * 0.11;
 	}
 	if (!AT_CUBEMAP_PASS) {
-		vec3 points = star_layer(d, 210.0, 0.972 - lee * 0.021, 0.11) * 0.55;
+		vec3 points = star_layer(d, 210.0, 0.972, 0.11) * 0.55;
 		points += star_layer(d.zxy, 120.0, 0.984, 0.095) * 1.1;
 		points += star_layer(d.yzx, 46.0, 0.989, 0.055) * 2.2;
 		points += star_layer(d.yxz, 330.0, 0.95 - 0.12 * band, 0.16) * (0.28 + 0.8 * cloud);
