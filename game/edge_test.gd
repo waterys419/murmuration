@@ -45,6 +45,7 @@ func _fly(where: String, kind: int) -> void:
 	m.start_flying(kind)
 	var p: RefCounted = m.pilot
 	ok(p.mode == kind, "nobody to fly as in " + where)
+	var round_world: bool = where == m.MOON
 	var far := 0.0
 	var bump := 0.0
 	var spin := 0.0
@@ -60,6 +61,10 @@ func _fly(where: String, kind: int) -> void:
 		p.pitch = 0.0
 		p.turn_vel = 0.0
 		p.speed = p.TUNE[kind].fast
+		if round_world:
+			var n := Vector3.UP.rotated(Vector3.RIGHT,a)
+			p.pos = m.moon.flight.CENTER + n*(m.moon.flight.OUTER-1.0)
+			m.moon.flight.begin(p,Vector3.RIGHT)
 		p._update_vel()
 		m.look_yaw = 0.0
 		m.look_pitch = 0.0
@@ -71,25 +76,28 @@ func _fly(where: String, kind: int) -> void:
 		var cam_v := Vector3.ZERO
 		for i in 1050:
 			var steer := way
-			if way == OUT:
+			if way == OUT and round_world: steer = Vector2.UP * -1
+			elif way == OUT:
 				steer = Vector2(clampf(-angle_difference(p.yaw, atan2(-p.pos.x, -p.pos.z)) * 4.0, -1.0, 1.0), 0)
 			m.fly_override = {"steer": steer, "faster": 1.0, "dive": kind == m.Pilot.HAWK and i % 300 < 40}
 			var turned: float = p.yaw
 			m._fly(DT)
 			m._chase_camera(DT)
 			var r := Vector2(p.pos.x, p.pos.z).length()
+			if round_world: r = p.pos.distance_to(m.moon.flight.CENTER)
 			far = maxf(far, r)
 			var now: Vector3 = (p.pos - at) / DT
 			var cam_now: Vector3 = (m.cam.global_position - cam.origin) / DT
 			# clear of the hills and trees, which have a feel of their own
 			var free: bool = p.pos.y > _roof(g, p.pos) + 5.0 and m.cam.global_position.y > _roof(g, m.cam.global_position) + 5.0
+			if round_world: free = m.moon.flight.clearance(p.pos) > 10
 			if i > 30 and r > g.limit * 0.8 and free:
 				bump = maxf(bump, Vector2(now.x - v.x, now.z - v.z).length() / DT)
 				lurch = maxf(lurch, cam_now.distance_to(cam_v) / DT)
 				spin = maxf(spin, absf(angle_difference(turned, p.yaw)) / DT)
-				tilt = maxf(tilt, absf(m.cam.global_basis.x.y))
+				tilt = maxf(tilt, absf(m.cam.global_basis.x.dot(m.moon.flight.frame.y if round_world else Vector3.UP)))
 			if way == OUT and i > 600:
-				along += Vector2(now.x, now.z).length() / 450.0
+				along += (now.length() if round_world else Vector2(now.x, now.z).length()) / 450.0
 			at = p.pos
 			v = now
 			cam = m.cam.global_transform
@@ -97,7 +105,7 @@ func _fly(where: String, kind: int) -> void:
 	m.fly_override = {}
 	m.stop_flying()
 	t._p("edge of %s as %d: %.1f of %.0f, bump %.0f, camera %.0f, turns %.2f a second, still sliding at %.0f" % [where, kind, far, g.limit, bump, lurch, spin, along])
-	ok(far <= g.limit + 0.1, "%s as %d holds (%.1f of %.0f)" % [where, kind, far, g.limit])
+	ok(far <= (m.moon.flight.OUTER if round_world else g.limit) + 0.1, "%s as %d holds (%.1f of %.0f)" % [where, kind, far, g.limit])
 	ok(bump < 75.0 and lurch < 75.0, "%s as %d is soft (%.0f, %.0f)" % [where, kind, bump, lurch])
 	ok(spin < 2.0 and tilt < 0.0005, "%s as %d turns gently (%.2f)" % [where, kind, spin])
 	ok(along > p.TUNE[kind].slow, "%s as %d slides on (%.1f)" % [where, kind, along])

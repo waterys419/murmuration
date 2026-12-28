@@ -20,6 +20,7 @@ const CLIMB_PITCH := 0.38
 const DIVE_PITCH := -0.95
 const Edge := preload("res://edge.gd")
 
+var globe: RefCounted
 var edge := Edge.new()
 var landing := preload("res://landing.gd").new()
 var mode := NONE
@@ -57,7 +58,12 @@ func start(kind: int, at: Vector3, v: Vector3) -> void:
 
 
 func forward() -> Vector3:
+	if globe: return -attitude().z
 	return Vector3(-sin(yaw) * cos(pitch), sin(pitch), -cos(yaw) * cos(pitch))
+
+
+func attitude() -> Basis:
+	return globe.frame * Basis(Vector3.UP,yaw) * Basis(Vector3.RIGHT,pitch)
 
 
 func _update_vel() -> void:
@@ -94,6 +100,10 @@ func step(dt: float, steer: Vector2, faster: float, slower: float, up: bool, div
 	speed = lerpf(speed, want, minf(dt * (1.6 if diving else gentle.get("gather", 1.1)), 1.0))
 	# a dive keeps its speed for a moment after you pull out
 	speed = maxf(speed, 0.0)
+
+	if globe:
+		globe.fly(self,dt,steer,up,MOON_BIRD if mode == BIRD else tune)
+		return
 
 	# turning: gentle, with a soft lag so it feels like a bird; with no key it eases back to straight
 	var turn_goal := -clampf(steer.x, -1.0, 1.0) * float(gentle.get("turn", tune.turn)) * sense

@@ -225,7 +225,7 @@ var clips: Node
 func _ready() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	Engine.max_fps = 60
-	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest"]:
+	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest", "--roundtest"]:
 		test_mode = test_mode or flag in OS.get_cmdline_user_args()
 	if test_mode:
 		settings_path = "user://selftest_settings.cfg"
@@ -1204,7 +1204,11 @@ func start_flying(kind: int) -> void:
 		falcon.take(flock)
 		pilot.start(kind, falcon.pos, falcon.vel)
 	var g: RefCounted = grounds[place]
-	pilot.pos.y = maxf(pilot.pos.y, g.height(pilot.pos.x, pilot.pos.z) + Pilot.TUNE[kind].radius)
+	if moon.here:
+		moon.flight.lift(pilot,Pilot.TUNE[kind].radius)
+		moon.flight.begin(pilot, flock.ctrl_vel if kind == Pilot.BIRD else -cam.global_basis.z)
+	else:
+		pilot.pos.y = maxf(pilot.pos.y, g.height(pilot.pos.x, pilot.pos.z) + Pilot.TUNE[kind].radius)
 	pilot.lowest = INF
 	chase_fwd = pilot.forward()
 	lhold = false
@@ -1446,6 +1450,9 @@ func _fly(dt: float) -> void:
 
 
 func _chase_camera(dt: float) -> void:
+	if moon.here:
+		moon.flight.camera(self,dt,moon.chase(pilot.mode))
+		return
 	var rest := pilot.landing.folded
 	# by the moon each one you fly as has a distance, a height and a softness of its own
 	var own: Dictionary = moon.chase(pilot.mode) if moon.here else {}

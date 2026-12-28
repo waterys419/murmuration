@@ -4,6 +4,7 @@ extends Node
 ## looks after everyone you can fly as there. The other places never call into this file;
 ## everything it changes about the world is put back when you leave.
 
+var flight := preload("res://moon_flight.gd").new()
 const World := preload("res://moon_world.gd")
 const Actors := preload("res://moon_actors.gd")
 const Ear := preload("res://moon_sound.gd")
@@ -192,6 +193,7 @@ func build(main: Node3D) -> void:
 			_cells[key] = []
 		_cells[key].append(s)
 	ground = world.build_ground()
+	flight.cap = ground.landing_mesh
 	m.grounds[MOON] = ground
 	ear = Ear.new()
 	add_child(ear)
@@ -349,6 +351,8 @@ func _dust() -> void:
 
 func arrive() -> void:
 	here = true
+	flight.frame = Basis.IDENTITY
+	m.pilot.globe = flight
 	root.visible = true
 	dust.emitting = true
 	var env: Environment = m.env
@@ -386,6 +390,7 @@ func leave() -> void:
 	if not here:
 		return
 	here = false
+	m.pilot.globe = null
 	root.visible = false
 	dust.emitting = false
 	var env: Environment = m.env
@@ -636,9 +641,9 @@ func slide(_dt: float) -> void:
 			if at != was:
 				play.touch(at, stone_at[i])
 	if at != p.pos:
-		at.y = clampf(at.y, ground.height(at.x, at.z) + radius, ground.ceiling)
-		var flat := Vector2(at.x, at.z).limit_length(ground.limit)
-		p.pos = Vector3(flat.x, at.y, flat.y)
+		p.pos = at
+		flight.lift(p,radius)
+		p._update_vel()
 
 
 func _push_out(at: Vector3, mid: Vector3, room: float) -> Vector3:

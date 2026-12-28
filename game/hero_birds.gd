@@ -406,12 +406,12 @@ func fly(p: RefCounted, dt: float) -> void:
 	if landing.state != landing.AIR or forward.is_zero_approx() or absf(forward.y) > 0.995:
 		# Sliding along a wall can leave only vertical velocity for a frame.
 		forward = p.forward()
-	var frame := Basis.looking_at(forward, Vector3.UP) * Basis(Vector3.BACK, p.bank)
+	var frame: Basis = (p.attitude() if p.globe else Basis.looking_at(forward, Vector3.UP)) * Basis(Vector3.BACK, p.bank)
 	var lift := lerpf(0.49 * flare, 0.86 if hawk else 0.57, perch) + 0.016 * breath
 	var upright := Basis(Vector3.RIGHT, lift)
 	var size := 2.22 if hawk else 1.0
 	var bob := 0.006 * breath
-	transform = Transform3D((frame * upright).scaled(Vector3.ONE * size), p.pos + Vector3.UP * bob * size)
+	transform = Transform3D((frame * upright).scaled(Vector3.ONE * size), p.pos + (p.globe.frame.y if p.globe else Vector3.UP) * bob * size)
 	var extend := smoothstep(0.34, 0.94, flare)
 	legs.visible = extend > 0.01
 	if hawk:
@@ -419,7 +419,7 @@ func fly(p: RefCounted, dt: float) -> void:
 	if legs.visible:
 		legs.transform = Transform3D(upright.inverse() * Basis(Vector3.RIGHT, -1.28 * (1.0 - extend)),
 			upright.inverse() * Vector3.DOWN * bob)
-	var head_frame := Basis(Vector3.BACK, -0.65 * p.bank) * Basis(Vector3.RIGHT, -lerpf(0.28, 1.0, flare) * forward.y)
+	var head_frame := Basis(Vector3.BACK, -0.65 * p.bank) * Basis(Vector3.RIGHT, -lerpf(0.28, 1.0, flare) * (sin(p.pitch) if p.globe else forward.y))
 	var glance := sin(1.26 * idle) * smoothstep(0.1, 0.88, cos(0.87 * idle)) * perch
 	head_frame = upright.inverse() * Basis(Vector3.UP, glance * 0.83) * head_frame
 	head.transform = Transform3D(head_frame, NECK + Vector3(0, 0.09 if hawk else 0.05, -0.043 if hawk else -0.015) * perch)

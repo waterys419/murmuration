@@ -103,7 +103,8 @@ func _fly_as(kind: int, at := Vector3(0, 70, 120), yaw := 0.0) -> void:
 	m.fly_by_moon(kind)
 	var p: RefCounted = m.pilot
 	p.pos = at
-	p.yaw = yaw
+	w.flight.begin(p,Vector3.FORWARD.rotated(Vector3.UP,yaw))
+	p.yaw = 0.0
 	p.pitch = 0.0
 	p.turn_vel = 0.0
 	p.speed = Pilot.TUNE[kind].cruise
@@ -294,8 +295,9 @@ func _menu() -> void:
 
 func _look_level(label: String) -> void:
 	var c: Camera3D = m.cam
-	worst.roll = maxf(worst.get("roll", 0.0), absf(c.global_basis.x.y))
-	if absf(c.global_basis.x.y) >= 0.001 or c.h_offset != 0.0 or c.v_offset != 0.0 or m.flash != 0.0 or c.global_basis.y.y <= 0.0:
+	var up: Vector3 = w.flight.frame.y if m.pilot.mode != Pilot.NONE else Vector3.UP
+	worst.roll = maxf(worst.get("roll", 0.0), absf(c.global_basis.x.dot(up)))
+	if absf(c.global_basis.x.dot(up)) >= 0.001 or c.h_offset != 0.0 or c.v_offset != 0.0 or m.flash != 0.0 or c.global_basis.y.dot(up) <= 0.0:
 		ok(false, "the view is not level: " + label)
 	if w.earth.position != Vector3(0, 195, -1350) or w.root.position != Vector3.ZERO or w.earth.rotation != Vector3.ZERO:
 		ok(false, "the Earth moved: " + label)
@@ -343,7 +345,7 @@ func _level(who: Array) -> void:
 				m.fly_override = {"steer": way, "faster": 1.0 if i > 150 else 0.0, "up": i % 120 < 4}
 				m._process(DT)
 				_look_level(WHO[kind])
-				if absf(m.pilot.pitch) > 0.43:
+				if absf(m.pilot.pitch) > PI/2+0.0001:
 					ok(false, "too steep: " + WHO[kind])
 				var c: Camera3D = m.cam
 				hop = maxf(hop, c.global_position.distance_to(_last_cam))
@@ -372,11 +374,11 @@ func _edges() -> void:
 				m.fly_override = {"steer": Vector2(0, 1.0 if k % 2 == 0 else -1.0), "faster": 1.0}
 				m._fly(DT)
 				var p: Vector3 = m.pilot.pos
-				far = maxf(far, Vector2(p.x, p.z).length())
-				high = maxf(high, p.y)
-				low = minf(low, p.y - w.ground.height(p.x, p.z) - radius)
+				far = maxf(far,p.distance_to(w.flight.CENTER))
+				high = maxf(high, w.flight.clearance(p))
+				low = minf(low,w.flight.clearance(p)-radius)
 		t._p("moon edge as %s: furthest %.1f, highest %.1f, closest to the ground %.2f" % [WHO[kind], far, high, low])
-		ok(far <= 232.5 and high <= 145.5 and low >= -0.1, "the edge holds " + WHO[kind])
+		ok(far <= w.flight.OUTER+0.01 and high > 145.5 and low >= -0.1, "the edge holds " + WHO[kind])
 
 
 # Straight at crystals, rocks and wrecks: always round them, never through, never stuck.

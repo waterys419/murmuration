@@ -482,6 +482,11 @@ func _run() -> void:
 		_p("west tests done; failures=%d" % failures)
 		get_tree().quit(1 if failures > 0 else 0)
 		return
+	if "--roundtest" in OS.get_cmdline_user_args():
+		load("res://round_test.gd").new().run(self)
+		_p("round tests done; failures=%d" % failures)
+		get_tree().quit(int(failures > 0))
+		return
 	if "--moontest" in OS.get_cmdline_user_args():
 		await _check_moon()
 		_p("moon tests done; failures=%d" % failures)
