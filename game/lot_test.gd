@@ -211,7 +211,7 @@ func _menu() -> void:
 	for b in m.lot_row.get_children():
 		if b is Button:
 			words.append(b.text)
-	ok(words == (["take 1", "take 2", "take 3", "just burn", "rewind"] as Array[String]), "its row reads %s" % [words])
+	ok(words == (["take one", "take two", "take three", "just burn", "rewind"] as Array[String]), "its row reads %s" % [words])
 	var view: Vector2 = m.get_viewport().get_visible_rect().size
 	ok(m.menu.size.x * m.menu.scale.x <= view.x and m.menu.size.y * m.menu.scale.y <= view.y + 1.0, "the menu still fits on the screen")
 	m.toggle_menu()

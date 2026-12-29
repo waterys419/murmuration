@@ -1699,7 +1699,7 @@ func _check_text(n: Node) -> void:
 	var texts: Array = []
 	_collect(n, texts)
 	for s: String in texts:
-		if bad.search(s):
+		if bad.search(s) and s != m.LOT:  # the film lot is called that
 			_p("FAIL digit in text: " + s); failures += 1
 		for w in words:
 			if s.to_lower().contains(w):

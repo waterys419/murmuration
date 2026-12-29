@@ -34,6 +34,7 @@ const MOODS := {
 const HINT := "A and D turn, W and S climb or dive.   Shift faster, Ctrl stays and burns harder.   Space: the big breath.   Z rewinds.   Right drag looks around.   Esc to stop."
 const PAD := "Left stick steers, right stick looks around.   RT faster, LT stays and burns harder.   A: the big breath.   Left on the D-pad rewinds.   B to stop."
 const SPARKS := 13000.0  # how many sparks you are when you are as big as you can be
+const TAKES := ["just burn", "take one", "take two", "take three"]
 const START := Vector3(3.4, 4.6, 100.6)
 const LIMIT := Set.LIMIT - 5.0
 const HIGH := 165.0
@@ -109,10 +110,10 @@ var wind_k := 3.0
 var wind_goal_k := 3.0
 var _wind_t := 8.0
 
-var me := Node3D.new()
+var me: Node3D
 var me_mat := ShaderMaterial.new()
-var me_light := OmniLight3D.new()
-var ring_mesh := MeshInstance3D.new()
+var me_light: OmniLight3D
+var ring_mesh: MeshInstance3D
 var ring_mat := ShaderMaterial.new()
 var far_mat := ShaderMaterial.new()
 var _tick := 0.0
@@ -182,6 +183,9 @@ func _make() -> void:
 
 
 func _build_me() -> void:
+	me = Node3D.new()
+	me_light = OmniLight3D.new()
+	ring_mesh = MeshInstance3D.new()
 	me_mat.shader = preload("res://shaders/lot_me.gdshader")
 	me_mat.render_priority = 6
 	var q := MeshInstance3D.new()
@@ -258,6 +262,7 @@ func enter(yes: bool) -> void:
 		act = WATCH
 		act_t = 0.0
 		film_yaw = 0.5
+		m._say("the last night on the lot.   %s to be the fire" % ("Start, then take one," if m.pad_active else "Press 1"), 1.2)
 	else:
 		stop()
 		_clean()  # nothing goes on burning when you are somewhere else
@@ -357,7 +362,7 @@ func _begin() -> void:
 	if hud:
 		hud.slate(take)
 	m.show_ride_hint()
-	var words := ["just burn. No water, no hurry", "take 1.   One spark, and a quiet night", "take 2.   More wind, and the sprinklers are on", "take 3.   Everything, and a wild wind"]
+	var words := ["just burn. No water, no hurry", "take one.   One spark, and a quiet night", "take two.   More wind, and the sprinklers are on", "take three.   Everything, and a wild wind"]
 	m._say(words[take], 0.8)
 
 
@@ -410,7 +415,7 @@ func _finish_take() -> void:
 	_find_moment()
 	ear.clap()
 	m.show_ride_hint()
-	m._say(["", "cut! That was take 1", "cut! That was take 2", "that's a wrap"][take], 0.6)
+	m._say(["", "cut! That was take one", "cut! That was take two", "that's a wrap"][take], 0.6)
 
 
 func _score() -> void:
@@ -529,6 +534,8 @@ func step(dt: float) -> void:
 			var k := u * u * (3.0 - 2.0 * u)
 			_show_film(end_t * (1.0 - lerpf(u, k, 0.75)), dt)
 			if u >= 1.0:
+				if still():
+					m.soft_cut()
 				fire.seek(-1.0)
 				_begin()
 	_draw(dt)
@@ -999,7 +1006,7 @@ func _film_camera(t: float, dt: float) -> void:
 			to = Vector3(12, 6, -26)
 		REWIND:
 			var u := clampf(t / BACK, 0.0, 1.0)
-			var k := smoothstep(0.70, 1.0, u)
+			var k := smoothstep(0.52, 1.0, u) if not still() else 0.0
 			var a := 0.45 + t * 0.075 * slow
 			p = Vector3(sin(a) * 168.0, 80.0 - 22.0 * u, cos(a) * 168.0)
 			to = Vector3(14, 10, -28)
@@ -1011,7 +1018,7 @@ func _film_camera(t: float, dt: float) -> void:
 	if dt >= 1.0 or act in [SHOT, LAST]:
 		cam.global_position = p
 	else:
-		cam.global_position = cam.global_position.lerp(p, minf(dt * (1.6 + 5.0 * smoothstep(0.75, 1.0, t / BACK)), 1.0))
+		cam.global_position = cam.global_position.lerp(p, minf(dt * (1.6 + 5.0 * smoothstep(0.60, 1.0, t / BACK)), 1.0))
 	if act == REWIND and dt < 1.0:
 		var want := cam.global_transform.looking_at(to, Vector3.UP).basis.get_rotation_quaternion()
 		cam.global_basis = Basis(cam.global_basis.get_rotation_quaternion().slerp(want, minf(dt * 3.0, 1.0)))

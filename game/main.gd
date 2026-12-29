@@ -2451,7 +2451,7 @@ func _build_ui() -> void:
 	be.add_theme_font_override("font", italic)
 	lot_row.add_child(be)
 	for i in 3:
-		_button(lot_row, "take %d" % (i + 1), func(): lot.play(i + 1))
+		_button(lot_row, Lot.TAKES[i + 1], func(): lot.play(i + 1))
 	_button(lot_row, "just burn", func(): lot.play(0))
 	_button(lot_row, "rewind", func(): lot.rewind())
 	lot_row.visible = false

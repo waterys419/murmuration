@@ -52,7 +52,7 @@ func _process(dt: float) -> void:
 		line = "best %d %%" % int(floorf(lot.best * 100.0 + 0.001))
 	if lot.act in [lot.PLAY, lot.CLAP]:
 		if lot.take > 0:
-			line += ("   ·   " if line != "" else "") + "take %d   ·   %s of film" % [lot.take, clock(maxf(lot.FILM[lot.take] - lot.fire.now, 0.0))]
+			line += ("   ·   " if line != "" else "") + "%s   ·   %s of film" % [lot.TAKES[lot.take], clock(maxf(lot.FILM[lot.take] - lot.fire.now, 0.0))]
 		else:
 			line += ("   ·   " if line != "" else "") + "just burn"
 	small.text = line
@@ -126,7 +126,7 @@ func _clapper(t: float) -> void:
 	var shut := pow(clampf((t - 0.42) / 0.20, 0.0, 1.0), 2.0)
 	_stripes(o + Vector2(0, -2), -0.42 * (1.0 - shut), w, -h * 0.13, chalk, board)
 	var y := o.y + h * 0.34
-	for row: Array in [["BACKLOT 9", 0.150, 0.0], ["take %d" % lot.take, 0.120, 0.21], ["%d %% burned" % int(lot.fire.part * 100.0), 0.120, 0.40]]:
+	for row: Array in [["BACKLOT 9", 0.150, 0.0], [lot.TAKES[lot.take], 0.120, 0.21], ["%d %% burned" % int(lot.fire.part * 100.0), 0.120, 0.40]]:
 		var px := int(h * float(row[1]))
 		draw_string(font, Vector2(o.x + w * 0.07, y + h * float(row[2])), row[0], HORIZONTAL_ALIGNMENT_LEFT, w * 0.86, px, chalk)
 		draw_line(Vector2(o.x + w * 0.06, y + h * float(row[2]) + h * 0.05), Vector2(o.x + w * 0.94, y + h * float(row[2]) + h * 0.05), Color(chalk, 0.25 * fade), 1.5)

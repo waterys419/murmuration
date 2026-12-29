@@ -222,7 +222,7 @@ func _plain(n: Node, label: String) -> void:
 	t._collect(n, texts)
 	var digit := RegEx.create_from_string("[0-9]")
 	for s: String in texts:
-		ok(digit.search(s) == null, label + ": a digit")
+		ok(digit.search(s) == null or s == m.LOT, label + ": a digit")
 		for word in ["fps", "boid", "algorithm", "vector", "parameter", "velocity", "simulation", "frame", "mesh", "shader"]:
 			ok(not s.to_lower().contains(word), label + ": jargon")
 
