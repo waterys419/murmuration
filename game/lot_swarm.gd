@@ -8,7 +8,10 @@ const SHRINK := 0.5
 const SPARKS := 5  # drawn for each bird
 const EYE := 45.0  # how high in their own metres you always are
 
-var base_y := 0.0  # the height in our metres that EYE stands for
+const CARRY := 0.62  # how much of your own flying they get for nothing, like leaves in the same wind
+
+var base := Vector3.ZERO  # where their nought is in our metres. y is the height that EYE stands for
+var _k := 0
 var node: MultiMeshInstance3D
 var mat := ShaderMaterial.new()
 var way := PackedVector3Array()  # where you were, every so often, the newest last
@@ -61,11 +64,11 @@ func build(parent: Node3D) -> void:
 
 
 func inside(p: Vector3) -> Vector3:
-	return Vector3(p.x / SHRINK, (p.y - base_y) / SHRINK + EYE, p.z / SHRINK)
+	return Vector3((p.x - base.x) / SHRINK, (p.y - base.y) / SHRINK + EYE, (p.z - base.z) / SHRINK)
 
 
 func outside(p: Vector3) -> Vector3:
-	return Vector3(p.x * SHRINK, (p.y - EYE) * SHRINK + base_y, p.z * SHRINK)
+	return Vector3(p.x * SHRINK + base.x, (p.y - EYE) * SHRINK + base.y, p.z * SHRINK + base.z)
 
 
 func bird(i: int) -> Vector3:
@@ -76,16 +79,16 @@ func bird(i: int) -> Vector3:
 func place(p: Vector3, v: Vector3) -> void:
 	n = 0
 	want = 0
-	base_y = p.y
+	base = p
 	head = p
 	head_v = v
 	way = PackedVector3Array()
 	for k in 30:
 		way.append(p)
 	for k in NB:
-		btx[k] = p.x / SHRINK; bty[k] = EYE; btz[k] = p.z / SHRINK
+		btx[k] = 0.0; bty[k] = EYE; btz[k] = 0.0
 	waves.clear()
-	org = Vector3(p.x / SHRINK, 0, p.z / SHRINK)
+	org = Vector3.ZERO
 	center = inside(p)
 	_apply()
 
@@ -118,10 +121,11 @@ func set_count(_m: int) -> void:
 
 func fly(dt: float) -> void:
 	# the whole swarm is carried along when you rise or sink, as if in a rising air
-	base_y = lerpf(base_y, head.y, minf(dt * 5.0, 1.0))
+	base.y = lerpf(base.y, head.y, minf(dt * 5.0, 1.0))
+	base += Vector3(head_v.x, 0, head_v.z) * dt * CARRY
 	ctrl = -1
 	ctrl_pos = inside(head)
-	ctrl_vel = head_v / SHRINK
+	ctrl_vel = Vector3(head_v.x * (1.0 - CARRY), head_v.y, head_v.z * (1.0 - CARRY)) / SHRINK
 	org = Vector3(ctrl_pos.x, 0, ctrl_pos.z)
 	if way.is_empty() or way[-1].distance_to(head) > 1.2:
 		way.append(head)
@@ -130,12 +134,13 @@ func fly(dt: float) -> void:
 	roost_c = Vector3(0, inside(Vector3(0, ground_y, 0)).y - 1.0, 0)
 	floor_h = 0.5
 	breath = tight * 9.0
-	var speed := head_v.length() / SHRINK
+	var speed := ctrl_vel.length()
 	# whoever has fallen behind hurries
 	var behind := maxf(center.distance_to(ctrl_pos) * SHRINK - 5.0, 0.0)
 	hurry = clampf(speed * 1.12 / lerpf(10.5, 15.5, restless), 1.10, 3.6) + minf(behind * 0.10, 2.2)
 	if n > 0:
 		step(dt)
+		_keep(dt)
 	if tight > 0.0:
 		_pull(dt)
 	_apply()
@@ -145,7 +150,29 @@ var ground_y := 0.0
 
 func _apply() -> void:
 	if node:
-		node.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * SHRINK), Vector3(0, base_y - EYE * SHRINK, 0))
+		node.transform = Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * SHRINK), base - Vector3(0, EYE * SHRINK, 0))
+
+
+# Nobody strays far. A fifth of them look round for you at a time, and those too far out turn back.
+func _keep(dt: float) -> void:
+	var c := inside(head)
+	var r := reach() / SHRINK
+	_k = (_k + 1) % 5
+	for i in range(_k, n, 5):
+		var dx := c.x - px[i]
+		var dy := c.y - py[i]
+		var dz := c.z - pz[i]
+		var d := sqrt(dx * dx + dy * dy * 1.7 + dz * dz)
+		if d > r:
+			var f := minf((d - r) * 2.4, 90.0) * dt * 5.0 / d
+			vx[i] += dx * f
+			vy[i] += dy * f
+			vz[i] += dz * f
+
+
+# How wide the swarm likes to be, in our metres.
+func reach() -> float:
+	return 2.5 + 7.5 * sqrt(float(n) / most) + head_v.length() * 0.12
 
 
 # Everyone in, close round you.
@@ -187,7 +214,7 @@ func _update_target(dt: float) -> void:
 	swirl = lerpf(swirl, swirl_goal, minf(dt * 0.9, 1.0))
 	lag = 1.0  # keeps them closer together than over the marsh
 	var speed := head_v.length()
-	var far := clampf(speed * 0.8, 1.0, 13.0) * pow(float(n) / most, 0.4) * (1.0 - tight)
+	var far := clampf(speed * 0.6, 1.0, 11.0) * pow(float(n) / most, 0.4) * (1.0 - tight)
 	# the first of them are ahead of you, the last a little behind
 	var ahead := head + (head_v.normalized() * far * 0.7 if speed > 0.5 else Vector3.ZERO)
 	var k := way.size() - 1

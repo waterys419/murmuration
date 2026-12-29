@@ -34,7 +34,7 @@ void vertex() {
 		float u = age / life;
 		at += carried(age) * 0.85 + vec3(sin(seed * 50.0 + age * 0.35), 0.0, cos(seed * 70.0 + age * 0.3)) * age * 0.35;
 		at.y += 3.0 + age * (4.4 + 2.2 * fract(seed * 9.0)) + age * age * 0.10;
-		float size = INSTANCE_CUSTOM.z * (3.2 + 13.0 * pow(u, 0.8)) * mix(1.0, 0.5, steam);
+		float size = INSTANCE_CUSTOM.z * (4.0 + 17.0 * pow(u, 0.8)) * mix(1.0, 0.5, steam);
 		vec3 to = CAMERA_POSITION_WORLD - at;
 		float dist = length(to);
 		vec3 f = to / dist;
@@ -43,7 +43,7 @@ void vertex() {
 		float r = seed * 40.0 + age * 0.12 * (fract(seed * 3.0) - 0.5);
 		vec2 q = mat2(vec2(cos(r), sin(r)), vec2(-sin(r), cos(r))) * corner;
 		VERTEX = at + (side * q.x + up * q.y) * size;
-		float alpha = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.45, u) * mix(0.115, 0.22, steam) * thick;
+		float alpha = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.45, u) * mix(0.085, 0.20, steam) * thick;
 		// it never comes between you and the camera, and never fills the picture
 		vec3 v = me - CAMERA_POSITION_WORLD;
 		float l = max(length(v), 0.01);
@@ -61,8 +61,8 @@ void fragment() {
 	vec2 w = q * 1.15 + look.x * 60.0;
 	d *= 0.72 + 0.9 * sn_noise(vec2(atan(q.y, q.x) * 1.3 + 9.0, look.x * 40.0 + look.z)) + 0.5 * (sn_noise(w * 1.7) - 0.3);
 	float n = sn_noise(w) * 0.5 + sn_noise(w * 2.3 + look.z * 0.8) * 0.3 + sn_noise(w * 5.1 - look.z) * 0.2;
-	float a = smoothstep(1.0, 0.0, d) * smoothstep(0.18, 0.72, n + 0.32 * (1.0 - d));
+	float a = smoothstep(1.0, 0.0, d) * smoothstep(0.10, 0.80, n + 0.32 * (1.0 - d));
 	ALPHA = a * look.y;
 	vec3 grey = mix(night * 0.55, vec3(0.45, 0.48, 0.55), look.w * 0.5);
-	ALBEDO = grey * (0.6 + 0.5 * n) + below * (0.16 + 0.40 * n) * vec3(0.95, 0.72, 0.58);
+	ALBEDO = grey * (0.6 + 0.5 * n) + below * (0.12 + 0.30 * n) * vec3(0.95, 0.74, 0.60);
 }

@@ -1149,7 +1149,7 @@ func _letters() -> void:
 		for line: Array in Kit.strokes(LETTERS[i], SIGN_TALL):
 			for q in line.size() - 1:
 				k.piece(Fire.WOOD, 1.2)
-				k.paint(Color(0.95, 0.93, 0.88), Kit.PLANK)
+				k.paint(Color(0.95, 0.93, 0.88), Kit.PLANK, 0.75)
 				var a: Vector3 = line[q]
 				var b: Vector3 = line[q + 1]
 				var d := (b - a).normalized()

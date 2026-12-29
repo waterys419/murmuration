@@ -84,8 +84,10 @@ void fragment() {
 		}
 		emit += sum * 0.055 * glossy * (0.25 + grazing);
 	}
-	ALBEDO = col;
-	EMISSION = emit + vec3(1.0, 0.22, 0.03) * ember * 0.8;
+	// past the fence the ground goes over into the dark valley
+	float away = smoothstep(228.0, 282.0, length(p));
+	ALBEDO = col * (1.0 - away);
+	EMISSION = (emit + vec3(1.0, 0.22, 0.03) * ember * 0.8) * (1.0 - away) + vec3(0.012, 0.013, 0.020) * away;
 	ROUGHNESS = rough;
-	SPECULAR = 0.25 + 0.3 * wet;
+	SPECULAR = (0.25 + 0.3 * wet) * (1.0 - away);
 }

@@ -69,6 +69,7 @@ void fragment() {
 		float f = fract(q.x / 0.24);
 		col *= (0.55 + 0.7 * mix(0.5, g, 0.4 + 0.6 * near)) * (kind == 1 ? 0.75 + 0.45 * sn_hash(vec2(board, 3.0)) : 1.0);
 		if (kind == 1) { col *= 1.0 - 0.55 * near * (1.0 - smoothstep(0.0, 0.07, min(f, 1.0 - f))); }
+		emit = col * UV.y * neon;  // the big letters stand in the light of their own lamps
 	} else if (kind == 2) {
 		// canvas: a weave, and folds where it hangs
 		col *= 0.82 + 0.2 * sn_noise(vec2(UV2.x * 1.1, UV2.y * 0.25)) + near * 0.12 * (sn_hash(floor(UV2 * 60.0)) - 0.5);
@@ -148,9 +149,10 @@ void fragment() {
 		emit *= 1.0 - smoothstep(-0.3, 0.1, age);
 		if (thin) {
 			float gone = smoothstep(hold * 0.55, hold * 1.5, age);
-			float hole = sn_noise(q * 2.3 + 7.0) * 0.6 + sn_noise(q * 8.0) * 0.4;
+			float hole = sn_noise(q * 1.5 + 7.0) * 0.72 + sn_noise(q * 6.0) * mix(0.04, 0.28, near);
 			if (gone > hole * 0.92 + 0.04) { discard; }
-			hot = smoothstep(-0.25, 0.05, age) * (0.35 + 1.5 * smoothstep(0.17, 0.0, hole * 0.92 + 0.04 - gone)) * alive;
+			hot = smoothstep(-0.25, 0.05, age) * (0.75 * exp(-max(age, 0.0) * 5.0 / max(hold, 0.3)) + 0.10 * hole
+				+ 1.3 * smoothstep(0.07 + 0.06 * near, 0.0, hole * 0.92 + 0.04 - gone) * smoothstep(0.0, 0.05, gone)) * alive;
 			col = mix(col, vec3(0.012), smoothstep(0.0, hold * 0.6, age));
 		} else {
 			// timber turns to scales of charcoal; the cracks between them glow, here more and there less,

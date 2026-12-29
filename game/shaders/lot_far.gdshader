@@ -22,8 +22,8 @@ void fragment() {
 	float w = max(fwidth(g.x), 0.02);
 	float w2 = max(fwidth(g.y), 0.02);
 	float town = smoothstep(0.62, 0.78, sn_noise(vec2(a * 2.6 + 4.0, log(r) * 2.2)));
-	float on = step(0.60, sn_hash(id + 7.0)) * town * smoothstep(330.0, 420.0, r) * smoothstep(1100.0, 700.0, r);
+	float on = step(0.91, sn_hash(id + 7.0)) * town * smoothstep(330.0, 420.0, r) * smoothstep(1100.0, 700.0, r);
 	float dot_ = smoothstep(max(0.10, w * 1.2), 0.0, abs(f.x)) * smoothstep(max(0.14, w2 * 1.2), 0.0, abs(f.y));
-	col += mix(vec3(1.0, 0.60, 0.26), vec3(0.75, 0.82, 1.0), step(0.8, sn_hash(id))) * dot_ * on * 0.9;
+	col += mix(vec3(1.0, 0.60, 0.26), vec3(0.75, 0.82, 1.0), step(0.93, sn_hash(id))) * dot_ * on * (0.12 + 0.5 * sn_hash(id + 3.0) * sn_hash(id + 11.0));
 	ALBEDO = col;
 }
