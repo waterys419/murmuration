@@ -1416,6 +1416,20 @@ func _check_songs() -> void:
 			if not ok:
 				_p("FAIL the held notes of the ringed moon"); failures += 1
 			continue
+		if path == "" and key == m.LOT:
+			# its song is still to come: until then the others wait outside and come back when you leave
+			m.place = key
+			m._mix_music(m.MUSIC_FADE * 0.5)
+			ok = absf(m.place_mix - 0.5) < 0.01 and m.place_music.stream == null
+			m._mix_music(m.MUSIC_FADE)
+			ok = ok and m.place_mix == 1.0 and m.music.stream_paused and not m.moon.ear.held.playing
+			m.place = m.MARSH
+			m._mix_music(m.MUSIC_FADE * 2.0)
+			ok = ok and m.place_mix == 0.0 and m.place_music.stream == null and not m.music.stream_paused
+			m.place = was
+			if not ok:
+				_p("FAIL the quiet of Backlot 9"); failures += 1
+			continue
 		var switched := false
 		if m.music.stream and path == m.music.stream.resource_path:
 			# already playing in the normal round: keep it on music, never double it on place_music
