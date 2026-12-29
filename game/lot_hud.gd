@@ -23,8 +23,8 @@ func _ready() -> void:
 			l.add_theme_font_override("font", italic)
 		l.add_theme_font_size_override("font_size", q[1])
 		l.add_theme_color_override("font_color", PALE)
-		l.add_theme_color_override("font_outline_color", Color(0.10, 0.06, 0.04, 0.45))
-		l.add_theme_constant_override("outline_size", 7)
+		l.add_theme_color_override("font_outline_color", Color(0.10, 0.06, 0.04, 0.62))
+		l.add_theme_constant_override("outline_size", 9)
 		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(l)
 	small.modulate.a = 0.75
@@ -59,13 +59,20 @@ func _process(dt: float) -> void:
 	tape.visible = showing
 	if showing:
 		tape.text = {lot.SHOT: "the best moment", lot.LAST: "", lot.REWIND: "%s   " % clock(lot.fire.now)}[lot.act]
-		tape.position = Vector2(size.x - tape.size.x - 86.0, 36.0 + 20.0 * _bar)
+		tape.position = Vector2(size.x - tape.size.x - 86.0, 14.0 + _down())
+	count.position.y = 26.0 + _down()
+	small.position.y = 76.0 + _down()
 	queue_redraw()
+
+
+# The words move down out of the way of the black bar.
+func _down() -> float:
+	return size.y * 0.085 * smoothstep(0.0, 1.0, _bar)
 
 
 func _draw() -> void:
 	# a small flame beside the number; it stands taller the more there is
-	var at := Vector2(52, 62)
+	var at := Vector2(52, 62.0 + _down())
 	var k: float = 0.8 + 0.5 * lot.fire.part
 	for q in 2:
 		var ink: Color = DARK if q == 0 else PALE

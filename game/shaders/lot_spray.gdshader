@@ -34,9 +34,11 @@ void vertex() {
 		float turn = mod(now + i * 5.3, 16.0);
 		on = raining * smoothstep(0.0, 0.8, turn) * smoothstep(7.6, 6.8, turn) * step(now, dry_at + 1.0);
 		float a = s2 * 6.2832 + now * 0.5;
+		// the head goes round: three long arms of water, and a fine rain between them
+		if (fract(s * 7.0) < 0.6) { a = floor(s2 * 3.0) * 2.0944 + now * 1.3 + (fract(s2 * 11.0) - 0.5) * 0.35 - u * 0.5; }
 		float r = 8.2 * sqrt(0.1 + 0.9 * fract(s * 23.0 + s2 * 3.0));
 		p = arc(MODEL_MATRIX[3].xyz, a, r, u);
-		q = arc(MODEL_MATRIX[3].xyz, a, r, max(u - 0.05, 0.0));
+		q = arc(MODEL_MATRIX[3].xyz, a, r, max(u - 0.075, 0.0));
 	}
 	vec3 to = CAMERA_POSITION_WORLD - p;
 	if (on < 0.02) {
@@ -44,10 +46,10 @@ void vertex() {
 		look = vec4(0.0);
 	} else {
 		vec3 side = normalize(cross(p - q, to) + vec3(0.00001));
-		float w = max(0.022, length(to) * 0.0008) * (1.0 + jet * 1.5);
+		float w = max(0.030, length(to) * 0.0011) * (1.0 + jet * 1.5);
 		VERTEX = mix(q, p, corner.y + 0.5) + side * corner.x * 2.0 * w;
 		vec4 g = glow_at(p.xz / SPAN + 0.5);
-		look = vec4(vec3(0.16, 0.22, 0.32) + g.rgb / (1.0 + max(g.r, max(g.g, g.b))) * 0.5, on * 0.55 * smoothstep(0.0, 0.05, u) * smoothstep(1.0, 4.0, length(to)));
+		look = vec4(vec3(0.16, 0.22, 0.32) + g.rgb / (1.0 + max(g.r, max(g.g, g.b))) * 0.5, on * 0.8 * smoothstep(0.0, 0.05, u) * smoothstep(1.0, 4.0, length(to)));
 	}
 }
 void fragment() {
