@@ -4,7 +4,8 @@ An evening over a marsh, and a sky full of starlings. No bird leads: each one on
 handful of neighbours, and the whole sky moves as one. Made with Godot 4.7.
 
 There are four places to watch them: the marsh, the old city rooftops, a mountain lake and Dry Feather,
-an old western town. Four more are made for resting, one of them on the moon.
+an old western town. Four more are made for resting, one of them on the moon. And in Backlot 9, a film
+set on its last night, you are not a bird at all: you are the fire.
 Press Esc for the menu, where you can change the place, the sky, the size of the flock and more.
 
 ## Music
@@ -73,6 +74,48 @@ storms that roll in from the prairie.
 - **Dust:** off, a little, some or lots, in the menu. Turn it down if the picture gets jerky.
 - **Music:** "High Prairie" by Waterys.
 
+## Backlot 9
+
+Night on a movie lot, and the last night of filming. The whole city is a set: the houses are fronts held
+up by beams, the hills are painted canvas, the palms are paper and wire. There is nobody on the lot, no
+people and no animals. You are the fire.
+
+You begin as one spark from a broken stage lamp. Whatever you touch lights up, and its sparks join you,
+until you are a whole murmuration of fire: the same flock with the same rules, only burning.
+
+| Key | What it does |
+| --- | --- |
+| 1 | the takes, one after the other |
+| 2 | just burn: no water, no takes, no end |
+| A and D, W and S, or the arrows | turn, climb and dive, as with the bird |
+| Shift | faster |
+| Ctrl | stay, and burn harder |
+| Space | the big breath: pull in tight, then burst out in a ring. The bigger you are, the bigger the ring |
+| Z | rewind: the film runs back and the whole city un-burns |
+| 0 or Esc | let go of the fire and only watch |
+
+With a controller: left stick steers, RT faster, LT stays, A is the big breath, left on the D-pad rewinds
+and B stops. The menu has a button for every take, for just burn and for rewind.
+
+- **Eat:** fire near you makes you bigger. Over water or bare concrete you shrink, and water makes you
+  small. You can never lose: the last spark never goes out.
+- **Rise:** a big fire makes hot air. Steer up over it and it carries you high.
+- **Wind:** the hot wind from the desert turns now and then. With it you jump whole streets, against it
+  you work.
+- **Everything burns in its own way:** paper and canvas flare, wood takes its time, leans and falls, palms
+  are torches, paint and fireworks colour you, and film reels race like a fuse.
+- **Three takes:** a quiet night, then sprinklers, then everything and a wild wind. After each one the
+  clapperboard falls shut, you see the best moment as a slow film shot, and then the film runs backwards.
+- **The water:** sprinklers on timers, a water truck that drives by itself, and one big water tower. Burn
+  its legs and the sprinklers run dry.
+- **Less motion** calms the flames, the sparks and the camera down further. Nothing flashes and the camera
+  never shakes.
+
+There are six small secrets. Somewhere there is also a right letter to light first.
+
+**A song for it:** put one mp3 at `game/music/backlot-9.mp3` and it plays there by itself. In a finished
+build you can also lay a `backlot-9.mp3` beside the program. Until then only the fire is heard.
+
 ## Watching
 
 - **Wind:** click the left mouse button for one short puff of wind, or hold it to keep blowing.
@@ -123,9 +166,9 @@ X lands or takes off, B goes back to watching. The menu buttons start flying, an
 
 ## Sounds
 
-The songs are named under Music. The sounds of Dry Feather and of the ringed moon are made from nothing
-but sums and noise by two small programs in this repo, `tools/west_sounds.py` and
-`tools/moon_sounds.py`. No recordings are used in them.
+The songs are named under Music. The sounds of Dry Feather, of the ringed moon and of Backlot 9 are made
+from nothing but sums and noise by three small programs in this repo, `tools/west_sounds.py`,
+`tools/moon_sounds.py` and `tools/lot_sounds.py`. No recordings are used in them.
 
 ## Self test
 
@@ -137,4 +180,5 @@ godot --headless --path . -- --westtest
 godot --headless --path . -- --moontest
 godot --headless --path . -- --cometest
 godot --headless --path . -- --edgetest
+godot --headless --path . -- --lottest
 ```
