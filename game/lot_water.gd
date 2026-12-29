@@ -193,7 +193,9 @@ func _wet() -> void:
 		if sprinkles(i, fire.now):
 			var s: Vector3 = made.sprinklers[i]
 			for c in fire.around(s + Vector3.DOWN * 1.0, REACH - 1.5):
-				stopped += int(fire.quench(c, 5.0))
+				# it takes a while to put a thing out, so a quick fire can still jump past
+				if fire.state[c] == Fire.BURNING and fire.rng.randf() < 0.10:
+					stopped += int(fire.quench(c, 4.0))
 	var a: float = fire.now - flood_at
 	if a > 0.0 and a < 8.0:
 		var z := -44.0 + _front(fire.now)
@@ -238,8 +240,8 @@ func _drive(dt: float) -> void:
 		tank = maxf(tank - dt / TANK_LASTS, 0.0)
 		var n := 0
 		for c in fire.around(aim, 4.2):
-			if fire.state[c] == Fire.BURNING and n < 2 and fire.rng.randf() < dt * 5.0:
-				stopped += int(fire.quench(c, 9.0))
+			if fire.state[c] == Fire.BURNING and n < 2 and fire.rng.randf() < dt * 1.6:
+				stopped += int(fire.quench(c, 6.0))
 				n += 1
 		if tank <= 0.0:
 			hub.told("dry")
