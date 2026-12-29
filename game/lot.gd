@@ -938,7 +938,10 @@ func _chase(dt: float) -> void:
 	var b := pow(big(), 0.45)
 	var d := lerpf(6.5, 29.0, b) * zoom
 	var f := forward()
-	cam_fwd = f if snap else cam_fwd.slerp(f, minf(dt * 2.0, 1.0)).normalized()
+	if snap or cam_fwd.dot(f) > 0.9995:
+		cam_fwd = f if snap else cam_fwd.lerp(f, minf(dt * 2.0, 1.0)).normalized()
+	else:
+		cam_fwd = cam_fwd.slerp(f, minf(dt * 2.0, 1.0)).normalized()
 	m._ease_look(dt)
 	var flat := Vector2(cam_fwd.x, cam_fwd.z)
 	flat = flat.normalized() if flat.length() > 0.05 else Vector2(-sin(yaw), -cos(yaw))

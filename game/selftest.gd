@@ -37,6 +37,10 @@ func _check_edges() -> void:
 	load("res://edge_test.gd").new().run(self)
 
 
+func _check_backlot() -> void:
+	await load("res://lot_test.gd").new().run(self)
+
+
 func _stats(tag: String) -> void:
 	var f: Flock = m.flock
 	var us := Time.get_ticks_usec()
@@ -501,6 +505,11 @@ func _run() -> void:
 		_p("moon tests done; failures=%d" % failures)
 		get_tree().quit(1 if failures > 0 else 0)
 		return
+	if "--lottest" in OS.get_cmdline_user_args():
+		await _check_backlot()
+		_p("backlot tests done; failures=%d" % failures)
+		get_tree().quit(1 if failures > 0 else 0)
+		return
 	if "--edgetest" in OS.get_cmdline_user_args():
 		_check_edges()
 		_p("edge tests done; failures=%d" % failures)
@@ -508,11 +517,12 @@ func _run() -> void:
 		return
 	await _check_controller()
 	await _check_lake()
-	if not "--short" in OS.get_cmdline_user_args():  # these four can also run by themselves, side by side
+	if not "--short" in OS.get_cmdline_user_args():  # these five can also run by themselves, side by side
 		await _check_calm()
 		await _check_west()
 		await _check_moon()
 		_check_edges()
+		await _check_backlot()
 	_stats("start")
 	_check_presence("flying as the wind")
 	for name in m.ORDER:

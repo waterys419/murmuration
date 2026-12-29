@@ -1166,7 +1166,7 @@ func _letters() -> void:
 		k.xf = keep
 		k.mover = 0
 		m.legs = PackedInt32Array(legs)
-		m.need = 0.5
+		m.need = 0.4 if i == 0 else 0.6
 		m.tall = SIGN_TALL
 		m.time = 2.9
 		m.long = 6.0

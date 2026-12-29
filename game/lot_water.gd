@@ -272,14 +272,16 @@ func _look_round() -> void:
 	for key in near:
 		if best.is_empty() or near[key][1] > best[1]:
 			best = near[key]
-	if not best.is_empty() and best[1] > 1.5:
+	var worst: Array = []
+	for key in far:
+		if worst.is_empty() or far[key][1] > worst[1]:
+			worst = far[key]
+	# it does not stop for every little thing when there is a big fire further on
+	if not best.is_empty() and best[1] > 1.5 and (worst.is_empty() or best[1] * 7.0 > worst[1]):
 		aim = best[0] / best[1]
 		squirts = true
 		return
-	best = []
-	for key in far:
-		if best.is_empty() or far[key][1] > best[1]:
-			best = far[key]
+	best = worst
 	if best.is_empty():
 		return
 	var goal: Vector3 = best[0] / best[1]

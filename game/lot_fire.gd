@@ -479,7 +479,7 @@ func pose_movers() -> void:
 			continue
 		m.moved = true
 		m.settled = a > m.long
-		_write_mover(m.id, m.pose(a) if a > 0.0 else Transform3D.IDENTITY)
+		_write_mover(m.id, m.pose(minf(a, m.long)) if a > 0.0 else Transform3D.IDENTITY)
 
 
 class Mover:

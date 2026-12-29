@@ -234,6 +234,18 @@ func step(dt: float) -> void:
 			p.volume_db = -3.0
 
 
+# How many things are sounding just now, for the test.
+func loud_now() -> int:
+	var n := 0
+	for f in loops:
+		n += int(loops[f].playing)
+	for p in near + flat:
+		n += int(p.playing)
+	for f in riders:
+		n += int(riders[f][0].playing)
+	return n
+
+
 func _rain(p: Vector3) -> float:
 	var w: Node = hub.water
 	if not w.rain:

@@ -11,6 +11,7 @@ var made: RefCounted
 var fire: RefCounted
 var chain := 0  # how many letters fell like dominoes, for the test and the sound
 var towers_down := 0
+var tumbling := false  # the letters are falling one into the next
 
 
 func build(from: Node) -> void:
@@ -36,6 +37,7 @@ func build(from: Node) -> void:
 
 func fresh() -> void:
 	chain = 0
+	tumbling = false
 	towers_down = 0
 
 
@@ -92,6 +94,10 @@ func _letter(m: Fire.Mover, i: int, pushed := false) -> void:
 	if m.at < Fire.NEVER:
 		return
 	m.asked = true
+	if i == 0:
+		tumbling = true
+	elif not pushed and tumbling:
+		return  # the ones before it are on their way: it stands until it is pushed
 	m.slide = Vector3.ZERO
 	var down: float = 15.0 + 9.0 * fmod(i * 0.618, 1.0)
 	if i == 0 or pushed:
@@ -128,6 +134,11 @@ func _foot(i: int) -> Vector3:
 func _letter_hits(m: Fire.Mover, i: int) -> void:
 	var next: Fire.Mover = made.letters[i]
 	if next.at < Fire.NEVER:
+		# this one is down already, so nobody pushes the rest
+		tumbling = false
+		for k in range(i + 1, made.letters.size()):
+			if made.letters[k].asked:
+				_letter(made.letters[k], k)
 		return
 	var p: Vector3 = _foot(i) + Vector3(-5.0, 7.0, 0)
 	fire.burst(p, 0.9)

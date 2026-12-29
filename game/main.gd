@@ -1904,7 +1904,7 @@ func _unhandled_input(e: InputEvent) -> void:
 		match e.keycode:
 			KEY_F: toggle_fullscreen()
 			KEY_F9: save_clip()
-			KEY_L: _land_button()
+			KEY_L when not lot.here: _land_button()
 			KEY_H, KEY_R, KEY_G, KEY_T when west.here and not menu.visible:
 				if e.keycode == KEY_H:
 					west.switch()
@@ -1921,7 +1921,7 @@ func _unhandled_input(e: InputEvent) -> void:
 					west.switch_cab()
 			KEY_Z when lot.here and not menu.visible: lot.rewind()
 			KEY_SPACE when lot.here and not menu.visible: lot.skip()
-			KEY_1, KEY_KP_1, KEY_2, KEY_KP_2, KEY_3, KEY_KP_3, KEY_L when lot.here:
+			KEY_1, KEY_KP_1, KEY_2, KEY_KP_2, KEY_3, KEY_KP_3 when lot.here:
 				# 1 the takes, 2 just burn; there is nothing to land on and nowhere to drift
 				if e.keycode in [KEY_1, KEY_KP_1]:
 					lot.play(maxi(lot.take, 1))
