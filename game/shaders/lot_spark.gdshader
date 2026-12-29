@@ -42,6 +42,8 @@ void vertex() {
 		vec3 hot = mix(vec3(1.0, 0.11, 0.008), vec3(1.0, 0.40, 0.065), smoothstep(0.10, 1.05, s2 + fold * 0.35));
 		vec3 col = mix(hot, mix(tint, hot, s2 * 0.45), tinted * 0.85);
 		float bright = mix((0.55 + 1.3 * fold + 1.4 * gather) * tw * 1.9, 0.050 + 0.05 * fold, big);
+		// far away every spark is drawn a little wider than it is, so it gives a little less light
+		bright *= mix(1.0, clamp(24.0 / (dist * 0.85), 0.30, 1.0), 1.0 - big);
 		col = mix(col, col * vec3(1.0, 0.55, 0.4), big * (1.0 - tinted));
 		look = vec4(col, bright * fade * smoothstep(close * 0.5, close, dist));
 	}

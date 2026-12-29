@@ -870,6 +870,8 @@ func _draw(dt: float) -> void:
 		many = maxi(many, int(size / 5.0))
 	if act == WATCH:
 		many = 0
+	elif act == REWIND or act == LAST:
+		many = mini(many, 420)  # the city is what you look at now
 	swarm.head = pos
 	swarm.head_v = vel if live else Vector3.ZERO
 	swarm.ground_y = maxf(Set.height(pos.x, pos.z), Set.WATER)
@@ -989,7 +991,7 @@ func _film_camera(t: float, dt: float) -> void:
 			var c := moment_at
 			c.y = Set.height(c.x, c.z)
 			var a := film_yaw + 0.9 + t * 0.045 * slow
-			p = c * 0.75 + Vector3(sin(a) * (66.0 - t * 1.2), 58.0 - t * 1.4, cos(a) * (66.0 - t * 1.2))
+			p = c * 0.75 + Vector3(sin(a) * (92.0 - t * 1.6), 70.0 - t * 1.6, cos(a) * (92.0 - t * 1.6))
 			to = c + Vector3.UP * 7.0
 		LAST:
 			var a := 0.35 + t * 0.03 * slow

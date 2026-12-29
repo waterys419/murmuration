@@ -3,6 +3,7 @@ render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shado
 // Tongues of flame on whatever burns. Each knows its cell and its place on it, and stands up when the
 // fire has walked that far. It sways and licks; it never flashes.
 #include "res://shaders/lot_state.gdshaderinc"
+uniform sampler2D depth_tex : hint_depth_texture, repeat_disable, filter_nearest;
 varying flat vec4 who;  // seed, how strong, how old, colour
 varying flat float wide_k;
 
@@ -73,6 +74,12 @@ void fragment() {
 	vec3 col = mix(rim, mid, smoothstep(0.05, 0.40, hot));
 	col = mix(col, core, smoothstep(0.45, 1.0, hot));
 	float a = smoothstep(0.0, 0.55, f) * who.y;
+	// no hard cut where a tongue goes through a wall or a beam
+	float z = texture(depth_tex, SCREEN_UV).r;
+	if (z > 0.0) {
+		vec4 there = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, z, 1.0);
+		a *= smoothstep(-0.05, 0.75, VERTEX.z - there.z / there.w);
+	}
 	ALBEDO = col * a * (0.35 + 1.25 * hot);
 	ALPHA = a * 0.62;
 	PREMUL_ALPHA_FACTOR = 1.0;

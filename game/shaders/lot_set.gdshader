@@ -116,7 +116,7 @@ void fragment() {
 		vec2 f = abs(fract(g) - vec2(0.5, 0.46));
 		float w = fwidth(g.x) * 0.7;
 		float win = smoothstep(0.27 + w, 0.27 - w, f.x) * smoothstep(0.31 + w, 0.31 - w, f.y) * step(1.0, id.y);
-		float who = sn_hash(id + vec2(UV.y * 71.0, UV.y * 13.0));
+		float who = sn_hash(id + vec2(floor(UV.y * 71.0 + 0.5), floor(UV.y * 13.0 + 0.5)));
 		float lamp = smoothstep(0.52, 0.60, who) * (0.35 + 0.65 * fract(who * 17.0));
 		vec3 warm = mix(vec3(1.0, 0.50, 0.17), vec3(0.62, 0.72, 0.95), step(0.90, who));
 		col = mix(col, vec3(0.020, 0.024, 0.034), win);
@@ -180,7 +180,17 @@ void fragment() {
 			float late = smoothstep(A.z * 0.7, A.z * 1.3, age);
 			float breath = 0.5 + 0.5 * sin(flick * 0.5 + sn_noise(q * 0.5 + own.x) * 14.0 + own.x);
 			float ember = late * (0.25 + 0.75 * breath * breath) * smoothstep(0.42, 0.70, sn_noise(q * 0.9 + own.x * 3.0));
-			hot = (front * 0.85 + deep * patch_ * (0.10 + 0.62 * open_) + deep * open_ * 0.10 + ember * (0.05 + 0.36 * open_)) * alive;
+			// from far away the coals are many small points that come and go, like a second sky
+			float off = smoothstep(55.0, 130.0, dist);
+			ember *= mix(1.0, 0.12, off);
+			vec2 gp = q * 1.15;
+			vec2 gid = floor(gp);
+			vec2 gh = sn_hash2(gid + own.x);
+			float gl = length(fract(gp) - 0.25 - 0.5 * gh) - 0.05;
+			float gw = clamp(length(fwidth(q)) * 0.8, 0.10, 0.5);
+			float tw = 0.5 + 0.5 * sin(flick * (0.35 + 0.5 * gh.x) + gh.y * 6.2832);
+			float glint = late * off * (1.0 - smoothstep(0.0, gw, gl)) * step(0.62, sn_hash(gid + 5.0)) * (0.25 + 0.75 * tw * tw) * (0.12 / gw);
+			hot = (glint * 2.6 + front * 0.85 + deep * patch_ * (0.10 + 0.62 * open_) * mix(1.0, 0.8, off) + deep * open_ * 0.10 + ember * (0.05 + 0.36 * open_)) * alive;
 			col = mix(col, vec3(0.012, 0.010, 0.010) * (0.5 + smoothstep(0.0, 0.5, crack)), smoothstep(-0.1, 1.0, age));
 			rough = 0.95;
 		}
