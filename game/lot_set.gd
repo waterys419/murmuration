@@ -47,6 +47,7 @@ var chunks: Array = []  # [mesh, box, name]
 var rng := RandomNumberGenerator.new()
 var towers: Array = []  # their movers, in order
 var letters: Array = []
+var letter_feet := PackedVector3Array()
 var donut: Fire.Mover
 var wheel: Fire.Mover
 var water_tower: Fire.Mover
@@ -1169,6 +1170,7 @@ func _letters() -> void:
 		m.time = 2.9
 		m.long = 6.0
 		m.pivot = Vector3(x + 4.2 * k6, at.y + 0.8, -149.0)
+		letter_feet.append(m.pivot)
 		m.dir = Vector3.RIGHT
 		m.most = 1.36
 		m.hook = 0.34

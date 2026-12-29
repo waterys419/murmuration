@@ -53,6 +53,8 @@ const DryFeather := preload("res://dry_feather.gd")
 const WEST := DryFeather.NAME
 const Moon := preload("res://moon.gd")
 const MOON := Moon.MOON
+const Lot := preload("res://lot.gd")
+const LOT := Lot.NAME
 const LINE := "No bird leads. Each one only watches a handful of neighbours, and the whole sky moves as one."
 
 var flock: Flock
@@ -90,6 +92,9 @@ var sound: Node
 var calm: Node  # the three calm places and their quiet touches
 var west: Node  # Dry Feather, its dust and the horse
 var moon: Node  # the ringed moon and everyone you can be there
+var lot: Node  # Backlot 9, where you are the fire
+var lot_row: HBoxContainer
+var bird_acts: HBoxContainer
 var flock_inst: MultiMeshInstance3D
 var moon_less_dust := false
 var moon_less_glow := false
@@ -208,7 +213,8 @@ var songs: Array[AudioStream] = []
 var song_at := 0
 # a place can have a song of its own: it fades in as you arrive, and the others carry on when you leave
 const PLACE_SONGS := {"winter wonderland": "res://music/lanterns-in-the-snow.mp3", "Dry Feather": "res://music/high-prairie.mp3",
-	"the ringed moon": ["res://music/ringed-moon.mp3", "res://music/golden-hour.mp3"]}
+	"the ringed moon": ["res://music/ringed-moon.mp3", "res://music/golden-hour.mp3"],
+	"Backlot 9": "res://music/backlot-9.mp3"}  # Waterys makes this one; until it is there, only the fire is heard
 const MUSIC_DB := -8.0
 const MUSIC_FADE := 4.0
 var place_music: AudioStreamPlayer
@@ -225,7 +231,7 @@ var clips: Node
 func _ready() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	Engine.max_fps = 60
-	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest", "--roundtest", "--cometest"]:
+	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest", "--roundtest", "--cometest", "--lottest"]:
 		test_mode = test_mode or flag in OS.get_cmdline_user_args()
 	if test_mode:
 		settings_path = "user://selftest_settings.cfg"
@@ -247,11 +253,11 @@ func _ready() -> void:
 	_place_camera(1.0)
 	_say("evening over the marsh", 1.5)
 	if not test_mode and ProjectSettings.get_setting("application/config/name") != "Murmuration":
-		# the test build opens in the town, with the sound on
-		set_place(WEST)
+		# the test build opens on the film set, with the sound on
+		set_place(LOT)
 		fade_rect.visible = false
 		sound_btn.button_pressed = true
-		_say("Dry Feather.   Press T to drive the train, or Esc for the menu and the ringed moon", 1.5)
+		_say("Backlot 9.   Press 1 to be the fire, 2 to just burn, or Esc for the menu", 1.5)
 	if test_mode:
 		var tr: Node = load("res://selftest.gd").new()
 		add_child(tr)
@@ -442,6 +448,11 @@ func _build_world() -> void:
 	moon = Moon.new()
 	add_child(moon)
 	moon.build(self)
+	lot = Lot.new()
+	add_child(lot)
+	lot.build(self)
+	lot.best = lot_best
+	lot.secrets = lot_secrets
 	grounds[MARSH].set_landing_mesh(lm, 0.35)
 	grounds[CITY].set_landing_mesh(rooftops.mesh)
 	grounds[LAKE].set_landing_mesh(built_lake.shore_mesh)
@@ -625,6 +636,8 @@ func _apply_sky(dt: float) -> void:
 		p[key] = _lerp_pal(pal_a, pal_b, m, key)
 	var calm_here: bool = calm.is_calm(place)
 	var night_sky: Dictionary = calm.night_sky(place) if calm_here else (DryFeather.NIGHT if west.here else (Moon.NIGHT if moon.here else NIGHT_SKY))
+	if lot.here:
+		night = 0.0  # it is always night here, and the sky looks after itself
 	for key in night_sky.keys():
 		p[key] = (p[key] as Color).lerp(night_sky[key], night)
 	var elev := deg_to_rad(float(p.elev) - ev * (12.0 if not west.here else float(p.elev) + 7.0))
@@ -727,6 +740,8 @@ func _apply_sky(dt: float) -> void:
 		west.apply_sky(p, sd, night, wind)
 	if moon.here:
 		moon.apply_sky(p, night)
+	if lot.here:
+		lot.apply_sky(p)
 
 
 func _apply_lake(p: Dictionary, sd: Vector3, glow: float, night: float, dark: float, wind: float) -> void:
@@ -771,6 +786,8 @@ func _place_song() -> AudioStream:
 		return west.ear.own_song
 	if place == MOON and moon.ear.own_song:
 		return moon.ear.own_song
+	if place == LOT and lot.built and lot.ear.own_song:
+		return lot.ear.own_song
 	var path := _place_song_path()
 	if path == "":
 		return null
@@ -800,7 +817,9 @@ func _mix_music(dt: float) -> void:
 	var here: bool = want != null and place_music.stream == want
 	# last fallback for the ringed moon if no song is found: a few soft held notes
 	var held: bool = place == MOON and own == null and place_music.stream == null
-	here = here or held
+	# Backlot 9 has no song yet: the others wait outside, and only the fire is heard
+	var hushed: bool = place == LOT and own == null and place_music.stream == null
+	here = here or held or hushed
 	place_mix = move_toward(place_mix, 1.0 if here else 0.0, dt / MUSIC_FADE)
 	music.volume_db = MUSIC_DB + linear_to_db(maxf(cos(place_mix * PI * 0.5), 0.0001))
 	place_music.volume_db = MUSIC_DB + linear_to_db(maxf(sin(place_mix * PI * 0.5) * west.ear.duck(), 0.0001))
@@ -836,21 +855,27 @@ func set_place(next: String) -> void:
 		return
 	if pilot.mode != Pilot.NONE and (pilot.mode >= Pilot.STAR or (next == MOON and pilot.mode == Pilot.HAWK)):
 		stop_flying()  # the hawk stays on the Earth, and the others stay by the moon
+	if pilot.mode != Pilot.NONE and next == LOT:
+		stop_flying()  # no birds on the film set
 	if west.here:
 		west.enter(false)
 	if moon.here:
 		moon.leave()
+	var was_lot := place == LOT
+	if was_lot:
+		lot.enter(false)
 	var was_moon := place == MOON
 	var was_west := place == WEST
 	place = next
 	var in_west := place == WEST
 	var in_moon := place == MOON
+	var in_lot := place == LOT
 	var city := place == CITY
 	var at_lake := place == LAKE
 	idle = 0.0
 	var calm_here: bool = calm.is_calm(place)
 	var was_calm: bool = calm.place != ""
-	if (calm_here or was_calm or in_west or was_west or in_moon or was_moon) and not test_mode:
+	if (calm_here or was_calm or in_west or was_west or in_moon or was_moon or in_lot or was_lot) and not test_mode:
 		_crossfade()
 	rooftops.visible = city
 	city_mirror.visible = city
@@ -867,9 +892,9 @@ func set_place(next: String) -> void:
 	sound.loon_time = -1.0
 	calm.enter(place)
 	env.sky.sky_material = calm.sky_mat if calm_here else sky_mat
-	water_plane.visible = calm.water_visible() and not in_west and not in_moon
+	water_plane.visible = calm.water_visible() and not in_west and not in_moon and not in_lot
 	for instance in mirror_flock:
-		instance.visible = calm.mirror_visible() and not in_west and not in_moon
+		instance.visible = calm.mirror_visible() and not in_west and not in_moon and not in_lot
 	if in_west:
 		west.enter(true)
 	if calm_here:
@@ -882,7 +907,7 @@ func set_place(next: String) -> void:
 		pal_mix = 1.0
 		flock.lift = 46.0
 		flock.floor_h = 14.0
-	if in_west or was_west or in_moon or was_moon:
+	if in_west or was_west or in_moon or was_moon or in_lot or was_lot:
 		pal_a = _palette(preset)
 		pal_b = pal_a
 		pal_mix = 1.0
@@ -892,13 +917,17 @@ func set_place(next: String) -> void:
 		yaw = 0.16  # looking down the street
 	if in_moon:
 		moon.arrive()
+	if in_lot:
+		lot.enter(true)
+	lot_row.visible = in_lot
+	bird_acts.visible = not in_lot
 	show_moon_menu()
 	dust_row.visible = in_west
 	ride_btn.visible = in_west
 	_update_sky_labels()
-	falcon.auto = falcon_wanted and not calm_here and not in_moon
+	falcon.auto = falcon_wanted and not calm_here and not in_moon and not in_lot
 	if falcon_btn:
-		falcon_btn.disabled = calm_here or in_moon
+		falcon_btn.disabled = calm_here or in_moon or in_lot
 	if drift_btn:
 		drift_btn.visible = calm_here
 	flock.set_roost(City.GROVE if city else (Lake.ROOST if at_lake else (calm.roost_site() if calm_here else (Vector3.ZERO if in_west else (Moon.ROOST if in_moon else Flock.REEDS)))))
@@ -941,6 +970,8 @@ func sky_name() -> String:
 func _mood(key: String) -> String:
 	if place == MOON:
 		return moon.label(key)
+	if place == LOT:
+		return lot.label(key)
 	return west.label(key) if place == WEST else calm.label(place, key)
 
 
@@ -949,6 +980,8 @@ func _palette(key: String) -> Dictionary:
 		return west.palette(key)
 	if place == MOON:
 		return moon.palette(key)
+	if place == LOT:
+		return lot.palette(key)
 	return calm.palette(place, key) if calm.is_calm(place) else SKIES[key]
 
 
@@ -993,7 +1026,7 @@ func set_sky(name: String) -> void:
 # ---------------------------------------------------------------- evening and roost
 
 func start_roost() -> void:
-	if phase == ROOST or phase == NIGHT:
+	if phase == ROOST or phase == NIGHT or lot.here:
 		return
 	phase = ROOST
 	phase_t = 0.0
@@ -1013,6 +1046,8 @@ func new_evening() -> void:
 
 
 func _update_phase(dt: float) -> void:
+	if lot.here:
+		return  # the evening waits for you
 	phase_t += dt
 	match phase:
 		FLY:
@@ -1068,7 +1103,7 @@ func _process(dt: float) -> void:
 
 	# cursor and wind: the mouse alone does nothing; a click puffs, holding blows. None while you fly.
 	var flying := pilot.mode != Pilot.NONE
-	var busy: bool = flying or west.busy()
+	var busy: bool = flying or west.busy() or lot.here
 	puff = maxf(puff - dt, 0.0)
 	var pad_wind := (pad_a or pad_rt) and not busy
 	var aim := get_viewport().get_visible_rect().get_center() if pad_wind else mouse
@@ -1124,6 +1159,8 @@ func _process(dt: float) -> void:
 
 	# the flock thinks at a steady half pace; the drawing glides them forward in between
 	sim_acc += dt
+	if lot.here:
+		sim_acc = 0.0  # the starlings are not on the film set; the fire has a flock of its own
 	if sim_acc >= 1.0 / 30.0:
 		flock.step(minf(sim_acc, 1.0 / 20.0))
 		sim_acc = 0.0
@@ -1135,11 +1172,12 @@ func _process(dt: float) -> void:
 	calm.step(dt)
 	west.step(dt)
 	moon.step(dt)
+	lot.step(dt)
 	_apply_sky(dt)
 	_place_camera(dt)
 
 	# sound follows the flock
-	if sound.on:
+	if sound.on and not lot.here:
 		var to := flock_inst.transform * flock.center - cam.global_position
 		var d := to.length()
 		var near := clampf(1.0 - (d - 30.0) / 200.0, 0.05, 1.0)
@@ -1154,6 +1192,9 @@ func _process(dt: float) -> void:
 
 
 func _place_camera(dt: float) -> void:
+	if lot.here:
+		lot.camera(dt)
+		return
 	if west.busy():
 		west.camera(dt)
 		return
@@ -1193,6 +1234,9 @@ func _place_camera(dt: float) -> void:
 # ---------------------------------------------------------------- flying yourself
 
 func start_flying(kind: int) -> void:
+	if lot.here:
+		lot.play()
+		return
 	if menu.visible:
 		toggle_menu()
 	if west.busy():
@@ -1283,7 +1327,9 @@ func stop_flying() -> void:
 # The horse and his rider, the sheriff and the driver, in Dry Feather only.
 func show_ride_hint() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
-	if west.driving:
+	if lot.here:
+		hint.text = lot.PAD if pad_active else lot.HINT
+	elif west.driving:
 		hint.text = DryFeather.DRIVE_PAD if pad_active else DryFeather.DRIVE_HINT
 	elif west.law.on:
 		hint.text = west.law.PAD if pad_active else west.law.HINT
@@ -1328,6 +1374,8 @@ func show_dust() -> void:
 
 
 func _presence_state() -> String:
+	if lot and lot.here:
+		return lot.presence()
 	if west and west.busy():
 		if west.driving:
 			return "driving the train"
@@ -1558,6 +1606,8 @@ func set_camera_stays(on: bool) -> void:
 var west_dust := 3
 var west_dust_chosen := false
 var west_best := 0  # the most birds the sheriff ever shot in one go
+var lot_best := 0.0  # the most of the film city that ever burned in one take
+var lot_secrets := {}
 
 
 func recentre_camera() -> void:
@@ -1633,6 +1683,13 @@ func load_settings() -> void:
 	west_best = maxi(int(cfg.get_value("west", "best", 0)), 0)
 	if west:
 		west.law.best = west_best
+	lot_best = clampf(float(cfg.get_value("backlot", "best", 0.0)), 0.0, 1.0)
+	lot_secrets = {}
+	for word in cfg.get_value("backlot", "secrets", []):
+		lot_secrets[String(word)] = true
+	if lot:
+		lot.best = lot_best
+		lot.secrets = lot_secrets
 	moon_less_dust = bool(cfg.get_value("moon", "less_dust", false))
 	moon_less_glow = bool(cfg.get_value("moon", "less_glow", false))
 	moon_surprise_found = bool(cfg.get_value("moon", "surprise_found", false))
@@ -1656,6 +1713,10 @@ func save_settings() -> void:
 	if west and west.law.best > 0:
 		west_best = west.law.best
 		cfg.set_value("west", "best", west_best)
+	if lot and (lot.best > 0.0 or not lot.secrets.is_empty()):
+		lot_best = lot.best
+		cfg.set_value("backlot", "best", lot_best)
+		cfg.set_value("backlot", "secrets", lot.secrets.keys())
 	# the moon's own lines appear only once one of them has been changed
 	if moon_less_dust or moon_less_glow or moon_surprise_found or cfg.has_section("moon"):
 		cfg.set_value("moon", "less_dust", moon_less_dust)
@@ -1691,7 +1752,7 @@ func _use_pad(active: bool) -> void:
 	if pilot.mode != Pilot.NONE:
 		_show_fly_hint()
 		return
-	if west.busy():
+	if west.busy() or lot.busy():
 		show_ride_hint()
 		return
 	hint.text = PAD_HINT if active else MOUSE_HINT
@@ -1721,7 +1782,7 @@ func _walk(delta: Vector2) -> void:
 
 
 func _move_pad(dt: float) -> void:
-	if menu.visible or pilot.mode != Pilot.NONE or west.busy():
+	if menu.visible or pilot.mode != Pilot.NONE or west.busy() or lot.busy():
 		return
 	var walk := _stick(pad_walk)
 	var look := _stick(pad_look)
@@ -1736,7 +1797,7 @@ func _move_pad(dt: float) -> void:
 
 
 func _release_gust(aim: Vector2) -> void:
-	if not menu.visible and pilot.mode == Pilot.NONE and not west.busy() and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
+	if not menu.visible and pilot.mode == Pilot.NONE and not west.busy() and not lot.here and not (lhold or pad_a or pad_rt) and flock.gust > 25.0:
 		var rd := cam.project_ray_normal(aim)
 		flock.add_wave(flock_inst.transform.inverse()*(cam.global_position + rd * cam.global_position.distance_to(flock_inst.transform*flock.center)))
 
@@ -1781,6 +1842,7 @@ func _input(e: InputEvent) -> void:
 		pad_a = e.pressed
 		if e.pressed:
 			west.jump()
+			lot.skip()
 	elif e.pressed:
 		match e.button_index:
 			JOY_BUTTON_START: toggle_menu()
@@ -1789,6 +1851,8 @@ func _input(e: InputEvent) -> void:
 					toggle_menu()
 				elif west.busy():
 					get_off()
+				elif lot.busy():
+					lot.stop()
 				elif pilot.mode != Pilot.NONE:
 					stop_flying()
 			JOY_BUTTON_BACK:
@@ -1800,6 +1864,9 @@ func _input(e: InputEvent) -> void:
 			JOY_BUTTON_DPAD_DOWN:
 				if west.here and not menu.visible:
 					west.switch_train()
+			JOY_BUTTON_DPAD_LEFT:
+				if lot.here and not menu.visible:
+					lot.rewind()
 			JOY_BUTTON_LEFT_STICK: west.switch_cab()
 			JOY_BUTTON_Y: save_clip()
 			JOY_BUTTON_X:
@@ -1822,10 +1889,12 @@ func get_off() -> void:
 
 
 func _unhandled_input(e: InputEvent) -> void:
-	var flying: bool = pilot.mode != Pilot.NONE or west.busy()
+	var flying: bool = pilot.mode != Pilot.NONE or west.busy() or lot.busy()
 	if e.is_action_pressed("ui_cancel"):
 		if west.busy() and not menu.visible:
 			get_off()
+		elif lot.busy() and not menu.visible:
+			lot.stop()
 		elif flying and not menu.visible:
 			stop_flying()
 		else:
@@ -1850,7 +1919,18 @@ func _unhandled_input(e: InputEvent) -> void:
 					west.ring_bell()
 				else:
 					west.switch_cab()
+			KEY_Z when lot.here and not menu.visible: lot.rewind()
+			KEY_SPACE when lot.here and not menu.visible: lot.skip()
+			KEY_1, KEY_KP_1, KEY_2, KEY_KP_2, KEY_3, KEY_KP_3, KEY_L when lot.here:
+				# 1 the takes, 2 just burn; there is nothing to land on and nowhere to drift
+				if e.keycode in [KEY_1, KEY_KP_1]:
+					lot.play(maxi(lot.take, 1))
+				elif e.keycode in [KEY_2, KEY_KP_2]:
+					lot.play(0)
+			KEY_0, KEY_KP_0 when lot.here: lot.stop()
 			KEY_W, KEY_SPACE, KEY_UP, KEY_S, KEY_DOWN, KEY_A, KEY_LEFT, KEY_D, KEY_RIGHT, KEY_SHIFT, KEY_CTRL:
+				if lot.here:
+					return
 				if west.busy():
 					if e.keycode == KEY_SPACE and not menu.visible:
 						west.jump()
@@ -1894,7 +1974,7 @@ func _unhandled_input(e: InputEvent) -> void:
 			if e.pressed and west.law.on:
 				west.law.point(mouse)
 				west.law.shoot()
-			if e.pressed and not flying and not menu.visible:
+			if e.pressed and not flying and not menu.visible and not lot.here:
 				puff = PUFF
 				flock.gust = maxf(flock.gust, 30.0)
 			if not e.pressed:
@@ -1905,7 +1985,9 @@ func _unhandled_input(e: InputEvent) -> void:
 			recentre_camera()
 		elif (e.button_index == MOUSE_BUTTON_WHEEL_UP or e.button_index == MOUSE_BUTTON_WHEEL_DOWN) and e.pressed:
 			var k := 0.92 if e.button_index == MOUSE_BUTTON_WHEEL_UP else 1.08
-			if west.law.on:
+			if lot.busy():
+				lot.zoom = clampf(lot.zoom * k, 0.45, 2.4)
+			elif west.law.on:
 				west.law.dist = clampf(west.law.dist * k, 4.4, 11.0)
 			elif west.driving:
 				west.train_dist = clampf(west.train_dist * k, 20.0, 62.0)
@@ -1972,7 +2054,7 @@ func _full_text() -> void:
 func _fit_menu() -> void:
 	var room := get_viewport().get_visible_rect().size.y - 12.0
 	menu.pivot_offset = menu.size * 0.5
-	menu.scale = Vector2.ONE * (minf(1.0, room / maxf(menu.size.y, 1.0)) if west.here or moon.here else 1.0)
+	menu.scale = Vector2.ONE * (minf(1.0, room / maxf(menu.size.y, 1.0)) if west.here or moon.here or lot.here else 1.0)
 
 
 func toggle_menu() -> void:
@@ -2151,6 +2233,11 @@ func _build_ui() -> void:
 	sight.law = west.law
 	sight.italic = italic
 	root.add_child(sight)
+	var board := preload("res://lot_hud.gd").new()
+	board.lot = lot
+	board.italic = italic
+	lot.hud = board
+	root.add_child(board)
 	menu = PanelContainer.new()
 	menu.set_anchors_preset(Control.PRESET_CENTER)
 	menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -2172,7 +2259,7 @@ func _build_ui() -> void:
 	var line := Label.new()
 	line.text = LINE
 	if ProjectSettings.get_setting("application/config/name") != "Murmuration" and not test_mode:
-		line.text = "Version 2.1, test version.   New: the train in Dry Feather, and music on the ringed moon."
+		line.text = "Test version.   New: Backlot 9, where you are the fire."
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	line.add_theme_font_override("font", italic)
@@ -2186,7 +2273,7 @@ func _build_ui() -> void:
 	caption.add_theme_font_override("font", italic)
 	places.add_child(caption)
 	var choices := ButtonGroup.new()
-	for key in [MARSH, CITY, LAKE, WEST]:
+	for key in [MARSH, CITY, LAKE, WEST, LOT]:
 		var choice := _button(places, key, set_place.bind(key))
 		choice.toggle_mode = true
 		choice.button_group = choices
@@ -2240,9 +2327,13 @@ func _build_ui() -> void:
 		var town: Button = place_buttons[WEST]
 		by_lake.focus_neighbor_right = by_lake.get_path_to(town)
 		town.focus_neighbor_left = town.get_path_to(by_lake)
-		town.focus_neighbor_right = town.get_path_to(place_buttons[MEADOW])
+		var film: Button = place_buttons[LOT]
+		town.focus_neighbor_right = town.get_path_to(film)
+		film.focus_neighbor_left = film.get_path_to(town)
+		film.focus_neighbor_right = film.get_path_to(place_buttons[MEADOW])
+		film.focus_neighbor_bottom = film.get_path_to(sky_buttons[ORDER[3]])
 		town.focus_neighbor_bottom = town.get_path_to(sky_buttons[ORDER[3]])
-		place_buttons[MEADOW].focus_neighbor_left = place_buttons[MEADOW].get_path_to(town)
+		place_buttons[MEADOW].focus_neighbor_left = place_buttons[MEADOW].get_path_to(film)
 
 	# how much dust hangs over Dry Feather
 	dust_row = HBoxContainer.new()
@@ -2326,6 +2417,7 @@ func _build_ui() -> void:
 	_button(acts, "send them to roost", func(): start_roost())
 	_button(acts, "a new evening", func(): new_evening())
 	vb.add_child(acts)
+	bird_acts = acts
 	var fly := HBoxContainer.new()
 	fly.alignment = BoxContainer.ALIGNMENT_CENTER
 	fly.add_theme_constant_override("separation", 12)
@@ -2351,6 +2443,19 @@ func _build_ui() -> void:
 	_button(ride_btn, "drive the train", func(): west.start_train())
 	ride_btn.visible = false
 	vb.add_child(ride_btn)
+	lot_row = HBoxContainer.new()
+	lot_row.alignment = BoxContainer.ALIGNMENT_CENTER
+	lot_row.add_theme_constant_override("separation", 12)
+	var be := Label.new()
+	be.text = "be the fire"
+	be.add_theme_font_override("font", italic)
+	lot_row.add_child(be)
+	for i in 3:
+		_button(lot_row, "take %d" % (i + 1), func(): lot.play(i + 1))
+	_button(lot_row, "just burn", func(): lot.play(0))
+	_button(lot_row, "rewind", func(): lot.rewind())
+	lot_row.visible = false
+	vb.add_child(lot_row)
 	vb.add_child(_gap(2))
 
 	var bottom := HBoxContainer.new()
@@ -2381,7 +2486,7 @@ func show_moon_menu() -> void:
 	if moon_fly == null:
 		return
 	moon_fly.visible = moon.here
-	sky_fly.visible = not moon.here
+	sky_fly.visible = not moon.here and not lot.here
 	(moon_fly.get_child(3) as Button).text = moon.fourth_name()
 	for c in moon_toggles:
 		c.visible = moon.here

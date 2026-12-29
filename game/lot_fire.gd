@@ -78,7 +78,8 @@ var move_tex: ImageTexture
 var _dirty := true
 var _moved := true
 var caught: Array = []  # what has just caught, for the sounds and the sparks: [cell, place]
-var bursts: Array = []  # [time, place, colour, size]
+var caught_now: Array = []  # the same, for this one frame
+var bursts: Array = []  # [time, place, colour, size, 1 for a round shell]
 
 
 # ---------------------------------------------------------------- making it
@@ -216,6 +217,7 @@ func fresh() -> void:
 	_cut = 0
 	due.clear()
 	caught.clear()
+	caught_now.clear()
 	bursts.clear()
 	rng.seed = 911
 	push()
@@ -501,6 +503,9 @@ class Mover:
 	var time := 3.0
 	var tall := 10.0
 	var hook := 0.0  # the angle where it leans on the next one for a moment
+	var slide := Vector3.ZERO  # and then it slides this far, falling on its face
+	var slide_from := 0.0
+	var slide_time := 2.4
 	# rolling: where its middle is every tenth of a second, and which way it is heading
 	var path := PackedVector3Array()
 	var heading := PackedFloat32Array()
@@ -533,7 +538,15 @@ class Mover:
 		match how:
 			TOPPLE:
 				var b := Basis(Vector3.UP.cross(dir).normalized(), angle(a))
-				return Transform3D(b, pivot - b * pivot)
+				var t := Transform3D(b, pivot - b * pivot)
+				if slide != Vector3.ZERO and a > slide_from:
+					var u := clampf((a - slide_from) / slide_time, 0.0, 1.0)
+					var face := Basis(Vector3.RIGHT, 1.12 * u * u)
+					var foot := pivot + Vector3.DOWN * 0.9
+					var go := slide * u * u * (3.0 - 2.0 * u)
+					go.y = slide.y * u * u * (3.0 - 2.0 * u)
+					t = Transform3D(face, foot - face * foot + go) * t
+				return t
 			ROLL, FLY:
 				var f := minf(a * 10.0, path.size() - 1.001)
 				var i := int(f)
@@ -554,6 +567,10 @@ class Mover:
 		return Transform3D.IDENTITY
 
 	var rolled := PackedFloat32Array()  # how far round it has turned, in radians
+
+	# When a falling thing reaches an angle.
+	func when(angle_: float) -> float:
+		return time * (0.3 + 0.7 * pow(clampf((angle_ / most - 0.04) / 0.96, 0.0, 1.0), 0.4))
 
 
 # ---------------------------------------------------------------- the film
