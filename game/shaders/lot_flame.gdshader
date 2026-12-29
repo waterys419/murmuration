@@ -50,7 +50,7 @@ void vertex() {
 		float l = length(v);
 		float along = clamp(dot(at - CAMERA_POSITION_WORLD, v / max(l, 0.01)), 0.0, l);
 		float beside = distance(at, CAMERA_POSITION_WORLD + v / max(l, 0.01) * along);
-		who.y *= mix(0.10, 1.0, smoothstep(1.0, 5.0, beside + max(along - l + 3.0, 0.0))) * smoothstep(2.0, 7.0, dist);
+		who.y *= mix(0.10, 1.0, smoothstep(1.0, 5.0, beside + max(along - l + 3.0, 0.0))) * smoothstep(3.0, 13.0, dist);
 	}
 }
 void fragment() {

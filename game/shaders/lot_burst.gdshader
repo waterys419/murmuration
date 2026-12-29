@@ -2,8 +2,8 @@ shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled, world_vertex_coords;
 // Sparks thrown up in one moment: something fell, something popped, a rocket opened.
 #include "res://shaders/lot_state.gdshaderinc"
-uniform vec4 burst_at[24];  // place, and when
-uniform vec4 burst_how[24];  // colour, size, kind: 0 a crash, 1 a round shell of light
+uniform vec4 burst_at[32];  // place, and when
+uniform vec4 burst_how[32];  // colour, size, kind: 0 a crash, 1 a round shell of light
 varying flat vec4 look;
 
 float h1(float x) { return fract(sin(x * 127.1) * 43758.5453); }
@@ -13,8 +13,8 @@ vec3 spot(vec3 from, vec3 v, float t, float drag, float fall) {
 }
 void vertex() {
 	vec2 corner = vec2(UV.x - 0.5, 0.5 - UV.y);
-	int slot = INSTANCE_ID / 56;
-	float s = float(INSTANCE_ID % 56) + float(slot) * 71.0;
+	int slot = INSTANCE_ID / 80;
+	float s = float(INSTANCE_ID % 80) + float(slot) * 71.0;
 	vec4 b = burst_at[slot];
 	vec4 w = burst_how[slot];
 	float t = now - b.w;
@@ -36,10 +36,10 @@ void vertex() {
 		float wd = max(0.06, length(to) * 0.0012);
 		VERTEX = mix(q, p, corner.y + 0.5) + side * corner.x * 2.0 * wd;
 		float u = t / life;
-		look = vec4(w.x > 0.5 ? mix(fire_tint(w.x), vec3(1.0), 0.25) : mix(vec3(1.0, 0.7, 0.3), vec3(1.0, 0.25, 0.05), u), (1.0 - u) * smoothstep(0.0, 0.06, t) * smoothstep(1.0, 5.0, length(to)));
+		look = vec4(w.x > 0.5 ? mix(fire_tint(w.x), vec3(1.0), 0.10) : mix(vec3(1.0, 0.45, 0.10), vec3(1.0, 0.15, 0.02), u), (1.0 - u) * (w.z > 0.5 ? smoothstep(0.0, 0.35, t) : smoothstep(0.0, 0.06, t)) * smoothstep(1.0, 5.0, length(to)));
 	}
 }
 void fragment() {
 	vec2 q = UV * 2.0 - 1.0;
-	ALBEDO = look.rgb * look.a * 3.4 * smoothstep(1.0, 0.1, abs(q.x)) * smoothstep(1.0, 0.5, abs(q.y));
+	ALBEDO = look.rgb * look.a * 2.6 * smoothstep(1.0, 0.1, abs(q.x)) * smoothstep(1.0, 0.5, abs(q.y));
 }

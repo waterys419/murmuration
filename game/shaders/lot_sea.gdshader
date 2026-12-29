@@ -9,7 +9,9 @@ void fragment() {
 	float t = flick * 0.5;
 	float h1 = sn_noise(p * vec2(0.5, 1.3) + vec2(t * 0.8, 0.0)) + 0.5 * sn_noise(p * vec2(1.7, 3.1) - vec2(t, t * 0.4));
 	float h2 = sn_noise(p * vec2(0.5, 1.3) + vec2(t * 0.8 + 0.3, 0.0)) + 0.5 * sn_noise(p * vec2(1.7, 3.1) - vec2(t - 0.3, t * 0.4));
-	vec3 n = normalize(vec3((h1 - h2) * 0.9, 1.0, (h1 - 0.75) * 0.22));
+	float far = 1.0 / (1.0 + distance(wpos, CAMERA_POSITION_WORLD) * 0.030);
+	h1 = mix(0.72, h1, far);
+	vec3 n = normalize(vec3((h1 - h2) * 0.9 * far, 1.0, (h1 - 0.75) * 0.22));
 	vec3 v = normalize(wpos - CAMERA_POSITION_WORLD);
 	vec3 r = reflect(v, n);
 	float fres = 0.04 + 0.96 * pow(1.0 - max(dot(-v, n), 0.0), 5.0);

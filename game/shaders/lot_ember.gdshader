@@ -40,11 +40,11 @@ void vertex() {
 		VERTEX = mix(q, p, corner.y + 0.5) + side * corner.x * 2.0 * w + normalize(along + vec3(0.0, 0.0001, 0.0)) * corner.y * w;
 		float u = age / life;
 		float tw = 0.65 + 0.35 * sin(age * 5.0 + seed * 90.0) * (1.0 - quiet);
-		vec3 tint = c.y > 0.5 ? fire_tint(c.y) : mix(vec3(1.0, 0.62, 0.22), vec3(1.0, 0.22, 0.04), u);
+		vec3 tint = c.y > 0.5 ? fire_tint(c.y) : mix(vec3(1.0, 0.40, 0.08), vec3(1.0, 0.13, 0.015), u);
 		look = vec4(tint, smoothstep(0.0, 0.05, u) * (1.0 - u * u) * tw * smoothstep(1.5, 6.0, dist));
 	}
 }
 void fragment() {
 	vec2 q = UV * 2.0 - 1.0;
-	ALBEDO = look.rgb * look.a * 3.2 * smoothstep(1.0, 0.1, abs(q.x)) * smoothstep(1.0, 0.4, abs(q.y));
+	ALBEDO = look.rgb * look.a * 2.6 * smoothstep(1.0, 0.1, abs(q.x)) * smoothstep(1.0, 0.4, abs(q.y));
 }

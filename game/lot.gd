@@ -13,6 +13,7 @@ const Falls := preload("res://lot_falls.gd")
 const Water := preload("res://lot_water.gd")
 const Magic := preload("res://lot_magic.gd")
 const Ear := preload("res://lot_sound.gd")
+const Far := preload("res://lot_far.gd")
 const NAME := "Backlot 9"
 const LABELS := {"golden hour": "deep blue night", "blue dusk": "last light", "storm coming": "warm haze", "first snow": "all the stars"}
 const BASE := {
@@ -113,6 +114,7 @@ var me_mat := ShaderMaterial.new()
 var me_light := OmniLight3D.new()
 var ring_mesh := MeshInstance3D.new()
 var ring_mat := ShaderMaterial.new()
+var far_mat := ShaderMaterial.new()
 var _tick := 0.0
 var _count_t := 0.0
 var _flock_t := 0.0
@@ -162,6 +164,7 @@ func _make() -> void:
 	look = Look.new()
 	root.add_child(look)
 	look.build(made)
+	Far.build(root, far_mat)
 	swarm = Swarm.new()
 	swarm.build(root)
 	falls = Falls.new()
@@ -704,8 +707,11 @@ func _fly(dt: float) -> void:
 	var hot: float = lift
 	var top := free + 14.0 + minf(hot, 120.0) * 1.1
 	var rise := clampf(hot * 0.11, 0.0, 12.0) * clampf((top - alt) / 14.0, 0.0, 1.0)
-	if s.y < -0.2:
-		rise *= clampf(1.0 + (s.y + 0.2) * 1.25, 0.0, 1.0)  # diving always works
+	# it only lifts you a little by itself, so you can stay and burn; steer up and it carries you to the stars
+	if s.y > 0.0:
+		rise *= lerpf(0.12, 1.0, minf(s.y * 1.6, 1.0))
+	else:
+		rise *= 0.12 * clampf(1.0 + s.y * 3.0, 0.0, 1.0) * clampf((9.0 - alt) / 5.0, 0.0, 1.0)
 	v.y += rise
 	if hot < 2.0 and alt > 2.5:
 		v.y -= 0.5 + 1.3 * smoothstep(free, free + 25.0, alt)
@@ -799,7 +805,7 @@ func _feed(dt: float) -> void:
 					_grow_from[fire.rng.randi() % 24] = fire.mid[c]
 				if fire.tint[c] > 0.5 and q < 200.0 and fire.kind[c] != Fire.FILM:
 					colour = int(fire.tint[c])
-					colour_t = 14.0
+					colour_t = 10.0
 		food = sum
 		wet = water.wetness(pos)
 		# a big fire near you burns harder while you stay
@@ -880,6 +886,7 @@ func _draw(dt: float) -> void:
 	var sm: ShaderMaterial = swarm.mat
 	sm.set_shader_parameter("ahead", _flock_t)
 	sm.set_shader_parameter("clock", look.flick)
+	sm.set_shader_parameter("close", m.cam.global_position.distance_to(pos) * 0.55 if act == PLAY else 2.0)
 	sm.set_shader_parameter("gather", swarm.tight)
 	sm.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	sm.set_shader_parameter("tinted", tk)
@@ -929,7 +936,7 @@ func camera(dt: float) -> void:
 func _chase(dt: float) -> void:
 	var snap := dt >= 1.0 or act_t < 0.05 and act == PLAY
 	var b := pow(big(), 0.45)
-	var d := lerpf(6.5, 25.0, b) * zoom
+	var d := lerpf(6.5, 29.0, b) * zoom
 	var f := forward()
 	cam_fwd = f if snap else cam_fwd.slerp(f, minf(dt * 2.0, 1.0)).normalized()
 	m._ease_look(dt)
@@ -1020,4 +1027,7 @@ func apply_sky(p: Dictionary) -> void:
 	var lum: float = clampf(fire.loud / 900.0, 0.0, 1.0)
 	# a big fire lights the haze over the whole valley a little
 	env.fog_light_color = env.fog_light_color.lerp(Color(0.55, 0.25, 0.14), lum * 0.35)
+	far_mat.set_shader_parameter("low", p.horizon)
+	far_mat.set_shader_parameter("dark", p.zenith)
+	far_mat.set_shader_parameter("blaze", lum)
 	look.smoke_mat.set_shader_parameter("night", (p.mid as Color).lerp(p.horizon, 0.4))

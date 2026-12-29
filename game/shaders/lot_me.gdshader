@@ -22,5 +22,5 @@ void fragment() {
 	float heart = smoothstep(0.17, 0.05, r);
 	float body = exp(-r * r * 26.0);
 	float halo = exp(-r * 5.2) * smoothstep(1.0, 0.5, d) * 0.30;
-	ALBEDO = mix(tint, vec3(1.0, 0.86, 0.60), 0.75) * heart * 1.9 + mix(tint, vec3(1.0, 0.6, 0.25), 0.4) * body * 0.9 + tint * halo;
+	ALBEDO = mix(tint, vec3(1.0, 0.80, 0.45), 0.7) * heart * 1.5 + mix(tint, vec3(1.0, 0.45, 0.12), 0.5) * body * 0.95 + tint * halo * 1.2;
 }

@@ -4,7 +4,8 @@ extends Node3D
 
 const Set := preload("res://lot_set.gd")
 const Fire := preload("res://lot_fire.gd")
-const SLOTS := 24
+const SLOTS := 32
+const BITS := 80  # sparks in each burst
 const LAMPS := 5  # real lights that move with the biggest fires
 const SHADOWS := 3  # and how many of them throw shadows
 
@@ -198,9 +199,9 @@ func _smoke_and_embers() -> void:
 
 func _bursts() -> void:
 	var rows := PackedFloat32Array()
-	for i in SLOTS * 56:
+	for i in SLOTS * BITS:
 		rows.append_array(_row(Vector3.ZERO, 0, 0, 0, 0))
-	bursts = _show(_many(SLOTS * 56, QuadMesh.new(), rows), burst_mat)
+	bursts = _show(_many(SLOTS * BITS, QuadMesh.new(), rows), burst_mat)
 
 
 # One small picture of all the light there is, seen from above. Everything on the set reads it.

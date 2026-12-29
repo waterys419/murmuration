@@ -59,9 +59,10 @@ void fragment() {
 	vec2 q = UV * 2.0 - 1.0;
 	float d = dot(q, q);
 	vec2 w = q * 1.15 + look.x * 60.0;
+	d *= 0.72 + 0.9 * sn_noise(vec2(atan(q.y, q.x) * 1.3 + 9.0, look.x * 40.0 + look.z)) + 0.5 * (sn_noise(w * 1.7) - 0.3);
 	float n = sn_noise(w) * 0.5 + sn_noise(w * 2.3 + look.z * 0.8) * 0.3 + sn_noise(w * 5.1 - look.z) * 0.2;
 	float a = smoothstep(1.0, 0.0, d) * smoothstep(0.18, 0.72, n + 0.32 * (1.0 - d));
 	ALPHA = a * look.y;
 	vec3 grey = mix(night * 0.55, vec3(0.45, 0.48, 0.55), look.w * 0.5);
-	ALBEDO = grey * (0.6 + 0.5 * n) + below * (0.16 + 0.40 * n) * vec3(1.0, 0.70, 0.52);
+	ALBEDO = grey * (0.6 + 0.5 * n) + below * (0.16 + 0.40 * n) * vec3(0.95, 0.72, 0.58);
 }

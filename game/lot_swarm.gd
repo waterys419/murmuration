@@ -131,7 +131,9 @@ func fly(dt: float) -> void:
 	floor_h = 0.5
 	breath = tight * 9.0
 	var speed := head_v.length() / SHRINK
-	hurry = clampf(speed * 1.12 / lerpf(10.5, 15.5, restless), 1.15, 4.0)
+	# whoever has fallen behind hurries
+	var behind := maxf(center.distance_to(ctrl_pos) * SHRINK - 5.0, 0.0)
+	hurry = clampf(speed * 1.12 / lerpf(10.5, 15.5, restless), 1.10, 3.6) + minf(behind * 0.10, 2.2)
 	if n > 0:
 		step(dt)
 	if tight > 0.0:
@@ -185,9 +187,11 @@ func _update_target(dt: float) -> void:
 	swirl = lerpf(swirl, swirl_goal, minf(dt * 0.9, 1.0))
 	lag = 1.0  # keeps them closer together than over the marsh
 	var speed := head_v.length()
-	var far := clampf(speed * 0.95, 1.0, 17.0) * sqrt(float(n) / most) * (1.0 - tight)
+	var far := clampf(speed * 0.8, 1.0, 13.0) * pow(float(n) / most, 0.4) * (1.0 - tight)
+	# the first of them are ahead of you, the last a little behind
+	var ahead := head + (head_v.normalized() * far * 0.7 if speed > 0.5 else Vector3.ZERO)
 	var k := way.size() - 1
-	var p := head
+	var p := ahead
 	var run := 0.0
 	for b in NB:
 		var goal := far * b / (NB - 1.0)

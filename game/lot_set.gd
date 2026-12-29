@@ -126,6 +126,7 @@ func build() -> void:
 	_water_tower()
 	_backdrops()
 	_yard()
+	_stores()
 	_pipes()
 	_paint_dock()
 	_fuse()
@@ -1498,6 +1499,82 @@ func _yard() -> void:
 				k.quad(Vector3(-1.42, 1.8, z - 0.6), Vector3(-1.42, 1.8, z + 0.6), Vector3(-1.42, 2.6, z + 0.6), Vector3(-1.42, 2.6, z - 0.6))
 		k.xf = keep
 	_done("fence")
+
+
+# What a film set keeps lying about: stacks of flats, rolled cloth, boards, card trees, boxes. They fill
+# the ground between the streets, and the fire finds its way over them.
+func _stores() -> void:
+	var heaps := [
+		[-24, 52, 0.3, 0], [-40, 58, 1.2, 3], [-52, 50, 0.0, 1], [-24, 82, 1.5, 2], [-74, 62, 0.4, 0], [-84, 78, 1.1, 3], [-98, 58, 0.2, 2],
+		[-28, 2, 0.2, 1], [-36, -14, 1.4, 0], [-48, -4, 0.7, 3], [-66, -18, 0.1, 2], [-78, -34, 1.0, 0], [-104, -30, 0.5, 1], [-62, -78, 0.9, 3], [-106, -76, 0.3, 0], [-44, -84, 0.0, 2],
+		[26, 8, 1.3, 0], [36, -4, 0.3, 3], [30, -24, 0.8, 1], [40, -36, 0.1, 2], [66, -4, 1.2, 0], [76, -22, 0.4, 3], [78, 6, 0.0, 1], [82, 48, 0.9, 2], [30, 48, 0.2, 3], [66, 54, 1.4, 0], [40, 92, 0.6, 1], [58, 88, 0.2, 3], [78, 82, 1.0, 0], [98, 68, 0.3, 2], [116, 54, 0.8, 1],
+		[20, -78, 0.4, 0], [0, -74, 1.1, 2], [-18, -84, 0.2, 3], [84, -88, 0.7, 1], [96, -78, 0.0, 0], [6, -98, 0.8, 3], [30, -104, 0.2, 2], [128, -84, 0.5, 0], [196, 24, 0.3, 1], [190, -62, 0.8, 3], [-126, -24, 1.2, 0], [-114, -52, 0.6, 2], [180, 60, 0.2, 0], [166, 78, 0.9, 3],
+	]
+	var n := 0
+	for h: Array in heaps:
+		var at := on(h[0], h[1])
+		var keep := _put(_turned(h[2], at))
+		k.number = at.y
+		match int(h[3]):
+			0:  # painted flats leaning on a frame, one behind the other
+				for i in 4:
+					var c: Color = [Color(0.46, 0.56, 0.60), Color(0.70, 0.46, 0.34), Color(0.56, 0.58, 0.40), Color(0.62, 0.44, 0.52)][(i + n) % 4]
+					var kp := _put(Transform3D(Basis(Vector3.RIGHT, -0.16), Vector3(0.3 * i, 0, -1.2 + i * 0.75)))
+					k.flat(4.6, 3.0 + 0.4 * ((i + n) % 3), 2, 1, Fire.CANVAS, c, Kit.CANVAS, 0.5)
+					k.xf = kp
+				k.piece(Fire.WOOD, 0.5)
+				k.sink = 0.5
+				k.paint(RAW, Kit.BEAM)
+				for x in [-2.4, 2.8]:
+					k.beam(Vector3(x, 0, -2.2), Vector3(x, 3.4, -2.2), 0.18)
+					k.beam(Vector3(x, 3.2, -2.2), Vector3(x, 0, 1.4), 0.14)
+				k.beam(Vector3(-2.4, 3.2, -2.2), Vector3(2.8, 3.2, -2.2), 0.16)
+			1:  # boards
+				k.sink = 0.6
+				for i in 3:
+					k.piece(Fire.WOOD, 0.5)
+					for q in 5:
+						k.paint(PALE * rng.randf_range(0.75, 1.1), Kit.PLANK)
+						k.box(Vector3(-1.0 + q * 0.5 + rng.randf_range(-0.05, 0.05), 0.2 + i * 0.42, rng.randf_range(-0.3, 0.3)), Vector3(0.46, 0.36, 6.0), 0b111111)
+			2:  # rolls of cloth
+				for i in 5:
+					k.piece(Fire.CANVAS, 0.6)
+					k.paint([Color(0.62, 0.20, 0.18), Color(0.78, 0.70, 0.54), Color(0.24, 0.36, 0.50)][(i + n) % 3], Kit.CANVAS)
+					var y := 0.42 if i < 3 else 1.12
+					var x := (i - 1) * 0.86 if i < 3 else (i - 3.5) * 0.86
+					var kp := _put(Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(x, y, -2.2)))
+					k.lathe([Vector2(0, 0), Vector2(0.42, 0), Vector2(0.42, 4.4), Vector2(0, 4.4)], 9)
+					k.xf = kp
+			3:  # a few card trees and boxes
+				for i in 3:
+					k.piece(Fire.CARD, 0.7)
+					var p := Vector3(-2.4 + i * 2.4, 0, 0.6 * (i % 2))
+					k.paint(Color(0.20, 0.38, 0.22) * rng.randf_range(0.85, 1.2), Kit.CARD)
+					for s in 2:
+						var kp := _put(Transform3D(Basis(Vector3.UP, s * PI * 0.5 + 0.3 * i), p))
+						for lv in 3:
+							var y := 0.8 + lv * 1.0
+							var w := 1.25 - lv * 0.33
+							for f in 2:
+								var a := Vector3(-w, y, 0.01 * f)
+								var b := Vector3(w, y, 0.01 * f)
+								var t := Vector3(0.02, y + 1.6, 0.01 * f)
+								if f == 0:
+									k.quad(a, b, t, t - Vector3(0.04, 0, 0), Vector2(2, 1.6))
+								else:
+									k.quad(b, a, t - Vector3(0.04, 0, 0), t, Vector2(2, 1.6))
+						k.xf = kp
+					k.paint(RAW, Kit.BEAM)
+					k.beam(p, p + Vector3.UP * 1.0, 0.16)
+				_crate(Vector3(1.0, 0, 2.2), 1.2, 0.4)
+				_crate(Vector3(2.4, 0, 2.0), 0.9, 0.1, Fire.CARD)
+				_papers(Vector3(-1.0, 0, 2.6), 1.3, 16)
+		k.sink = 0.0
+		k.xf = keep
+		n += 1
+		if n % 8 == 0:
+			_done("stores %d" % n)
+	_done("stores")
 
 
 func _camera_crane(at: Vector3, to: Vector3) -> void:

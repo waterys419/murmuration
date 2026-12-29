@@ -192,8 +192,8 @@ void fragment() {
 	vec3 dir = to_me / max(len, 0.001);
 	float along = dot(wpos - CAMERA_POSITION_WORLD, dir);
 	float beside = length(wpos - CAMERA_POSITION_WORLD - dir * along);
-	float shut = smoothstep(1.2, 3.6, beside + max(along - len + 2.5, 0.0) * 1.5);
-	shut = min(shut, smoothstep(0.6, 2.6, dist));
+	float shut = smoothstep(2.4, 4.6, beside + max(along - len + 2.5, 0.0) * 1.8);
+	shut = min(shut, smoothstep(2.0, 5.0, dist));
 	if (tiny < 0.5 && shut < 0.99) {
 		float bay = fract(52.9829189 * fract(dot(floor(FRAGCOORD.xy), vec2(0.06711056, 0.00583715))));
 		if (shut < bay) { discard; }
