@@ -52,7 +52,6 @@ func _front(m: Fire.Mover) -> void:
 # It has come down: sparks all along it, and heat for what lies under it.
 func _lands(m: Fire.Mover, wide: float, loud: float) -> void:
 	hub.sound_at("crash", m.pivot + m.dir * m.tall * 0.5, loud)
-	hub.excite(m.tall * 0.4)
 	for i in 4:
 		var u := 0.25 + 0.25 * i
 		var p := m.pivot + m.dir * m.tall * u
@@ -81,7 +80,6 @@ func _tower_hits(m: Fire.Mover, next: Fire.Mover, i: int) -> void:
 	p.y = minf(p.y, next.tall * 0.95)
 	fire.burst(p, 1.7)
 	hub.sound_at("crash", p, 0.8)
-	hub.excite(24.0)
 	for c in fire.around(p, 7.0):
 		fire.warm(c, 2.0, p)
 	if next.at >= Fire.NEVER:
@@ -142,7 +140,6 @@ func _letter_hits(m: Fire.Mover, i: int) -> void:
 		return
 	var p: Vector3 = _foot(i) + Vector3(-5.0, 7.0, 0)
 	fire.burst(p, 0.9)
-	hub.excite(9.0)
 	for c in next.cells:
 		fire.warm(c, 0.8 + 1.4 * fire.rng.randf(), p)
 	_letter(next, i, true)
@@ -156,7 +153,6 @@ func _water_tower(m: Fire.Mover) -> void:
 		p.y = 1.0
 		hub.sound_at("crash", p, 1.0)
 		hub.sound_at("splash", p, 1.0)
-		hub.excite(30.0)
 		hub.water.break_tower(p, m.dir))
 
 
@@ -281,7 +277,6 @@ func _wheel(m: Fire.Mover) -> void:
 
 func _let_go(m: Fire.Mover, reach: float, loud: float) -> void:
 	fire.go(m)
-	hub.excite(20.0)
 	hub.sound_at("groan", m.pivot, loud)
 	hub.rolls(m)
 	for c in m.cells:
@@ -303,7 +298,6 @@ func _rolling(m: Fire.Mover, reach: float) -> void:
 		fire.later(0.2, _rolling.bind(m, reach))
 	else:
 		hub.sound_at("crash", p, 1.0)
-		hub.excite(22.0)
 		for k in 5:
 			fire.burst(p + Vector3(cos(k * 1.26), 0.2, sin(k * 1.26)) * reach * 0.6, 1.2)
 		for c in fire.around(p, reach + 3.0):
@@ -312,7 +306,6 @@ func _rolling(m: Fire.Mover, reach: float) -> void:
 
 func _saucer(m: Fire.Mover) -> void:
 	fire.go(m)
-	hub.excite(26.0)
 	hub.secret("saucer")
 	hub.flies(m)
 	for c in m.cells:
@@ -328,5 +321,4 @@ func _saucer(m: Fire.Mover) -> void:
 func _arm(m: Fire.Mover) -> void:
 	fire.go(m)
 	if m == made.arms[0]:
-		hub.excite(12.0)
 		hub.sound_at("motor", Set.GORILLA + Vector3.UP * 7.0, 1.0)

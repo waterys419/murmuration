@@ -11,7 +11,7 @@ void vertex() {
 	vec4 a = cell(int(INSTANCE_CUSTOM.x + 0.5), 0);
 	float age = now - a.x - 1.2 - s * 7.0;
 	float life = 7.0 + 4.0 * s2;
-	if (age < 0.0 || age > life || a.x + 1.2 + s * 7.0 > a.y) {
+	if (age < 0.0 || age > life || hush > 0.9 || a.x + 1.2 + s * 7.0 > a.y) {
 		VERTEX = vec3(0.0, -900.0, 0.0);
 		look = vec2(0.0);
 	} else {

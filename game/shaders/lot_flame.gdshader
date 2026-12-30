@@ -27,6 +27,9 @@ void vertex() {
 		if (was > 0.0 && was < life) { p = (1.0 - cold / 0.6) * 0.7; }
 	}
 	float dist = distance(at, CAMERA_POSITION_WORLD);
+	// she comes, and they lie down
+	p *= 1.0 - 0.6 * rush * smoothstep(60.0, 26.0, dist);
+	p *= (1.0 - hush) * (1.0 - mended(cell(id, 3), at));
 	// far away every third one is enough, and it is bigger
 	float keep = fract(INSTANCE_CUSTOM.y * 7.31);
 	float far = smoothstep(110.0, 190.0, dist);

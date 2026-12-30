@@ -20,7 +20,7 @@ const HOME := 5
 var hub: Node
 var fire: RefCounted
 var made: RefCounted
-var rain := false  # the sprinklers are on in this take
+var rain := false  # the sprinklers are on in this night
 var driving := false  # and so is the truck
 var dry_at := Fire.NEVER  # when the tower fell
 var flood_at := Fire.NEVER
@@ -38,7 +38,8 @@ var aim := Vector3.ZERO
 var squirts := false
 var trips := 0  # how often it had to go back, for the test
 var stopped := 0  # how many cells the water put out
-var log_ := PackedVector3Array()  # the truck on the film, five times a second: place, heading, aim, on
+var burns := 0.0  # the hawk dived into the truck: for so long it still burns
+var hits := 0
 var _t := 0.0
 var _think := 0.0
 var _roads: Array = []
@@ -117,10 +118,10 @@ func _build_truck() -> void:
 	truck.add_child(lamp)
 
 
-# For a new take. The first is quiet, in the second the sprinklers are on, in the third the truck too.
-func set_take(take: int) -> void:
-	rain = take >= 2
-	driving = take >= 3
+# For a new night. The first is quiet, in the second the sprinklers are on, in the third the truck too.
+func set_night(night: int) -> void:
+	rain = night >= 2
+	driving = night >= 3
 
 
 func fresh() -> void:
@@ -135,7 +136,8 @@ func fresh() -> void:
 	squirts = false
 	trips = 0
 	stopped = 0
-	log_ = PackedVector3Array()
+	burns = 0.0
+	hits = 0
 	_t = 0.0
 	_think = 0.0
 	_show_truck()
@@ -174,7 +176,6 @@ func break_tower(_p: Vector3, _dir: Vector3) -> void:
 	flood_at = fire.now
 	for i in 5:
 		fire.burst(Vector3(-14 + i * 4.0, 1.0, -44 + i), 2.0, 4.0)
-	hub.told("tower")
 
 
 func step(dt: float) -> void:
@@ -184,8 +185,33 @@ func step(dt: float) -> void:
 	if _t <= 0.0:
 		_t += 0.2
 		_wet()
-		log_.append(Vector3(at.x, heading, at.y))
-		log_.append(aim if squirts else Vector3(0, -900, 0))
+
+
+# The hawk dives into the truck: it bursts into flames, loses its water and drives home to be put out.
+func hit_truck() -> bool:
+	if burns > 0.0:
+		return false
+	burns = 9.0
+	hits += 1
+	squirts = false
+	filling = false
+	tank = 0.0
+	fire.burst(truck.position + Vector3.UP * 2.6, 1.6, 4.0)
+	hub.ear.at("splash", truck.position, 0.8)
+	return true
+
+
+func aflame() -> float:
+	return clampf(burns / 2.5, 0.0, 1.0)
+
+
+# Where the truck burns.
+func flames() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	if burns > 0.0:
+		for p: Vector3 in [Vector3(2.4, 2.2, 0.3), Vector3(0.6, 3.0, -0.5), Vector3(-1.4, 2.9, 0.5), Vector3(-3.0, 2.6, -0.2)]:
+			out.append(truck.transform * p)
+	return out
 
 
 func _wet() -> void:
@@ -209,6 +235,13 @@ func _wet() -> void:
 
 func _drive(dt: float) -> void:
 	_think -= dt
+	if burns > 0.0:
+		burns -= dt
+		if not filling:
+			burns = maxf(burns, 0.5)  # only at home there is water for it
+		# whatever it passes on its way may catch too
+		if int(burns * 2.0) != int((burns + dt) * 2.0):
+			fire.touch(truck.position + Vector3.UP * 2.0, 3.2, 0.3)
 	if filling:
 		tank = minf(tank + dt / FILLS, 1.0)
 		squirts = false
@@ -243,8 +276,27 @@ func _drive(dt: float) -> void:
 			if fire.state[c] == Fire.BURNING and n < 2 and fire.rng.randf() < dt * 1.6:
 				stopped += int(fire.quench(c, 6.0))
 				n += 1
-		if tank <= 0.0:
-			hub.told("dry")
+	_show_truck()
+
+
+# The Phoenix is here, and there is nothing left to do for it.
+func drive_home(dt: float) -> void:
+	squirts = false
+	burns = maxf(burns - dt, 0.0)
+	if not driving:
+		return
+	if route.is_empty() or route[-1] != HOME:
+		if last == HOME and route.is_empty():
+			return
+		route = _way(last, HOME)
+	if route.is_empty():
+		return
+	var d: Vector2 = NODES[route[0]] - at
+	if d.length() <= 10.5 * dt:
+		last = route.pop_front()
+	else:
+		at += d.normalized() * 10.5 * dt
+		heading = lerp_angle(heading, atan2(-d.y, d.x), minf(dt * 3.5, 1.0))
 	_show_truck()
 
 
@@ -327,26 +379,19 @@ func _show_truck() -> void:
 	truck.transform = Transform3D(Basis(Vector3.UP, heading), Vector3(at.x, Set.height(at.x, at.y), at.y))
 
 
-# ---------------------------------------------------------------- drawing it, forwards and backwards
+# ---------------------------------------------------------------- drawing it
 
-func draw(live: bool) -> void:
+# hush: the Phoenix is here, and the water runs dry too.
+func draw(hush: float) -> void:
 	var t: float = fire.now
-	if not live and log_.size() >= 4:
-		var f := clampf(t * 5.0, 0.0, log_.size() / 2.0 - 1.001)
-		var i := int(f)
-		var a := log_[i * 2]
-		var b := log_[i * 2 + 2]
-		truck.transform = Transform3D(Basis(Vector3.UP, lerp_angle(a.y, b.y, f - i)), Vector3(lerpf(a.x, b.x, f - i), 0, lerpf(a.z, b.z, f - i)))
-		squirts = log_[i * 2 + 1].y > -100.0
-		aim = log_[i * 2 + 1]
 	truck.visible = driving
-	spray_mat.set_shader_parameter("raining", 1.0 if rain else 0.0)
+	spray_mat.set_shader_parameter("raining", 1.0 if rain and hush < 0.05 else 0.0)
 	spray_mat.set_shader_parameter("dry_at", dry_at)
-	jet_mat.set_shader_parameter("raining", 1.0 if squirts and driving else 0.0)
+	jet_mat.set_shader_parameter("raining", 1.0 if squirts and driving and hush < 0.05 else 0.0)
 	jet_mat.set_shader_parameter("jet_from", truck.transform * Vector3(0.8, 4.1, 0))
 	jet_mat.set_shader_parameter("jet_to", aim)
 	var g: ShaderMaterial = hub.look.ground_mat
 	var age := t - flood_at
 	g.set_shader_parameter("flood", maxf(_front(t), 0.01) if age > 0.0 else 0.0)
 	g.set_shader_parameter("flood_from", Vector4(0, -44, 0, 1))
-	g.set_shader_parameter("shine", clampf(age * 2.0, 0.0, 1.0) * (1.0 - smoothstep(30.0, 60.0, age)) if age > 0.0 else 0.0)
+	g.set_shader_parameter("shine", clampf(age * 2.0, 0.0, 1.0) * (1.0 - smoothstep(30.0, 60.0, age)) * (1.0 - hush) if age > 0.0 else 0.0)

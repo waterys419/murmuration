@@ -1,12 +1,13 @@
 extends RefCounted
 ## The fire on the film set. The set is cut in a few thousand pieces, the cells. Each cell keeps the
 ## moment it caught fire, and everything you see (scorch, flames, smoke, sparks, what falls and what
-## rolls) is worked out from that moment and from the film clock. Everything that happens is written
-## down as it happens. So the film can run backwards: turn the clock back, take each line back in turn,
-## and the whole city stands there again, exactly.
+## rolls) is worked out from that moment and from the clock of the night.
+## Nothing of the set itself is ever changed. So the Phoenix can mend it piece by piece: a cell that is
+## mended forgets that it ever burned, and what fell goes back the way it came. When she is done, every
+## number is again what it was before the first spark, exactly.
 
 enum { PAPER, CANVAS, CARD, WOOD, PALM, COLOUR, FILM, POWDER, TUFT }
-enum { WHOLE, BURNING, ASHES, WET }
+enum { WHOLE, BURNING, ASHES, WET, MENDING }
 
 const NEVER := 1.0e6
 # how long it burns, how much heat it takes to catch, how fast the fire walks across it (m/s),
@@ -24,6 +25,9 @@ const KINDS := {
 }
 const HOLD := 11.0  # metres: how coarse the box of cells is that neighbours are looked for in
 const WIDE := 64  # cells in one row of the texture
+const ROOM := 16  # numbers for each cell in it
+const MEND := 2.4  # seconds for the light to go over one piece; the same number stands in lot_state.gdshaderinc
+const GREEN := 7.0  # and so long after it began, the last little leaf is gone
 
 var count := 1  # cell nought never burns
 var kind := PackedByteArray([0])
@@ -62,8 +66,12 @@ var ashes := 0.0  # how much has burned right down
 var whole := 1.0
 var part := 0.0  # 0 to 1: how much of the city has burned
 var ever := 0  # how many cells have caught, for the tests
-var film: Array = []  # [time, what, which, before, after]
-var _cut := 0  # how far along the film we are
+var asleep := false  # the Phoenix is here: nothing burns on and nothing catches
+var mend_at := PackedFloat32Array()  # when the light began to mend it
+var mend_from := PackedVector3Array()  # and where on it
+var burned := PackedFloat32Array()  # how much of the city was gone with it when she came
+var mending := PackedInt32Array()
+var green := PackedInt32Array()  # whole again, but there are still leaves where the ashes were
 var due: Array = []  # [time, Callable]: what is about to happen
 var wind := Vector3.ZERO
 var loud := 0.0  # how big the fire is altogether
@@ -130,10 +138,11 @@ func finish() -> void:
 	_find_neighbours()
 	state.resize(count); on.resize(count); off.resize(count); lit.resize(count); walk.resize(count)
 	heat.resize(count); heat_t.resize(count); wet.resize(count); seen.resize(count)
+	mend_at.resize(count); mend_from.resize(count); burned.resize(count)
 	rows = ceili(float(count) / WIDE)
-	data.resize(rows * WIDE * 12)
+	data.resize(rows * WIDE * ROOM)
 	for i in count:
-		var q := i * 12
+		var q := i * ROOM
 		data[q + 2] = float(KINDS[kind[i]][0])
 		data[q + 3] = kind[i]
 		data[q + 8] = mover[i]
@@ -141,7 +150,7 @@ func finish() -> void:
 		data[q + 10] = size[i]
 		data[q + 11] = life[i]
 	move_data.resize((movers.size() + 1) * 16)
-	tex = ImageTexture.create_from_image(Image.create_from_data(WIDE * 3, rows, false, Image.FORMAT_RGBAF, data.to_byte_array()))
+	tex = ImageTexture.create_from_image(Image.create_from_data(WIDE * ROOM / 4, rows, false, Image.FORMAT_RGBAF, data.to_byte_array()))
 	move_tex = ImageTexture.create_from_image(Image.create_from_data(4, movers.size() + 1, false, Image.FORMAT_RGBAF, move_data.to_byte_array()))
 	_write_mover(0, Transform3D.IDENTITY)
 	fresh()
@@ -193,28 +202,20 @@ func _find_neighbours() -> void:
 # Everything as it was before the first spark.
 func fresh() -> void:
 	for i in count:
-		state[i] = WHOLE
-		on[i] = NEVER
-		off[i] = NEVER
-		lit[i] = Vector3.ZERO
-		walk[i] = 1.0
-		heat[i] = 0.0
-		heat_t[i] = 0.0
-		wet[i] = -1.0
-		seen[i] = 0.0
-		_write(i)
+		mend_at[i] = NEVER
+		mend_from[i] = Vector3.ZERO
+		_new(i)
 	for m: Mover in movers:
-		m.at = NEVER
-		m.asked = false
-		_write_mover(m.id, Transform3D.IDENTITY)
+		_home(m)
 	now = 0.0
 	live = PackedInt32Array()
 	ashes = 0.0
 	part = 0.0
 	ever = 0
 	loud = 0.0
-	film.clear()
-	_cut = 0
+	asleep = false
+	mending = PackedInt32Array()
+	green = PackedInt32Array()
 	due.clear()
 	caught.clear()
 	caught_now.clear()
@@ -223,14 +224,42 @@ func fresh() -> void:
 	push()
 
 
+# One cell as good as new.
+func _new(i: int) -> void:
+	state[i] = WHOLE
+	on[i] = NEVER
+	off[i] = NEVER
+	lit[i] = Vector3.ZERO
+	walk[i] = 1.0
+	heat[i] = 0.0
+	heat_t[i] = 0.0
+	wet[i] = -1.0
+	seen[i] = 0.0
+	burned[i] = 0.0
+	_write(i)
+
+
+func _home(m: Mover) -> void:
+	m.at = NEVER
+	m.back = NEVER
+	m.asked = false
+	m.moved = false
+	m.settled = false
+	_write_mover(m.id, Transform3D.IDENTITY)
+
+
 func _write(i: int) -> void:
-	var q := i * 12
+	var q := i * ROOM
 	data[q] = on[i]
 	data[q + 1] = off[i]
 	data[q + 4] = lit[i].x
 	data[q + 5] = lit[i].y
 	data[q + 6] = lit[i].z
 	data[q + 7] = walk[i]
+	data[q + 12] = mend_from[i].x
+	data[q + 13] = mend_from[i].y
+	data[q + 14] = mend_from[i].z
+	data[q + 15] = mend_at[i]
 	_dirty = true
 
 
@@ -248,7 +277,7 @@ func _write_mover(i: int, t: Transform3D) -> void:
 
 func push() -> void:
 	if _dirty:
-		tex.update(Image.create_from_data(WIDE * 3, rows, false, Image.FORMAT_RGBAF, data.to_byte_array()))
+		tex.update(Image.create_from_data(WIDE * ROOM / 4, rows, false, Image.FORMAT_RGBAF, data.to_byte_array()))
 		_dirty = false
 	if _moved:
 		move_tex.update(Image.create_from_data(4, movers.size() + 1, false, Image.FORMAT_RGBAF, move_data.to_byte_array()))
@@ -259,9 +288,8 @@ func push() -> void:
 
 # from: where the flame came from. The fire walks across the cell from the point nearest to it.
 func light(i: int, from: Vector3) -> bool:
-	if i <= 0 or state[i] == BURNING or state[i] == ASHES or wet[i] > now:
+	if i <= 0 or asleep or state[i] == BURNING or state[i] == ASHES or state[i] == MENDING or wet[i] > now:
 		return false
-	var before := [state[i], on[i], off[i], lit[i], walk[i]]
 	if state[i] == WET:
 		# it carries on where the water stopped it
 		on[i] = now - (off[i] - on[i])
@@ -275,26 +303,23 @@ func light(i: int, from: Vector3) -> bool:
 	seen[i] = now
 	live.append(i)
 	_write(i)
-	_note(0, i, before, [state[i], on[i], off[i], lit[i], walk[i]])
 	caught.append(i)
 	return true
 
 
 func quench(i: int, seconds: float) -> bool:
-	if i <= 0:
+	if i <= 0 or asleep:
 		return false
 	wet[i] = maxf(wet[i], now + seconds)
 	heat[i] = 0.0
 	if state[i] != BURNING:
 		return false
-	var before := [state[i], on[i], off[i], lit[i], walk[i]]
 	off[i] = now
 	state[i] = WET
 	var k := live.find(i)
 	if k >= 0:
 		live.remove_at(k)
 	_write(i)
-	_note(0, i, before, [state[i], on[i], off[i], lit[i], walk[i]])
 	return true
 
 
@@ -308,7 +333,7 @@ func power(i: int) -> float:
 # Give some heat to a cell; when it has had enough, it catches.
 func warm(i: int, much: float, from: Vector3) -> void:
 	var s := state[i]
-	if s == BURNING or s == ASHES or wet[i] > now:
+	if asleep or s == BURNING or s == ASHES or wet[i] > now:
 		return
 	heat[i] = maxf(heat[i] - (now - heat_t[i]) * 0.10, 0.0) + much
 	heat_t[i] = now
@@ -321,7 +346,7 @@ func place(i: int) -> Vector3:
 	var m := mover[i]
 	if m == 0 or movers[m - 1].at >= NEVER:
 		return mid[i]
-	return movers[m - 1].pose(now - movers[m - 1].at) * mid[i]
+	return movers[m - 1].pose(movers[m - 1].age(now)) * mid[i]
 
 
 # Every cell that has something within r of p.
@@ -340,7 +365,7 @@ func around(p: Vector3, r: float) -> PackedInt32Array:
 						out.append(i)
 	for m: Mover in movers:
 		if m.at < NEVER:
-			var t := m.pose(now - m.at)
+			var t := m.pose(m.age(now))
 			for i in m.cells:
 				if (t * mid[i]).distance_to(p) < r + size[i] * 0.4:
 					out.append(i)
@@ -372,8 +397,8 @@ func updraft(p: Vector3) -> float:
 	return sum
 
 
-# The clock goes on first, before anything else in a picture. The ring of the big breath used to light
-# things before the clock had moved, so on the film they belonged to the picture before.
+# The clock goes on first, before anything else in a picture, so that whatever catches in this picture
+# also belongs to it.
 func tick(dt: float) -> void:
 	now += dt
 
@@ -399,8 +424,9 @@ func _spread(i: int) -> void:
 		state[i] = ASHES
 		ashes += share[i]
 		live.remove_at(live.find(i))
-		_note(1, i, null, null)
 		return
+	if asleep:
+		return  # it only glows to its end
 	var gives := float(KINDS[kind[i]][3]) * power(i) * minf(pass_, 0.6)
 	if gives <= 0.0:
 		return
@@ -438,17 +464,21 @@ func measure() -> void:
 	for i in live:
 		sum += share[i] * clampf((now - on[i]) / life[i], 0.0, 1.0)
 		loud += power(i) * minf(size[i], 7.0)
-	part = clampf(sum / whole, 0.0, 1.0)
+	if asleep:
+		loud = 0.0
+	for i in mending:
+		sum += burned[i] * (1.0 - mended(i))
+	var now_ := clampf(sum / whole, 0.0, 1.0)
+	part = minf(part, now_) if asleep and part > 0.0 else now_  # with her it only ever gets less
 
 
 # ---------------------------------------------------------------- what falls, rolls and flies
 
-# Set something going. It is on the film, so it goes back again.
+# Set something going.
 func go(m: Mover) -> void:
 	if m.at < NEVER:
 		return
 	m.at = now
-	_note(2, m.id - 1, NEVER, now)
 
 
 # A thing falls or lets go when enough of what holds it has burned.
@@ -474,13 +504,15 @@ func check_movers() -> void:
 
 func pose_movers() -> void:
 	for m: Mover in movers:
-		var a := now - m.at
+		if m.back < NEVER and now - m.back >= m.back_long:
+			_home(m)
+		var a := m.age(now)
 		if m.at >= NEVER:
 			if m.moved:
 				m.moved = false
 				_write_mover(m.id, Transform3D.IDENTITY)
 			continue
-		if m.moved and a > m.long and m.settled:
+		if m.moved and a > m.long and m.settled and m.back >= NEVER:
 			continue
 		m.moved = true
 		m.settled = a > m.long
@@ -501,6 +533,10 @@ class Mover:
 	var need := 0.6
 	var start := Callable()
 	var long := 4.0  # seconds until it lies still
+	# going home: when it began, how long it takes, and how far it had come
+	var back := NEVER
+	var back_long := 1.0
+	var back_age := 0.0
 	# falling over
 	var pivot := Vector3.ZERO
 	var dir := Vector3.FORWARD
@@ -523,6 +559,15 @@ class Mover:
 	var rate := 2.0
 	var lift := 0.0
 	var tail := 1.0e9
+
+	# How far along its way it is, in seconds since it let go. On the way home the same way backwards.
+	func age(now: float) -> float:
+		if at >= NEVER:
+			return 0.0
+		if back >= NEVER:
+			return now - at
+		var u := clampf((now - back) / back_long, 0.0, 1.0)
+		return back_age * (1.0 - u * u * (3.0 - 2.0 * u))
 
 	func angle(a: float) -> float:
 		var u := a / time
@@ -578,54 +623,89 @@ class Mover:
 		return time * (0.3 + 0.7 * pow(clampf((angle_ / most - 0.04) / 0.96, 0.0, 1.0), 0.4))
 
 
-# ---------------------------------------------------------------- the film
+# ---------------------------------------------------------------- the Phoenix mends it
 
-# what: 0 a cell changed, 1 a cell burned down, 2 something started to move
-func _note(what: int, which: int, before: Variant, after: Variant) -> void:
-	if _cut < film.size():
-		film.resize(_cut)
-	film.append([now, what, which, before, after])
-	_cut = film.size()
-
-
-# Go to any moment that has been filmed, forwards or backwards.
-func seek(t: float) -> void:
-	now = t
-	while _cut > 0 and film[_cut - 1][0] > t:
-		_cut -= 1
-		var f: Array = film[_cut]
-		match f[1]:
-			0: _put(f[2], f[3])
-			1:
-				state[f[2]] = BURNING
-				ashes -= share[f[2]]
-			2: movers[f[2]].at = f[3]
-	while _cut < film.size() and film[_cut][0] <= t:
-		var f: Array = film[_cut]
-		_cut += 1
-		match f[1]:
-			0: _put(f[2], f[4])
-			1:
-				state[f[2]] = ASHES
-				ashes += share[f[2]]
-			2: movers[f[2]].at = f[4]
+# Every fire goes to sleep where it is. What burns still glows to its end, but nothing more catches,
+# and nothing that was about to happen happens.
+func sleep() -> void:
+	asleep = true
+	due.clear()
 
 
-func _put(i: int, was: Array) -> void:
-	state[i] = was[0]
-	on[i] = was[1]
-	off[i] = was[2]
-	lit[i] = was[3]
-	walk[i] = was[4]
-	_write(i)
-
-
-# While the film runs, the list of what is burning is read from the cells themselves.
-func gather() -> void:
-	live = PackedInt32Array()
+# Everything she still has to mend.
+func hurt() -> PackedInt32Array:
+	var out := PackedInt32Array()
 	for i in range(1, count):
-		if state[i] == BURNING:
-			live.append(i)
+		if state[i] != WHOLE and state[i] != MENDING:
+			out.append(i)
+	return out
+
+
+# The light reaches a cell: from where, and in how many seconds.
+func mend(i: int, from: Vector3, wait := 0.0) -> bool:
+	var s := state[i]
+	if i <= 0 or s == WHOLE or s == MENDING:
+		return false
+	burned[i] = 0.0
+	if s == ASHES:
+		ashes -= share[i]
+		burned[i] = share[i]
+	elif s == BURNING:
+		burned[i] = share[i] * clampf((now - on[i]) / life[i], 0.0, 1.0)
+		live.remove_at(live.find(i))
+	state[i] = MENDING
+	var m := mover[i]
+	if m > 0 and movers[m - 1].at < NEVER:
+		from = movers[m - 1].pose(movers[m - 1].age(now)).affine_inverse() * from
+	mend_from[i] = from.clamp(lo[i], hi[i])
+	mend_at[i] = now + wait
+	_write(i)
+	mending.append(i)
+	return true
+
+
+# How far the light has gone over it, 0 to 1.
+func mended(i: int) -> float:
+	return smoothstep(0.0, 1.0, (now - mend_at[i]) / MEND) if state[i] == MENDING else float(state[i] == WHOLE)
+
+
+# What fell goes home.
+func call_home(m: Mover, seconds: float, wait := 0.0) -> bool:
+	if m.at >= NEVER or m.back < NEVER:
+		return false
+	m.back_age = minf(now - m.at, m.long)
+	m.back = now + wait
+	m.back_long = seconds
+	return true
+
+
+func step_mending() -> void:
+	var k := mending.size() - 1
+	while k >= 0:
+		var i := mending[k]
+		if now >= mend_at[i] + MEND + size[i] * 0.10:
+			_new(i)
+			mending[k] = mending[-1]
+			mending.resize(mending.size() - 1)
+			green.append(i)
+		k -= 1
+	k = green.size() - 1
+	while k >= 0:
+		var i := green[k]
+		if now >= mend_at[i] + GREEN:
+			mend_at[i] = NEVER
+			mend_from[i] = Vector3.ZERO
+			_write(i)
+			green[k] = green[-1]
+			green.resize(green.size() - 1)
+		k -= 1
+	if live.is_empty() and mending.is_empty() and ashes < whole * 1.0e-6:
+		ashes = 0.0  # what is left over from adding and taking away
+
+
+# Is the whole city as it was?
+func all_whole() -> bool:
+	return live.is_empty() and mending.is_empty() and ashes == 0.0 and state.count(WHOLE) == count and movers.all(func(m: Mover) -> bool: return m.at >= NEVER)
 
 
 # One long number for everything that can be seen of the set, so a test can compare two moments.

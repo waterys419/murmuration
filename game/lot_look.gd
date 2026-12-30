@@ -1,6 +1,6 @@
 extends Node3D
 ## How Backlot 9 is drawn: the set itself, the light of the fire, flames, smoke and embers. All of it
-## follows the film clock, so nothing here has to be put back when the film runs backwards.
+## follows from what the fire knows about each cell, so nothing here has to be put back when she mends it.
 
 const Set := preload("res://lot_set.gd")
 const Fire := preload("res://lot_fire.gd")
@@ -30,6 +30,8 @@ var smoke: MultiMeshInstance3D
 var embers: MultiMeshInstance3D
 var bursts: MultiMeshInstance3D
 var flick := 0.0
+var hush := 0.0  # the Phoenix is near
+var rush := 0.0  # how fast you pass by
 var swarm := PackedVector4Array()
 var swarm_tint := Color(1.0, 0.45, 0.12)
 var winds := PackedVector3Array()  # how far the air has gone, twice a second, since the film began
@@ -258,6 +260,7 @@ func enter(yes: bool) -> void:
 
 func fresh() -> void:
 	winds = PackedVector3Array([Vector3.ZERO])
+	hush = 0.0
 
 
 # Keep the way of the wind, so that smoke and embers know how they were carried.
@@ -286,6 +289,8 @@ func update(dt: float, me: Vector3, still: bool, cam: Vector3) -> void:
 		m.set_shader_parameter("now", t)
 		m.set_shader_parameter("flick", flick)
 		m.set_shader_parameter("quiet", 1.0 if still else 0.0)
+		m.set_shader_parameter("hush", hush)
+		m.set_shader_parameter("rush", rush)
 	for m in [set_mat, flame_mat, smoke_mat, ember_mat, burst_mat]:
 		m.set_shader_parameter("drift", drift)
 		m.set_shader_parameter("me", me)
@@ -362,7 +367,7 @@ func _lamps(dt: float, cam: Vector3, still: bool) -> void:
 					near = q
 			var b: Array = free[near]
 			free.remove_at(near)
-			light_want[l] = [b[1], clampf(1.4 + b[2] * 0.16, 0.0, 6.5)]
+			light_want[l] = [b[1], clampf(1.4 + b[2] * 0.16, 0.0, 6.5) * (1.0 - hush)]
 	for l in LAMPS:
 		var o := lights[l]
 		var w: Array = light_want[l]

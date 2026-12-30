@@ -58,7 +58,7 @@ void fragment() {
 	float soot = soot_at(p / SPAN + 0.5);
 	col *= 1.0 - 0.78 * soot * (0.6 + 0.4 * n2);
 	float breath = 0.5 + 0.5 * sin(flick * 0.5 + n1 * 20.0 + n2 * 9.0);
-	float ember = soot * soot * smoothstep(0.88, 0.99, sn_noise(p * 9.0 + 9.0)) * (0.15 + 0.85 * breath * breath) * smoothstep(0.45, 0.75, n2) * (1.0 - on_road * 0.7);
+	float ember = (1.0 + 1.4 * hush) * soot * soot * smoothstep(0.88, 0.99, sn_noise(p * 9.0 + 9.0)) * (0.15 + 0.85 * breath * breath) * smoothstep(0.45, 0.75, n2) * (1.0 - on_road * 0.7);
 	// the flood
 	float wet = 0.0;
 	if (flood > 0.0) {

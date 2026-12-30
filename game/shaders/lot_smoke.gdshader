@@ -43,7 +43,7 @@ void vertex() {
 		float r = seed * 40.0 + age * 0.12 * (fract(seed * 3.0) - 0.5);
 		vec2 q = mat2(vec2(cos(r), sin(r)), vec2(-sin(r), cos(r))) * corner;
 		VERTEX = at + (side * q.x + up * q.y) * size;
-		float alpha = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.45, u) * mix(0.085, 0.20, steam) * thick;
+		float alpha = smoothstep(0.0, 0.14, u) * smoothstep(1.0, 0.45, u) * mix(0.085, 0.20, steam) * thick * (1.0 - hush);
 		// it never comes between you and the camera, and never fills the picture
 		vec3 v = me - CAMERA_POSITION_WORLD;
 		float l = max(length(v), 0.01);

@@ -94,6 +94,7 @@ var west: Node  # Dry Feather, its dust and the horse
 var moon: Node  # the ringed moon and everyone you can be there
 var lot: Node  # Backlot 9, where you are the fire
 var lot_row: HBoxContainer
+var lot_keys: Label
 var bird_acts: HBoxContainer
 var flock_inst: MultiMeshInstance3D
 var moon_less_dust := false
@@ -920,6 +921,7 @@ func set_place(next: String) -> void:
 	if in_lot:
 		lot.enter(true)
 	lot_row.visible = in_lot
+	lot_keys.visible = in_lot
 	bird_acts.visible = not in_lot
 	show_moon_menu()
 	dust_row.visible = in_west
@@ -1327,9 +1329,7 @@ func stop_flying() -> void:
 # The horse and his rider, the sheriff and the driver, in Dry Feather only.
 func show_ride_hint() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
-	if lot.here:
-		hint.text = lot.PAD if pad_active else lot.HINT
-	elif west.driving:
+	if west.driving:
 		hint.text = DryFeather.DRIVE_PAD if pad_active else DryFeather.DRIVE_HINT
 	elif west.law.on:
 		hint.text = west.law.PAD if pad_active else west.law.HINT
@@ -1842,7 +1842,6 @@ func _input(e: InputEvent) -> void:
 		pad_a = e.pressed
 		if e.pressed:
 			west.jump()
-			lot.skip()
 	elif e.pressed:
 		match e.button_index:
 			JOY_BUTTON_START: toggle_menu()
@@ -1861,17 +1860,21 @@ func _input(e: InputEvent) -> void:
 			JOY_BUTTON_DPAD_UP:
 				if west.here and not menu.visible:
 					west.switch_law()
+				elif lot.here:
+					lot.turn_hawk()
 			JOY_BUTTON_DPAD_DOWN:
 				if west.here and not menu.visible:
 					west.switch_train()
 			JOY_BUTTON_DPAD_LEFT:
 				if lot.here and not menu.visible:
-					lot.rewind()
+					lot.call_phoenix()
 			JOY_BUTTON_LEFT_STICK: west.switch_cab()
 			JOY_BUTTON_Y: save_clip()
 			JOY_BUTTON_X:
 				if west.busy():
 					west.rear()
+				elif lot.here:
+					lot.grab()
 				else:
 					_land_button()
 			JOY_BUTTON_RIGHT_STICK: recentre_camera()
@@ -1919,12 +1922,13 @@ func _unhandled_input(e: InputEvent) -> void:
 					west.ring_bell()
 				else:
 					west.switch_cab()
-			KEY_Z when lot.here and not menu.visible: lot.rewind()
-			KEY_SPACE when lot.here and not menu.visible: lot.skip()
+			KEY_Z when lot.here and not menu.visible: lot.call_phoenix()
+			KEY_E when lot.here: lot.turn_hawk()
+			KEY_Q when lot.here: lot.grab()
 			KEY_1, KEY_KP_1, KEY_2, KEY_KP_2, KEY_3, KEY_KP_3 when lot.here:
-				# 1 the takes, 2 just burn; there is nothing to land on and nowhere to drift
+				# 1 the nights, 2 just burn; there is nothing to land on and nowhere to drift
 				if e.keycode in [KEY_1, KEY_KP_1]:
-					lot.play(maxi(lot.take, 1))
+					lot.play(maxi(lot.night, 1))
 				elif e.keycode in [KEY_2, KEY_KP_2]:
 					lot.play(0)
 			KEY_0, KEY_KP_0 when lot.here: lot.stop()
@@ -2059,6 +2063,8 @@ func _fit_menu() -> void:
 
 func toggle_menu() -> void:
 	menu.visible = not menu.visible
+	if lot_keys:
+		lot_keys.text = Lot.PAD_KEYS if pad_active else Lot.KEYS
 	clips.paused = menu.visible
 	_reset_pad()
 	_set_menu_focus()
@@ -2259,7 +2265,7 @@ func _build_ui() -> void:
 	var line := Label.new()
 	line.text = LINE
 	if ProjectSettings.get_setting("application/config/name") != "Murmuration" and not test_mode:
-		line.text = "Test version.   New: Backlot 9, where you are the fire."
+		line.text = "Test version.   New in Backlot 9: the firehawk and the phoenix."
 	line.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	line.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	line.add_theme_font_override("font", italic)
@@ -2451,11 +2457,21 @@ func _build_ui() -> void:
 	be.add_theme_font_override("font", italic)
 	lot_row.add_child(be)
 	for i in 3:
-		_button(lot_row, Lot.TAKES[i + 1], func(): lot.play(i + 1))
+		_button(lot_row, Lot.NIGHTS[i + 1], func(): lot.play(i + 1))
 	_button(lot_row, "just burn", func(): lot.play(0))
-	_button(lot_row, "rewind", func(): lot.rewind())
+	_button(lot_row, "firehawk", func():
+		toggle_menu()
+		lot.turn_hawk())
+	_button(lot_row, "phoenix", func(): lot.call_phoenix())
 	lot_row.visible = false
 	vb.add_child(lot_row)
+	lot_keys = Label.new()
+	lot_keys.add_theme_font_override("font", italic)
+	lot_keys.add_theme_font_size_override("font_size", 18)
+	lot_keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	lot_keys.modulate.a = 0.75
+	lot_keys.visible = false
+	vb.add_child(lot_keys)
 	vb.add_child(_gap(2))
 
 	var bottom := HBoxContainer.new()

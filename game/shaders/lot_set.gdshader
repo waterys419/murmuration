@@ -13,6 +13,7 @@ varying vec3 rest_n;
 varying flat vec4 A;
 varying flat vec4 B;
 varying flat vec4 C;
+varying flat vec4 D;
 varying flat vec4 own;
 
 float grain(vec2 uv) {
@@ -27,13 +28,14 @@ void vertex() {
 	A = cell(id, 0);
 	B = cell(id, 1);
 	C = cell(id, 2);
+	D = cell(id, 3);
 	rest = VERTEX;
 	rest_n = NORMAL;
 	vec3 p = VERTEX;
 	if (id > 0 && own.w > 0.0) {
 		// burned timber gives way and sinks into itself
 		float age = min(now, A.y) - A.x - distance(rest, B.xyz) / B.w;
-		float k = smoothstep(A.z * 0.55, A.z * 1.7, age + sin(rest.x * 1.7 + rest.z * 2.1) * 3.0) * own.w;
+		float k = smoothstep(A.z * 0.55, A.z * 1.7, age + sin(rest.x * 1.7 + rest.z * 2.1) * 3.0) * own.w * (1.0 - mended(D, rest));
 		float low = max(p.y - own.z, 0.0);
 		p.y -= low * k * 0.62;
 		p.xz += vec2(sin(rest.y * 0.7 + rest.x), cos(rest.y * 0.9 + rest.z)) * k * min(low, 6.0) * 0.10;
@@ -141,6 +143,10 @@ void fragment() {
 		float alive = exp(-cold * 1.6);
 		float what = A.w;
 		fire_col = fire_tint(C.y);
+		// what the Phoenix has mended looks as if nothing had been; along the edge of her light it shines
+		float home = clamp(mended(D, rest) * 1.35 - wob * 0.35, 0.0, 1.0);
+		vec3 as_new = col;
+		vec3 shone = emit;
 		bool thin = what < 2.5 || what == 6.0 || what == 8.0;  // paper, cloth, card, film and tufts burn away
 		float hold = thin ? A.z * 0.22 : A.z;
 		// it browns just before the flame gets there
@@ -148,7 +154,7 @@ void fragment() {
 		col *= mix(vec3(1.0), vec3(0.16, 0.085, 0.045), brown);
 		emit *= 1.0 - smoothstep(-0.3, 0.1, age);
 		if (thin) {
-			float gone = smoothstep(hold * 0.55, hold * 1.5, age);
+			float gone = smoothstep(hold * 0.55, hold * 1.5, age) * (1.0 - home);
 			float hole = sn_noise(q * 1.5 + 7.0) * 0.72 + sn_noise(q * 6.0) * mix(0.04, 0.28, near);
 			if (gone > hole * 0.92 + 0.04) { discard; }
 			hot = smoothstep(-0.25, 0.05, age) * (0.75 * exp(-max(age, 0.0) * 5.0 / max(hold, 0.3)) + 0.10 * hole
@@ -173,13 +179,15 @@ void fragment() {
 			float crack = sqrt(d2) - sqrt(d1);
 			float px = clamp(fwidth(g.x) + fwidth(g.y), 0.0, 1.0);
 			float open_ = (1.0 - smoothstep(0.0, 0.10 + px, crack)) * (1.0 - 0.6 * px);
+			float soft = rush * smoothstep(62.0, 26.0, dist);
+			open_ = mix(open_, 0.16, soft * 0.95);
 			float heat = sn_noise(q * 0.55 + vec2(0.0, -flick * mix(0.22, 0.08, quiet)) + own.x) * 0.65 + sn_noise(q * 1.6 - vec2(0.0, flick * 0.3) + own.x) * 0.35;
-			float patch_ = smoothstep(0.38, 0.74, heat);
+			float patch_ = smoothstep(0.38 - 0.22 * soft, 0.74 + 0.16 * soft, heat);
 			float front = exp(-abs(age - 0.3) * 2.2) * smoothstep(-0.4, 0.1, age);
 			float deep = smoothstep(0.0, A.z * 0.2, age) * (1.0 - smoothstep(A.z * 0.6, A.z * 1.5, age));
 			float late = smoothstep(A.z * 0.7, A.z * 1.3, age);
 			float breath = 0.5 + 0.5 * sin(flick * 0.5 + sn_noise(q * 0.5 + own.x) * 14.0 + own.x);
-			float ember = late * (0.25 + 0.75 * breath * breath) * smoothstep(0.42, 0.70, sn_noise(q * 0.9 + own.x * 3.0));
+			float ember = (1.0 + 0.9 * hush) * late * (0.25 + 0.75 * breath * breath) * smoothstep(0.42, 0.70, sn_noise(q * 0.9 + own.x * 3.0));
 			// from far away the coals are many small points that come and go, like a second sky
 			float off = smoothstep(55.0, 130.0, dist);
 			ember *= mix(1.0, 0.12, off);
@@ -190,13 +198,17 @@ void fragment() {
 			float gw = clamp(length(fwidth(q)) * 0.8, 0.10, 0.5);
 			float tw = 0.5 + 0.5 * sin(flick * (0.35 + 0.5 * gh.x) + gh.y * 6.2832);
 			float glint = late * off * (1.0 - smoothstep(0.0, gw, gl)) * step(0.62, sn_hash(gid + 5.0)) * (0.25 + 0.75 * tw * tw) * (0.12 / gw);
-			hot = (glint * 2.6 + front * 0.85 + deep * patch_ * (0.10 + 0.62 * open_) * mix(1.0, 0.8, off) + deep * open_ * 0.10 + ember * (0.05 + 0.36 * open_)) * alive;
+			hot = (glint * 2.6 + (1.0 - 0.8 * hush) * front * 0.85 + (1.0 - 0.82 * hush) * deep * patch_ * (0.10 + 0.62 * open_) * mix(1.0, 0.8, off) + deep * open_ * 0.10 * (1.0 - 0.3 * hush) + ember * (0.05 + 0.36 * open_)) * alive * (1.0 - 0.42 * soft);
 			col = mix(col, vec3(0.012, 0.010, 0.010) * (0.5 + smoothstep(0.0, 0.5, crack)), smoothstep(-0.1, 1.0, age));
 			rough = 0.95;
 		}
 		if (cold > 0.0) { rough = mix(rough, 0.25, exp(-cold * 0.12)); spec = 0.5; }
 		vec3 deep_red = mix(vec3(1.0, 0.085, 0.010), fire_col * 0.6, C.y > 0.5 ? 0.7 : 0.0);
-		emit += mix(deep_red, mix(vec3(1.0, 0.55, 0.16), fire_col, C.y > 0.5 ? 0.6 : 0.0), smoothstep(0.35, 1.1, hot)) * hot * 2.6;
+		emit += mix(deep_red, mix(vec3(1.0, 0.55, 0.16), fire_col, C.y > 0.5 ? 0.6 : 0.0), smoothstep(0.35, 1.1, hot)) * hot * 2.6 * (1.0 - home);
+		col = mix(col, as_new, home);
+		emit = mix(emit, shone, home);
+		float rim = home * (1.0 - home) * 4.0;
+		emit += mix(vec3(1.0, 0.34, 0.22), vec3(1.0, 0.66, 0.26), wob) * rim * rim * 0.55;
 	}
 	// nothing ever stands between you and the camera: it opens softly
 	vec3 to_me = me - CAMERA_POSITION_WORLD;

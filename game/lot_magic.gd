@@ -19,7 +19,7 @@ const TINY := 1.0 / 62.0
 var hub: Node
 var fire: RefCounted
 var made: RefCounted
-var found := {}  # in this take
+var found := {}  # in this night
 var lantern_mat := ShaderMaterial.new()
 var corn_mat := ShaderMaterial.new()
 var leaf_mat := ShaderMaterial.new()
@@ -135,12 +135,12 @@ func _burns(cells: PackedInt32Array) -> bool:
 	return false
 
 
-# How much of these cells is gone, 0 to 1, at this moment of the film.
+# How much of these cells is gone, 0 to 1.
 func gone(cells: PackedInt32Array) -> float:
 	var sum := 0.0
 	for c in cells:
 		if fire.now > fire.on[c]:
-			sum += clampf((minf(fire.now, fire.off[c]) - fire.on[c]) / fire.life[c], 0.0, 1.0)
+			sum += clampf((minf(fire.now, fire.off[c]) - fire.on[c]) / fire.life[c], 0.0, 1.0) * (1.0 - fire.mended(c) * float(fire.state[c] == Fire.MENDING))
 	return sum / maxi(cells.size(), 1)
 
 
@@ -225,13 +225,12 @@ func _rocket(c: int) -> void:
 		var ink := float(1 + r.randi() % 3)
 		for q in 2:
 			fire.burst(from + up, 1.3 + 0.7 * q, ink if q == 0 else 0.0, 1.0)
-		hub.sound_at("boom", from + up, 0.8, r.randf_range(0.85, 1.15))
-		hub.excite(6.0))
+		hub.sound_at("boom", from + up, 0.8, r.randf_range(0.85, 1.15)))
 
 
 func draw() -> void:
-	var a: float = fire.now - made.arms[0].at
+	var a: float = made.arms[0].age(fire.now)
 	eyes.visible = a > 0.4
 	if eyes.visible:
-		var k := smoothstep(0.4, 1.4, a) * (1.0 - 0.75 * smoothstep(30.0, 34.0, a))
+		var k: float = smoothstep(0.4, 1.4, a) * (1.0 - 0.75 * smoothstep(30.0, 34.0, a)) * (1.0 - hub.phoenix.hush)
 		eye_mat.albedo_color = Color(1.0, 0.80, 0.30) * (0.3 + 2.8 * k)

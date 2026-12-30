@@ -1,6 +1,7 @@
 extends Node
 ## Backlot 9: a film set of a whole city, on the last night, and you are the fire. This file keeps the
-## place: it builds it the first time you come, flies you, feeds you, and turns the film back.
+## place: it builds it the first time you come, flies you and feeds you. It is a circle: a spark, a swarm,
+## the firehawk (lot_hawk.gd), ashes, the Phoenix (lot_phoenix.gd), the city, and a spark again.
 ## The other places never call into this file; everything it changes about the world is put back when
 ## you leave.
 
@@ -14,6 +15,8 @@ const Water := preload("res://lot_water.gd")
 const Magic := preload("res://lot_magic.gd")
 const Ear := preload("res://lot_sound.gd")
 const Far := preload("res://lot_far.gd")
+const Hawk := preload("res://lot_hawk.gd")
+const Phoenix := preload("res://lot_phoenix.gd")
 const NAME := "Backlot 9"
 const LABELS := {"golden hour": "deep blue night", "blue dusk": "last light", "storm coming": "warm haze", "first snow": "all the stars"}
 const BASE := {
@@ -31,16 +34,15 @@ const MOODS := {
 	"first snow": {"zenith": Color(0.008, 0.014, 0.050), "mid": Color(0.020, 0.034, 0.095), "horizon": Color(0.060, 0.075, 0.150), "cover": 0.0, "stars": 1.4, "light": 0.10, "fill": 0.52, "fog": 0.0008},
 }
 
-const HINT := "A and D turn, W and S climb or dive.   Shift faster, Ctrl stays and burns harder.   Space: the big breath.   Z rewinds.   Right drag looks around.   Esc to stop."
-const PAD := "Left stick steers, right stick looks around.   RT faster, LT stays and burns harder.   A: the big breath.   Left on the D-pad rewinds.   B to stop."
 const SPARKS := 13000.0  # how many sparks you are when you are as big as you can be
-const TAKES := ["just burn", "take one", "take two", "take three"]
+# one line in the menu; while you play there are pictures instead
+const KEYS := "E  firehawk and back      Q  take and let go      Space  breath, dive, song      Z  the phoenix"
+const PAD_KEYS := "D-pad up  firehawk and back      X  take and let go      A  breath, dive, song      D-pad left  the phoenix"
+const NIGHTS := ["just burn", "quiet night", "windy night", "wild night"]
 const START := Vector3(3.4, 4.6, 100.6)
 const LIMIT := Set.LIMIT - 5.0
 const HIGH := 165.0
-const FILM := [0.0, 240.0, 300.0, 330.0]  # seconds of film in the camera for each take
-const BACK := 10.0  # the whole city un-burns in this many seconds
-enum { WATCH, PLAY, CLAP, SHOT, LAST, REWIND }
+enum { WATCH, PLAY, HUSH, PHOENIX, FOLD }
 
 var m: Node3D
 var here := false
@@ -53,26 +55,20 @@ var falls: RefCounted
 var water: Node3D
 var magic: Node3D
 var ear: Node
+var hawk: Node3D
+var phoenix: Node3D
 var hud: Control
 var root := Node3D.new()
 var _kept := {}
 
-# the film
+# the night
 var act := WATCH
 var act_t := 0.0
-var take := 1  # nought is "just burn"
-var next_take := 1
+var night := 1  # nought is "just burn"
+var next_night := 1
 var best := 0.0
-var best_take := [0.0, 0.0, 0.0, 0.0]
 var secrets := {}  # every one that was ever found
-var end_t := 0.0  # how long the film got
-var moment := 0.0  # when it was at its best
-var moment_at := Vector3.ZERO
-var reel := PackedVector3Array()  # where you were, ten times a second
-var reel_size := PackedFloat32Array()
-var thrill := PackedFloat32Array()  # how much happened in each second
-var thrill_at := PackedVector3Array()
-var rewinds := 0
+var circles := 0  # how often the Phoenix has come home
 var still_after := 0.0
 
 # you
@@ -101,7 +97,8 @@ var edge := Edge.new()
 var ride := {}  # the self test can fly by itself with this
 var zoom := 1.0
 var cam_fwd := Vector3.FORWARD
-var film_yaw := 0.0
+var cut := false  # the camera goes there at once
+
 
 # the wind from the desert
 var wind_dir := 0.6
@@ -119,11 +116,8 @@ var far_mat := ShaderMaterial.new()
 var _tick := 0.0
 var _count_t := 0.0
 var _flock_t := 0.0
-var _reel_t := 0.0
 var _brand_t := 0.0
 var _grow_from: Array[Vector3] = []
-var _said := {}
-var _low := 0.0
 
 
 func label(key: String) -> String:
@@ -140,13 +134,21 @@ func still() -> bool:
 	return m.calm.less_motion
 
 
-# You are the fire, or the film is running: either way the bird's keys and the wind belong to it.
+# You are the fire, in one shape or the other: the keys of the birds and the wind belong to it.
 func busy() -> bool:
 	return here and act != WATCH
 
 
 func presence() -> String:
-	return "playing as the fire" if act != WATCH else "watching the last night"
+	match act:
+		PLAY: return "flying as the firehawk" if hawk.on else "playing as the fire"
+		HUSH, PHOENIX, FOLD: return "flying as the phoenix"
+	return "watching the last night"
+
+
+# Discord hears about it when you become something else.
+func tell() -> void:
+	Presence.update_activity(m.place + " · " + m.sky_name(), m._presence_state())
 
 
 func build(main: Node3D) -> void:
@@ -176,6 +178,12 @@ func _make() -> void:
 	magic = Magic.new()
 	root.add_child(magic)
 	magic.build(self)
+	hawk = Hawk.new()
+	root.add_child(hawk)
+	hawk.build(self)
+	phoenix = Phoenix.new()
+	root.add_child(phoenix)
+	phoenix.build(self)
 	ear = Ear.new()
 	add_child(ear)
 	ear.build(self)
@@ -256,13 +264,12 @@ func enter(yes: bool) -> void:
 		m.flock_inst.visible = false
 		for hawk in m.watching_hawks:
 			hawk.visible = false
-		take = 1
-		next_take = 1
+		night = 1
+		next_night = 1
 		_clean()
 		act = WATCH
 		act_t = 0.0
-		film_yaw = 0.5
-		m._say("the last night on the lot.   %s to be the fire" % ("Start, then take one," if m.pad_active else "Press 1"), 1.2)
+		m._say("%s to be the fire" % ("Start, then quiet night," if m.pad_active else "Press 1"), 1.2)
 	else:
 		stop()
 		_clean()  # nothing goes on burning when you are somewhere else
@@ -281,20 +288,16 @@ func enter(yes: bool) -> void:
 	ear.enter(yes)
 
 
-# The whole set as good as new, and the film empty.
+# The whole set as good as new, before the first spark.
 func _clean() -> void:
 	fire.fresh()
 	look.fresh()
 	falls.fresh()
 	water.fresh()
 	magic.fresh()
-	water.set_take(take)
-	reel = PackedVector3Array()
-	reel_size = PackedFloat32Array()
-	thrill = PackedFloat32Array()
-	thrill_at = PackedVector3Array()
-	moment = 0.0
-	end_t = 0.0
+	hawk.fresh()
+	phoenix.fresh()
+	water.set_night(night)
 	still_after = 0.0
 	size = 1.0
 	food = 0.0
@@ -320,150 +323,124 @@ func _clean() -> void:
 	_tick = 0.0
 	_count_t = 0.0
 	_flock_t = 0.0
-	_reel_t = 0.0
 	_brand_t = 0.0
+	swarm.tight = 0.0
+	swarm.tail = 0.0
+	swarm.mold = 0.0
 	swarm.place(pos, Vector3.ZERO)
 	fire.wind = Vector3(cos(wind_dir), 0, sin(wind_dir)) * wind_k
 
 
-# ---------------------------------------------------------------- takes
+# ---------------------------------------------------------------- the circle
 
-# which: 1 to 3 for the takes, 0 for just burning. If something has burned, the film runs back first.
+# which: 1 to 3 for the nights, 0 for just burning. If something has burned, the Phoenix comes first.
 func play(which := -1) -> void:
 	if not here:
 		return
 	if m.menu.visible:
 		m.toggle_menu()
 	if which < 0:
-		which = take
-	next_take = which
-	if act == PLAY and which == take and fire.film.is_empty():
+		which = night
+	next_night = which
+	if act in [HUSH, PHOENIX, FOLD]:
+		return  # she is here already, and that night comes after her
+	if act == PLAY and which == night and fire.ever == 0:
 		return
-	if act in [WATCH, PLAY, CLAP, SHOT, LAST] and not fire.film.is_empty():
-		_roll_back()
+	if fire.ever > 0:
+		call_phoenix(which)
 		return
-	if act == REWIND:
-		return  # it is already on its way back
 	_begin()
 
 
 func _begin() -> void:
-	take = next_take
+	night = next_night
 	_clean()
 	act = PLAY
 	act_t = 0.0
 	playing = true
-	zoom = 1.0
+	cut = true
 	m.look_yaw = 0.0
 	m.look_pitch = 0.0
-	cam_fwd = forward()
 	ear.begin()
-	_low = 0.0
 	if hud:
-		hud.slate(take)
-	m.show_ride_hint()
-	var words := ["just burn. No water, no hurry", "take one.   One spark, and a quiet night", "take two.   More wind, and the sprinklers are on", "take three.   Everything, and a wild wind"]
-	m._say(words[take], 0.8)
+		hud.begin(night)
+	tell()
 
 
 # Esc: you let go of the fire and only watch. It goes on burning.
 func stop() -> void:
 	if act == WATCH:
 		return
-	if act in [CLAP, SHOT, LAST]:
-		fire.seek(end_t)
-	if act == REWIND or fire.film.is_empty():
+	if act != PLAY or fire.ever == 0:
 		_clean()
+	hawk.fall_apart()
 	act = WATCH
 	act_t = 0.0
 	playing = false
 	ring_t = -1.0
 	ring.clear()
-	var off: Vector3 = m.cam.global_position
-	film_yaw = atan2(off.x, off.z)
 	m.end_ride_hint()
 
 
-# Z, left on the D-pad, or the button in the menu.
-func rewind() -> void:
-	if not here or act == REWIND:
+# Z, left on the D-pad, or the button in the menu: the fires go to sleep and she rises from the ashes.
+func call_phoenix(then := -1) -> void:
+	if not here or act in [HUSH, PHOENIX, FOLD]:
 		return
 	if m.menu.visible:
 		m.toggle_menu()
-	if fire.film.is_empty() and act != PLAY:
-		return
-	if act in [CLAP, SHOT, LAST]:
-		pass  # on to the next take, only without the rest of the show
-	else:
-		next_take = take
-	_roll_back()
-
-
-# Space or A while the film is shown: straight on to the way back.
-func skip() -> void:
-	if here and not m.menu.visible and (act == SHOT or act == LAST or act == CLAP and act_t > 1.0):
-		_roll_back()
-
-
-func _finish_take() -> void:
-	end_t = fire.now
+	if fire.ever == 0:
+		return  # nothing has burned yet
+	fire.measure()
 	_score()
-	act = CLAP
+	# the next night is wilder. If hardly anything burned, it is the same one again
+	next_night = then if then >= 0 else (night if night == 0 or fire.part < 0.5 else night % 3 + 1)
+	hawk.fall_apart()
+	if hud:
+		hud.did("phoenix")
+	if act == WATCH:
+		pos = Vector3(0, Set.height(0, 60) + 6.0, 60)
+	act = HUSH
 	act_t = 0.0
 	playing = false
-	next_take = take + 1 if take < 3 else 1
-	_find_moment()
-	ear.clap()
-	m.show_ride_hint()
-	m._say(["", "cut! That was take one", "cut! That was take two", "that's a wrap"][take], 0.6)
+	breath = -1.0
+	ring_t = -1.0
+	ring.clear()
+	colour_t = 0.0
+	m.look_yaw = 0.0
+	m.look_pitch = 0.0
+	phoenix.rise(pos)
+	ear.hush()
+	tell()
+
+
+# E, or up on the D-pad: the swarm becomes the firehawk, and the hawk the swarm.
+func turn_hawk() -> void:
+	if here and act == PLAY and not m.menu.visible:
+		var was: bool = hawk.on
+		hawk.toggle()
+		if hud and hawk.on and not was:
+			hud.did("hawk")
+
+
+# Q, or X: take what shines, and let it go.
+func grab() -> void:
+	if here and act == PLAY and not m.menu.visible:
+		var had := hawk.held != null
+		hawk.grab()
+		if hud and had != (hawk.held != null):
+			hud.did("drop" if had else "take")
+
+
+# The left mouse button dives, as with the hawk over the marsh.
+func clicking() -> bool:
+	return ride.is_empty() and m.lhold and not m.menu.visible
 
 
 func _score() -> void:
 	fire.measure()
-	if fire.part > best_take[take]:
-		best_take[take] = fire.part
 	if fire.part > best + 0.0005:
 		best = fire.part
 		m.save_settings()
-
-
-func _find_moment() -> void:
-	var top := -1.0
-	moment = end_t * 0.5
-	moment_at = Vector3.ZERO
-	for i in thrill.size():
-		var sum := 0.0
-		for k in range(maxi(i - 1, 0), mini(i + 5, thrill.size())):
-			sum += thrill[k]
-		if sum > top:
-			top = sum
-			moment = i
-			moment_at = thrill_at[i]
-
-
-func _roll_back() -> void:
-	if act in [CLAP, SHOT, LAST]:
-		fire.seek(end_t)
-	else:
-		end_t = fire.now
-		_score()
-	act = REWIND
-	act_t = 0.0
-	playing = false
-	rewinds += 1
-	ring_t = -1.0
-	ring.clear()
-	fire.due.clear()
-	var off: Vector3 = m.cam.global_position
-	film_yaw = atan2(off.x, off.z)
-	ear.rewind()
-	m.end_ride_hint()
-
-
-# How much something is worth looking at again.
-func excite(much: float) -> void:
-	if not thrill.is_empty():
-		thrill[-1] += much
 
 
 func secret(name: String) -> void:
@@ -476,13 +453,6 @@ func secret(name: String) -> void:
 		m.save_settings()
 	m._say("%s   ·   %d of %d secrets" % [Magic.NAMES[name], secrets.size(), Magic.NAMES.size()], 0.0)
 	ear.chime()
-
-
-func told(what: String) -> void:
-	if act != PLAY or _said.has(what):
-		return
-	_said[what] = true
-	m._say({"tower": "the water tower is down, and the sprinklers run dry", "dry": "the truck is empty and drives home to fill up"}[what], 0.0)
 
 
 func sound_at(name: String, at: Vector3, loud := 1.0, tone := 1.0) -> void:
@@ -505,87 +475,70 @@ func step(dt: float) -> void:
 	act_t += dt
 	match act:
 		WATCH, PLAY:
-			if act == PLAY or not fire.film.is_empty():
+			if act == PLAY or fire.ever > 0:
 				fire.tick(dt)
 			if act == PLAY:
-				_fly(dt)
+				if hawk.on:
+					hawk.fly(dt)
+				else:
+					_fly(dt)
 			_burn(dt)
 			if act == PLAY:
+				hawk.step(dt)
 				_feed(dt)
-				_film_ends(dt)
-		CLAP:
-			# the fire goes on for a moment behind the clapperboard
-			if act_t > 2.0:
-				act = SHOT
+				_night_ends(dt)
+		HUSH:
+			fire.tick(dt)
+			_glow_on(dt)
+			hawk.step(dt)
+			phoenix.rising(act_t, dt)
+			if act_t >= Phoenix.RISE:
+				act = PHOENIX
 				act_t = 0.0
-				_cut_to(maxf(moment - 1.5, 0.0))
-		SHOT:
-			var t := minf(maxf(moment - 1.5, 0.0) + act_t * 0.62, end_t)
-			_show_film(t, dt)
-			if act_t > 9.0:
-				act = LAST
+				cam_fwd = forward()
+		PHOENIX:
+			fire.tick(dt)
+			_glow_on(dt)
+			phoenix.fly(dt)
+			phoenix.mend(dt)
+			hawk.mend(pos, Phoenix.WIDE, phoenix.todo.is_empty(), dt)
+			if phoenix.finished(dt):
+				act = FOLD
 				act_t = 0.0
-				_cut_to(end_t)
-		LAST:
-			_show_film(end_t, dt)
-			if act_t > 3.4:
-				_roll_back()
-		REWIND:
-			var u := clampf(act_t / BACK, 0.0, 1.0)
-			# slowly at first, and slowly again when the last things stand up
-			var k := u * u * (3.0 - 2.0 * u)
-			_show_film(end_t * (1.0 - lerpf(u, k, 0.75)), dt)
-			if u >= 1.0:
-				if still():
-					m.soft_cut()
-				fire.seek(-1.0)
+				phoenix.go_home()
+				ear.home()
+		FOLD:
+			fire.tick(dt)
+			_glow_on(dt)
+			fire.step_mending()
+			hawk.mend(pos, 0.0, true, dt)
+			if phoenix.homing(act_t, dt):
+				# and it begins again, without a cut
+				circles += 1
 				_begin()
+				cut = false
 	_draw(dt)
 	ear.step(dt)
 
 
-func _cut_to(t: float) -> void:
-	m.soft_cut()
-	fire.seek(t)
-	fire.gather()
-	swarm.place(_reel(t), Vector3.ZERO)
-	_film_camera(0.0, 2.0)
-
-
-# Any moment of the film, with the swarm where it was.
-func _show_film(t: float, dt: float) -> void:
-	fire.seek(t)
+# While she is here nothing burns any more, it only glows to its end.
+func _glow_on(dt: float) -> void:
+	fire.step()
+	water.drive_home(dt)
+	look.blow(dt)
+	fire.caught = []
+	fire.caught_now = []
 	_count_t -= dt
 	if _count_t <= 0.0:
-		_count_t = 0.15
-		fire.gather()
+		_count_t = 0.2
 		fire.measure()
-	var was := pos
-	pos = _reel(t)
-	vel = (pos - was) / maxf(dt, 0.001)
-	size = _reel_n(t)
-	food = 0.0
-
-
-func _reel(t: float) -> Vector3:
-	if reel.size() < 2:
-		return START
-	var f := clampf(t * 10.0, 0.0, reel.size() - 1.001)
-	return reel[int(f)].lerp(reel[int(f) + 1], f - int(f))
-
-
-func _reel_n(t: float) -> float:
-	if reel_size.size() < 2:
-		return 1.0
-	var f := clampf(t * 10.0, 0.0, reel_size.size() - 1.001)
-	return lerpf(reel_size[int(f)], reel_size[int(f) + 1], f - int(f))
 
 
 # The fire itself, the wind and all that comes of it. It goes on when you only watch.
 func _burn(dt: float) -> void:
 	_blow(dt)
-	if fire.film.is_empty() and act == WATCH:
-		# nobody has lit anything: the crew waits, and the film does not run
+	if fire.ever == 0 and act == WATCH:
+		# nobody has lit anything
 		look.blow(dt)
 		return
 	fire.step()
@@ -594,11 +547,7 @@ func _burn(dt: float) -> void:
 	fire.caught = []
 	water.step(dt)
 	magic.step(dt)
-	while thrill.size() <= int(fire.now):
-		thrill.append(0.0)
-		thrill_at.append(pos)
 	for c in fire.caught_now:
-		thrill[-1] += fire.share[c] * 0.045
 		ear.catches(c)
 	_count_t -= dt
 	if _count_t <= 0.0:
@@ -632,13 +581,13 @@ func _blow(dt: float) -> void:
 	_wind_t -= dt
 	if _wind_t <= 0.0:
 		var r: RandomNumberGenerator = fire.rng
-		var wild: float = [0.6, 0.45, 0.7, 1.0][take]
+		var wild: float = [0.6, 0.45, 0.7, 1.0][night]
 		_wind_t = r.randf_range(14.0, 26.0) * lerpf(1.2, 0.5, wild)
 		wind_goal = wind_dir + r.randf_range(-1.0, 1.0) * PI * lerpf(0.35, 0.85, wild)
-		wind_goal_k = r.randf_range(0.55, 1.15) * [5.0, 3.6, 6.4, 9.0][take]
+		wind_goal_k = r.randf_range(0.55, 1.15) * [5.0, 3.6, 6.4, 9.0][night]
 	wind_dir = lerp_angle(wind_dir, wind_goal, minf(dt * 0.35, 1.0))
 	wind_k = lerpf(wind_k, wind_goal_k, minf(dt * 0.4, 1.0))
-	var gust := 1.0 + (0.12 if take < 3 else 0.30) * sin(m.clock * 0.7) * sin(m.clock * 0.31)
+	var gust := 1.0 + (0.12 if night < 3 else 0.30) * sin(m.clock * 0.7) * sin(m.clock * 0.31)
 	fire.wind = Vector3(cos(wind_dir), 0, sin(wind_dir)) * wind_k * gust
 
 
@@ -765,7 +714,6 @@ func _breath(dt: float) -> void:
 			ring_t = 0.0
 			swarm.burst(lerpf(9.0, 30.0, sqrt(big())) * (0.65 if still() else 1.0))
 			ear.at("exhale", pos, lerpf(0.45, 1.0, big()), lerpf(1.3, 0.85, big()))
-			excite(2.0 + 12.0 * big())
 			size = maxf(size * 0.95, 1.0)
 			ring.clear()
 			for c in fire.around(pos, ring_most):
@@ -794,7 +742,7 @@ func _feed(dt: float) -> void:
 		_tick += 0.1
 		var b := sqrt(big())
 		# you
-		var fuel: int = fire.touch(pos, 1.9 + 2.4 * b, 0.16 + 0.55 * b)
+		var fuel: int = fire.touch(pos, 1.9 + 2.4 * b, (0.16 + 0.55 * b) * (0.35 if hawk.on else 1.0))
 		# and here and there one of your sparks
 		if swarm.n > 12:
 			for q in 5:
@@ -818,7 +766,7 @@ func _feed(dt: float) -> void:
 		food = sum
 		wet = water.wetness(pos)
 		# a big fire near you burns harder while you stay
-		if speed < 4.0 and act == PLAY:
+		if speed < 4.0 and not hawk.on:
 			for c in fire.around(pos, 5.0 + 5.0 * b):
 				fire.warm(c, 0.10 + 0.25 * b, pos)
 		var alt := pos.y - Set.height(pos.x, pos.z)
@@ -835,36 +783,25 @@ func _feed(dt: float) -> void:
 		lose += wet * 0.34
 		if under == 1 and pos.y < 1.6:
 			lose += 0.25
+		if hawk.on:
+			# water and concrete do nothing to him, only hunger does
+			lose = wet * 0.10 + (Hawk.HUNGER if food < 3.0 else 0.004)
 		size = clampf(size + (gain * (1.0 - wet) - size * lose) * 0.1, 1.0, SPARKS)
-		_low = _low + 0.1 if size < 1.5 else 0.0
-		if _low > 45.0 and act == PLAY and fire.film.is_empty():
-			_low = 0.0
-			m._say("fly into the old scripts on the street, and burn", 0.0)
-	_reel_t -= dt
-	if _reel_t <= 0.0:
-		_reel_t += 0.1
-		reel.append(pos)
-		reel_size.append(size)
-		if not thrill_at.is_empty():
-			thrill_at[-1] = pos
-	if fire.film.is_empty() and take > 0:
-		# nothing burns yet, so the camera has not started
+	if fire.ever == 0 and night > 0:
+		# nothing burns yet, so the night has not begun
 		fire.now = 0.0
-		reel = PackedVector3Array([pos])
-		reel_size = PackedFloat32Array([size])
-		thrill = PackedFloat32Array()
-		thrill_at = PackedVector3Array()
 		look.fresh()
 
 
-func _film_ends(dt: float) -> void:
-	if take == 0:
+# The night is over when the city has burned down.
+func _night_ends(dt: float) -> void:
+	if night == 0:
 		if fire.part > best + 0.02:
 			_score()
 		return
-	still_after = still_after + dt if fire.live.is_empty() and fire.part > 0.85 else 0.0
-	if fire.now >= FILM[take] or fire.part > 0.985 or still_after > 4.0:
-		_finish_take()
+	still_after = still_after + dt if fire.live.is_empty() and fire.part > 0.80 else 0.0
+	if fire.part > 0.975 or still_after > 5.0:
+		call_phoenix()
 
 
 # ---------------------------------------------------------------- drawing
@@ -872,56 +809,86 @@ func _film_ends(dt: float) -> void:
 func _draw(dt: float) -> void:
 	fire.pose_movers()
 	var b := big()
-	var live := act in [WATCH, PLAY]
+	var she: float = 1.0 if act in [PHOENIX, FOLD] else (smoothstep(2.6, 5.2, act_t) if act == HUSH else 0.0)
+	var him: float = hawk.morph
+	hawk.draw(dt)
+	phoenix.draw(dt)
 	# the swarm thinks thirty times a second, like the birds
 	var many := int(size / SPARKS * swarm.most)
 	if size < 400.0:
 		many = maxi(many, int(size / 5.0))
-	if act == WATCH:
+	if act == WATCH or act in [PHOENIX, FOLD]:
 		many = 0
-	elif act == REWIND or act == LAST:
-		many = mini(many, 420)  # the city is what you look at now
+	elif act == HUSH:
+		many = int(many * (1.0 - smoothstep(2.4, 4.8, act_t)))
+	elif him > 0.55:
+		# about half of them are his feathers now, the others fly behind him
+		many = maxi(int(many * 0.5), 150)
+	var from: Array[Vector3] = _grow_from
+	if him > 0.0 and act == PLAY:
+		swarm.shape = hawk.shape(180)
+		swarm.mold = sin(PI * clampf(him * 1.15, 0.0, 1.0)) if hawk.on else 0.0
+		if not hawk.on:
+			from = []
+			for i in 24:
+				from.append(swarm.shape[i * 7])
+	else:
+		swarm.mold = 0.0
+	swarm.tail = smoothstep(0.7, 1.0, him) if hawk.on else 0.0
+	if act == HUSH:
+		swarm.tight = smoothstep(1.2, 2.6, act_t)
 	swarm.head = pos
-	swarm.head_v = vel if live else Vector3.ZERO
+	swarm.head_v = vel
 	swarm.ground_y = maxf(Set.height(pos.x, pos.z), Set.WATER)
 	_flock_t += dt
 	if _flock_t >= 1.0 / 30.0:
-		swarm.grow(many, _grow_from if live else ([] as Array[Vector3]))
+		swarm.grow(many, from if act == PLAY else ([] as Array[Vector3]))
 		swarm.fly(minf(_flock_t, 0.05))
 		_flock_t = 0.0
-	if not live:
-		# on the film the swarm is carried to where it was
-		swarm.node.position += pos - swarm.outside(swarm.center) if act == REWIND else Vector3.ZERO
 	var tint: Color = [Color(1.0, 0.42, 0.10), Color(0.16, 1.0, 0.36), Color(0.14, 0.42, 1.0), Color(0.66, 0.20, 1.0), Color(0.62, 0.8, 1.0)][colour]
 	var tk := smoothstep(0.0, 3.0, colour_t)
 	var sm: ShaderMaterial = swarm.mat
 	sm.set_shader_parameter("ahead", _flock_t)
 	sm.set_shader_parameter("clock", look.flick)
 	sm.set_shader_parameter("close", m.cam.global_position.distance_to(pos) * 0.55 if act == PLAY else 2.0)
-	sm.set_shader_parameter("gather", swarm.tight)
+	sm.set_shader_parameter("gather", maxf(swarm.tight, swarm.mold * 0.6))
+	sm.set_shader_parameter("body", 1.0 - 0.9 * him)
 	sm.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	sm.set_shader_parameter("tinted", tk)
 	sm.set_shader_parameter("quiet", 1.0 if still() else 0.0)
+	sm.set_shader_parameter("fade", 1.0 - 0.45 * phoenix.hush)
 	var glow := Color(1.0, 0.45, 0.12).lerp(tint, tk * 0.85)
+	# her light is warm and soft, not angry
+	glow = glow.lerp(Color(1.0, 0.52, 0.24), she)
 	look.swarm_tint = glow
+	look.hush = phoenix.hush
+	look.rush = move_toward(look.rush, maxf(him * smoothstep(16.0, 26.0, speed), 0.6 * smoothstep(6.0, 12.0, speed)) if act == PLAY else 0.0, dt * 1.5)
 	var shown := act != WATCH
+	var heart: float = (1.0 - him) * (1.0 - she) if act != FOLD else smoothstep(phoenix.home_long + 0.9, phoenix.home_long + 2.0, act_t)
 	me.visible = shown
 	me.position = pos
 	me_mat.set_shader_parameter("clock", look.flick)
-	me_mat.set_shader_parameter("size", lerpf(0.34, 1.5, pow(b, 0.4)) * (1.0 + 0.8 * swarm.tight))
+	me_mat.set_shader_parameter("size", lerpf(0.34, 1.5, pow(b, 0.4)) * (1.0 + 0.8 * swarm.tight) * maxf(heart, 0.001) * (1.0 + 0.25 * hawk.ready_k))
 	me_mat.set_shader_parameter("tint", Vector3(glow.r, glow.g, glow.b))
 	me_mat.set_shader_parameter("quiet", 1.0 if still() else 0.0)
+	b = lerpf(b, 0.8, she) if act != FOLD else lerpf(0.8, 0.0, heart)
 	me_light.light_color = glow.lerp(Color(1.0, 0.6, 0.3), 0.4)
-	me_light.light_energy = lerpf(1.1, 5.5, pow(b, 0.5)) * (1.0 + 0.5 * swarm.tight)
+	me_light.light_energy = lerpf(lerpf(1.1, 5.5, pow(b, 0.5)) * (1.0 + 0.5 * swarm.tight), 1.7, she * (1.0 - heart))
 	me_light.omni_range = lerpf(13.0, 42.0, pow(b, 0.4))
 	me_light.position = Vector3(sin(look.flick * 1.9) * 0.25, 0.7 + 1.2 * b, cos(look.flick * 1.5) * 0.25)
-	look.swarm[0] = Vector4(pos.x, pos.y, pos.z, (0.10 + 0.55 * sqrt(b)) if shown else 0.0)
+	look.swarm[0] = Vector4(pos.x, pos.y, pos.z, lerpf(0.10 + 0.55 * sqrt(b), 0.22, she) if shown else 0.0)
 	for i in range(1, 8):
 		if swarm.n > 30 and shown:
 			var p: Vector3 = swarm.bird((i * swarm.n) / 9)
 			look.swarm[i] = Vector4(p.x, p.y, p.z, 0.42 * sqrt(b))
 		else:
 			look.swarm[i] = Vector4(0, -900, 0, 0)
+	if she > 0.0:
+		# along her wings and her tail, so that the houses are lit in a wide soft circle
+		var side := Vector3(cos(yaw), 0, -sin(yaw))
+		for i in range(1, 8):
+			var p: Vector3 = pos + side * (i - 2) * 6.5 if i < 4 else phoenix.behind((i - 3) * 6.0)
+			look.swarm[i] = Vector4(p.x, p.y, p.z, (0.17 if i < 4 else 0.13) * she * phoenix.size)
 	ring_mesh.visible = ring_t >= 0.0
 	if ring_t >= 0.0:
 		ring_mesh.position = ring_at + Vector3.UP * 0.2
@@ -930,24 +897,58 @@ func _draw(dt: float) -> void:
 		ring_mat.set_shader_parameter("strength", (1.0 - ring_r / ring_most) * (0.5 if still() else 1.0))
 		ring_mat.set_shader_parameter("tint", Vector3(glow.r, glow.g, glow.b))
 		ring_mat.set_shader_parameter("clock", look.flick)
-	water.draw(live)
+	if act == PHOENIX and phoenix.ring_t >= 0.0:
+		var u: float = phoenix.ring_r / Phoenix.SONG
+		ring_mesh.visible = true
+		ring_mesh.position = Vector3(phoenix.ring_at.x, Set.height(phoenix.ring_at.x, phoenix.ring_at.z) + 1.6, phoenix.ring_at.z)
+		ring_mesh.scale = Vector3.ONE * maxf(phoenix.ring_r + 2.0, 0.1)
+		ring_mat.set_shader_parameter("size", phoenix.ring_r + 2.0)
+		ring_mat.set_shader_parameter("strength", smoothstep(0.0, 0.10, u) * (1.0 - u) * (0.45 if still() else 0.8))
+		ring_mat.set_shader_parameter("tint", Vector3(1.0, 0.50, 0.24))
+		ring_mat.set_shader_parameter("clock", look.flick)
+	water.draw(phoenix.hush)
 	magic.draw()
-	look.update(dt * (-1.0 if act == REWIND else 1.0), pos if act == PLAY else Vector3(0, -900, 0), still(), m.cam.global_position)
+	look.update(dt, pos if act != WATCH else Vector3(0, -900, 0), still(), m.cam.global_position)
 
 
 # ---------------------------------------------------------------- the camera
 
 func camera(dt: float) -> void:
 	match act:
-		PLAY, CLAP: _chase(dt)
 		WATCH: _watch(dt)
-		_: _film_camera(act_t, dt)
+		HUSH: _rise_camera(dt)
+		_: _chase(dt)
+
+
+# She rises, and you see all of it: slowly round her, a little from below.
+func _rise_camera(dt: float) -> void:
+	var cam: Camera3D = m.cam
+	var u := act_t / Phoenix.RISE
+	var slow := 0.45 if still() else 1.0
+	var a: float = phoenix.spin + 0.42 * slow * smoothstep(0.0, 1.0, u) - 0.21 * slow
+	var d := lerpf(29.0, 22.5, smoothstep(0.2, 1.0, u)) * zoom
+	var home: Vector3 = phoenix.from
+	var p := home + Vector3(sin(a) * d, lerpf(7.5, 19.0, smoothstep(0.35, 1.0, u)), cos(a) * d)
+	p.y = maxf(p.y, Set.height(p.x, p.z) + 2.0)
+	var k := minf(dt * lerpf(0.9, 2.2, smoothstep(0.0, 0.5, u)), 1.0)
+	cam.global_position = cam.global_position.lerp(p, k)
+	cam.global_position.y = maxf(cam.global_position.y, Set.height(cam.global_position.x, cam.global_position.z) + 1.2)
+	var to: Vector3 = home + Vector3.UP * lerpf(5.0, 15.5, smoothstep(0.25, 1.0, u))
+	var want := cam.global_transform.looking_at(to, Vector3.UP).basis.get_rotation_quaternion()
+	cam.global_basis = Basis(cam.global_basis.get_rotation_quaternion().slerp(want, minf(dt * 2.6, 1.0)))
 
 
 func _chase(dt: float) -> void:
-	var snap := dt >= 1.0 or act_t < 0.05 and act == PLAY
+	var snap := dt >= 1.0 or cut
+	cut = false
 	var b := pow(big(), 0.45)
-	var d := lerpf(6.5, 29.0, b) * zoom
+	var d := lerpf(6.5, 29.0, b)
+	d = lerpf(d, 4.0 + hawk.span() * 2.3, smoothstep(0.0, 1.0, hawk.morph))
+	if act == PHOENIX:
+		d = 25.0
+	elif act == FOLD:
+		d = lerpf(25.0, 6.5, smoothstep(phoenix.home_long * 0.6, phoenix.home_long + 1.6, act_t))
+	d *= zoom
 	var f := forward()
 	if snap or cam_fwd.dot(f) > 0.9995:
 		cam_fwd = f if snap else cam_fwd.lerp(f, minf(dt * 2.0, 1.0)).normalized()
@@ -962,7 +963,8 @@ func _chase(dt: float) -> void:
 	var goal := pos - back * d + Vector3.UP * (d * 0.30 + 0.9)
 	goal.y = maxf(goal.y, Set.height(goal.x, goal.z) + 1.3)
 	var cam: Camera3D = m.cam
-	var p := goal if snap else cam.global_position.lerp(goal, minf(dt * 3.4, 1.0))
+	# the hawk is fast, so the camera holds on tighter; in a dive it falls back a little
+	var p := goal if snap else cam.global_position.lerp(goal, minf(dt * lerpf(3.4, 6.5, hawk.morph), 1.0))
 	p.y = maxf(p.y, Set.height(p.x, p.z) + 1.1)
 	cam.global_position = p
 	var aim := pos + cam_fwd * d * 0.30 + Vector3.UP * 0.4
@@ -987,45 +989,6 @@ func _watch(dt: float) -> void:
 	cam.global_position = p if dt >= 1.0 else cam.global_position.lerp(p, minf(dt * 1.5, 1.0))
 	cam.look_at(look_to, Vector3.UP)
 	cam.rotate_object_local(Vector3.RIGHT, m.pitch)
-
-
-# The slow film shot from high above, the last look, and the way back.
-func _film_camera(t: float, dt: float) -> void:
-	var cam: Camera3D = m.cam
-	var slow := 0.4 if still() else 1.0
-	var p := Vector3.ZERO
-	var to := Vector3.ZERO
-	match act:
-		SHOT:
-			var c := moment_at
-			c.y = Set.height(c.x, c.z)
-			var a := film_yaw + 0.9 + t * 0.045 * slow
-			p = c * 0.75 + Vector3(sin(a) * (92.0 - t * 1.6), 70.0 - t * 1.6, cos(a) * (92.0 - t * 1.6))
-			to = c + Vector3.UP * 7.0
-		LAST:
-			var a := 0.35 + t * 0.03 * slow
-			p = Vector3(sin(a) * 175.0, 88.0, cos(a) * 175.0)
-			to = Vector3(12, 6, -26)
-		REWIND:
-			var u := clampf(t / BACK, 0.0, 1.0)
-			var k := smoothstep(0.52, 1.0, u) if not still() else 0.0
-			var a := 0.45 + t * 0.075 * slow
-			p = Vector3(sin(a) * 168.0, 80.0 - 22.0 * u, cos(a) * 168.0)
-			to = Vector3(14, 10, -28)
-			# and down to where it all begins
-			var home := START + Vector3(0.4, 3.4, 7.2)
-			p = p.lerp(home, k * k * (3.0 - 2.0 * k))
-			to = to.lerp(START + Vector3(0, 0.6, -2.4), k)
-	p.y = maxf(p.y, Set.height(p.x, p.z) + 2.0)
-	if dt >= 1.0 or act in [SHOT, LAST]:
-		cam.global_position = p
-	else:
-		cam.global_position = cam.global_position.lerp(p, minf(dt * (1.6 + 5.0 * smoothstep(0.60, 1.0, t / BACK)), 1.0))
-	if act == REWIND and dt < 1.0:
-		var want := cam.global_transform.looking_at(to, Vector3.UP).basis.get_rotation_quaternion()
-		cam.global_basis = Basis(cam.global_basis.get_rotation_quaternion().slerp(want, minf(dt * 3.0, 1.0)))
-	else:
-		cam.look_at(to, Vector3.UP)
 
 
 # ---------------------------------------------------------------- the light of the night

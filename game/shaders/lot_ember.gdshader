@@ -41,7 +41,7 @@ void vertex() {
 		float u = age / life;
 		float tw = 0.65 + 0.35 * sin(age * 5.0 + seed * 90.0) * (1.0 - quiet);
 		vec3 tint = c.y > 0.5 ? fire_tint(c.y) : mix(vec3(1.0, 0.40, 0.08), vec3(1.0, 0.13, 0.015), u);
-		look = vec4(tint, smoothstep(0.0, 0.05, u) * (1.0 - u * u) * tw * smoothstep(1.5, 6.0, dist));
+		look = vec4(tint, smoothstep(0.0, 0.05, u) * (1.0 - u * u) * tw * smoothstep(1.5, 6.0, dist) * (1.0 - hush));
 	}
 }
 void fragment() {

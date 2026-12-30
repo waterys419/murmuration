@@ -13,6 +13,9 @@ void vertex() {
 	vec4 a = cell(int(INSTANCE_CUSTOM.x + 0.5), 0);
 	vec4 b = cell(int(INSTANCE_CUSTOM.x + 0.5), 1);
 	float age = min(now, a.y) - a.x - distance(at, b.xyz) / b.w * 0.6 - s * 1.2;
+	// and with the Phoenix they fly home
+	float home = mended(cell(int(INSTANCE_CUSTOM.x + 0.5), 3), at);
+	age *= (1.0 - home) * (1.0 - home);
 	glow = 1.0;
 	vec3 rest = at + vec3(sin(flick * 0.9 + s * 20.0), 0.0, cos(flick * 0.7 + s * 11.0)) * 0.05 * (1.0 - quiet);
 	if (age > 0.0) {

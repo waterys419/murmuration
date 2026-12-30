@@ -22,7 +22,7 @@ void vertex() {
 		at += v * t - vec3(0.0, 4.5 * t * t, 0.0);
 		float hop = max(age - lands, 0.0);
 		at.y += max(0.0, 0.55 * sin(min(hop * 7.0, 3.1416))) * step(hop, 0.45);
-		p *= 0.8 + 0.7 * fract(s * 77.0);
+		p *= (0.8 + 0.7 * fract(s * 77.0)) * (1.0 - mended(cell(int(INSTANCE_CUSTOM.x + 0.5), 3), at));
 		VERTEX = at + p;
 	}
 	wpos = VERTEX;

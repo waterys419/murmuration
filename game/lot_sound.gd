@@ -8,9 +8,10 @@ extends Node
 
 const Fire := preload("res://lot_fire.gd")
 const SONG := "backlot-9.mp3"
-const LOOPS := ["hiss", "crackle", "roar", "wind", "projector", "sprinkler", "truck"]
-const MANY := {"groan": 3, "crash": 3, "catch": 3}
-const FAR := {"groan": 26.0, "crash": 42.0, "splash": 36.0, "boom": 60.0, "knock": 30.0, "piano": 16.0, "motor": 24.0, "exhale": 26.0, "inhale": 18.0, "rocket": 24.0, "pop": 9.0, "catch": 14.0, "steam": 14.0}
+const LOOPS := ["hiss", "crackle", "roar", "wind", "projector", "sprinkler", "truck", "hearth"]
+const MANY := {"groan": 3, "crash": 3, "catch": 3, "song": 3}
+const FAR := {"groan": 26.0, "crash": 42.0, "splash": 36.0, "boom": 60.0, "knock": 30.0, "piano": 16.0, "motor": 24.0, "exhale": 26.0, "inhale": 18.0, "rocket": 24.0, "pop": 9.0, "catch": 14.0, "steam": 14.0,
+	"hawk": 34.0, "beat": 16.0, "beat_soft": 26.0, "ready": 30.0, "gather": 28.0, "dive": 24.0, "strike": 34.0, "take": 18.0, "mend": 34.0}
 
 var hub: Node
 var here := false
@@ -25,6 +26,7 @@ var heard := {}  # for the self test
 var rng := RandomNumberGenerator.new()
 var _catch_rest := 0.0
 var _level := {}
+var _song := -1
 
 
 func build(from: Node) -> void:
@@ -33,7 +35,8 @@ func build(from: Node) -> void:
 	AudioServer.add_bus(bus)
 	AudioServer.set_bus_name(bus, "Backlot 9")
 	AudioServer.set_bus_mute(bus, true)
-	for f in ["hiss", "crackle", "roar", "wind", "projector", "sprinkler", "truck", "knock", "inhale", "exhale", "clap", "rewind", "splash", "steam", "motor", "pop", "piano", "rocket", "boom", "roll", "whirr", "chime"]:
+	for f in ["hiss", "crackle", "roar", "wind", "projector", "sprinkler", "truck", "hearth", "knock", "inhale", "exhale", "splash", "steam", "motor", "pop", "piano", "rocket", "boom", "roll", "whirr", "chime",
+			"hawk", "beat", "beat_soft", "ready", "gather", "dive", "strike", "take", "mend", "hush", "rise", "home"]:
 		kept[f] = load("res://lot_sounds/%s.wav" % f)
 	for f: String in MANY:
 		for k in int(MANY[f]):
@@ -139,18 +142,24 @@ func _plain(name: String, db: float) -> void:
 	p.play()
 
 
-func clap() -> void:
-	# it falls shut a moment after you see it
-	get_tree().create_timer(0.62).timeout.connect(func() -> void:
-		if here:
-			_plain("clap", -5.0))
-
-
-func rewind() -> void:
-	for p in near:
-		p.stop()
+# The fires lie down, and she rises.
+func hush() -> void:
 	begin()
-	_plain("rewind", -7.0)
+	_plain("hush", -8.0)
+	_plain("rise", -7.0)
+
+
+# Her big song. There are three, one after the other.
+func song(place: Vector3) -> void:
+	heard["song"] = heard.get("song", 0) + 1
+	if _on():
+		_song = (_song + 1) % int(MANY.song)
+		kept["song"] = kept["song_%d" % _song]
+		_plain("song", -6.0)
+
+
+func home() -> void:
+	_plain("home", -8.0)
 
 
 func chime() -> void:
@@ -189,7 +198,7 @@ func step(dt: float) -> void:
 	var fire: RefCounted = hub.fire
 	var here_: Vector3 = hub.m.cam.global_position
 	var b: float = sqrt(hub.big())
-	var back: bool = hub.act == hub.REWIND
+	var hush: float = hub.phoenix.hush  # she is here: the fires are quiet, and it hums
 	var you: float = 1.0 if hub.act == hub.PLAY else 0.0
 	# how much burns near the camera
 	var close := 0.0
@@ -204,13 +213,14 @@ func step(dt: float) -> void:
 		"crackle": clampf(close / 45.0, 0.0, 1.0) * 0.75 + you * 0.22 * b,
 		"roar": clampf(close / 260.0, 0.0, 1.0) * 0.85 + you * 0.28 * b * b,
 		"wind": 0.10 + clampf(fire.wind.length() / 11.0, 0.0, 1.0) * 0.34,
-		"projector": 0.075 if hub.act in [hub.WATCH, hub.PLAY] else 0.16,
+		"projector": 0.075,
 		"sprinkler": _rain(here_),
 		"truck": 0.42 / (1.0 + Vector2(here_.x, here_.z).distance_squared_to(hub.water.at) * 0.0014) if hub.water.driving else 0.0,
 	}
-	if back:
-		for f in want:
-			want[f] *= 0.35
+	for f in want:
+		if f != "wind":
+			want[f] *= 1.0 - 0.94 * hush
+	want["hearth"] = 0.30 * hush
 	for f: String in want:
 		_level[f] = lerpf(_level[f], want[f], minf(dt * 2.5, 1.0))
 		var p: AudioStreamPlayer = loops[f]
@@ -224,9 +234,9 @@ func step(dt: float) -> void:
 		var mv = riders[f][1]
 		if mv == null:
 			continue
-		var a: float = fire.now - mv.at
+		var a: float = mv.age(fire.now)
 		var p: AudioStreamPlayer3D = riders[f][0]
-		if a < 0.0 or a > mv.long - (2.6 if f == "roll" else 1.4) or back:
+		if a < 0.0 or a > mv.long - (2.6 if f == "roll" else 1.4) or mv.at >= Fire.NEVER:
 			p.stop()
 			riders[f][1] = null
 		else:

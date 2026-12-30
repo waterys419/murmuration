@@ -4,17 +4,24 @@
 uniform sampler2D cells : filter_nearest, repeat_disable;
 uniform sampler2D movers : filter_nearest, repeat_disable;
 uniform sampler2D glow_map : filter_linear, repeat_disable;
-uniform float now = 0.0;  // the film clock: it runs backwards when the film does
+uniform float now = 0.0;  // the clock of the night
 uniform float flick = 0.0;  // the clock of the flames themselves
 uniform vec4 drift[24];  // how far the air has moved since half a second ago, a second ago, ...
 uniform float quiet = 0.0;  // less motion
+uniform float rush = 0.0;  // you go fast: what you pass close by is painted softer, so that nothing flickers
+uniform float hush = 0.0;  // the Phoenix is near: the flames lie down and only the ashes glow
+const float MEND = 2.4;  // seconds for her light to go over one piece; see lot_fire.gd
 uniform vec3 me = vec3(0.0, -900.0, 0.0);
 const float SPAN = 512.0;  // metres of ground in the light map
 
 // 0: caught, put out, seconds it burns, kind   1: where it started, how fast it walks
-// 2: mover, colour, size, how long it burns altogether
+// 2: mover, colour, size, how long it burns altogether   3: where her light reached it, and when
 vec4 cell(int id, int part) {
-	return texelFetch(cells, ivec2((id % 64) * 3 + part, id / 64), 0);
+	return texelFetch(cells, ivec2((id % 64) * 4 + part, id / 64), 0);
+}
+// how far the light has gone over a place on it: 0 burned, 1 as if it had never burned
+float mended(vec4 d, vec3 p) {
+	return smoothstep(0.0, MEND, now - d.w - distance(p, d.xyz) * 0.10);
 }
 vec3 moved(int m, vec3 p) {
 	vec4 q = vec4(p, 1.0);

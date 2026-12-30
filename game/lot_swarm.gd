@@ -20,6 +20,9 @@ var most := 2600
 var head := Vector3.ZERO  # in our metres
 var head_v := Vector3.ZERO
 var tight := 0.0  # the big breath in, 0 to 1
+var tail := 0.0  # 1: they fly behind the firehawk as a long tail
+var mold := 0.0  # 1: they pull together into his shape
+var shape := PackedVector3Array()  # and here is that shape, in our metres
 var _turn_t := 4.0
 var _born := 0
 
@@ -143,6 +146,10 @@ func fly(dt: float) -> void:
 		_keep(dt)
 	if tight > 0.0:
 		_pull(dt)
+	if mold > 0.0 and not shape.is_empty():
+		_mold(dt)
+	if tail > 0.0 and mold < 0.5:
+		_string(dt)
 	_apply()
 
 
@@ -172,7 +179,7 @@ func _keep(dt: float) -> void:
 
 # How wide the swarm likes to be, in our metres.
 func reach() -> float:
-	return 2.5 + 7.5 * sqrt(float(n) / most) + head_v.length() * 0.12
+	return lerpf(2.5 + 7.5 * sqrt(float(n) / most) + head_v.length() * 0.12, 5.0 + head_v.length() * 1.15, tail)
 
 
 # Everyone in, close round you.
@@ -187,6 +194,48 @@ func _pull(dt: float) -> void:
 		vx[i] = lerpf(vx[i], dx * 4.5 - dz * 2.4 + ctrl_vel.x, k)
 		vy[i] = lerpf(vy[i], dy * 4.5 + ctrl_vel.y, k)
 		vz[i] = lerpf(vz[i], dz * 4.5 + dx * 2.4 + ctrl_vel.z, k)
+
+
+# Each one to its own feather.
+func _mold(dt: float) -> void:
+	var k := minf(dt * 8.0 * mold, 1.0)
+	var m := shape.size()
+	for i in n:
+		var c := inside(shape[i % m])
+		vx[i] = lerpf(vx[i], (c.x - px[i]) * 6.0 + ctrl_vel.x, k)
+		vy[i] = lerpf(vy[i], (c.y - py[i]) * 6.0 + ctrl_vel.y, k)
+		vz[i] = lerpf(vz[i], (c.z - pz[i]) * 6.0 + ctrl_vel.z, k)
+
+
+# Behind the hawk: one after the other along the way he came, the last ones wide and loose. They still
+# fly by their own rules; this only keeps the row.
+func _string(dt: float) -> void:
+	var far := clampf(head_v.length() * 1.15, 9.0, 36.0)
+	var line := PackedVector3Array()
+	var k := way.size() - 1
+	var p := head
+	var run := 0.0
+	for b in 25:
+		var goal := 2.0 + far * b / 24.0
+		while k >= 0 and run + p.distance_to(way[k]) < goal:
+			run += p.distance_to(way[k])
+			p = way[k]
+			k -= 1
+		line.append(inside(p.move_toward(way[k], goal - run) if k >= 0 else p))
+	var f := minf(dt * 5.5 * tail, 1.0)
+	var vel := ctrl_vel
+	for i in n:
+		var u := fmod(i * 0.6180339, 1.0)
+		u *= u * 0.4 + 0.6
+		var x := u * 23.99
+		var j := int(x)
+		var c := line[j].lerp(line[j + 1], x - j)
+		var loose := 0.6 + 6.0 * u
+		var a := i * 2.39996 + t * (1.1 + u)
+		var r := loose * sqrt(fmod(i * 0.7548777, 1.0))
+		vx[i] = lerpf(vx[i], (c.x + cos(a) * r - px[i]) * 5.0 + vel.x, f)
+		vy[i] = lerpf(vy[i], (c.y + sin(a) * r * 0.8 - py[i]) * 5.0 + vel.y, f)
+		vz[i] = lerpf(vz[i], (c.z + sin(a * 0.7) * r - pz[i]) * 5.0 + vel.z, f)
 
 
 # And out again, in a ring.
@@ -215,8 +264,9 @@ func _update_target(dt: float) -> void:
 	lag = 1.0  # keeps them closer together than over the marsh
 	var speed := head_v.length()
 	var far := clampf(speed * 0.6, 1.0, 11.0) * pow(float(n) / most, 0.4) * (1.0 - tight)
+	far = lerpf(far, clampf(speed * 1.25, 5.0, 38.0), tail)
 	# the first of them are ahead of you, the last a little behind
-	var ahead := head + (head_v.normalized() * far * 0.7 if speed > 0.5 else Vector3.ZERO)
+	var ahead := head + (head_v.normalized() * lerpf(far * 0.7, -2.0, tail) if speed > 0.5 else Vector3.ZERO)
 	var k := way.size() - 1
 	var p := ahead
 	var run := 0.0

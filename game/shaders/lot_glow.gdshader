@@ -7,6 +7,7 @@ uniform sampler2D movers : filter_nearest, repeat_disable;
 uniform float now = 0.0;
 uniform float flick = 0.0;
 uniform float quiet = 0.0;
+uniform float hush = 0.0;
 uniform float neon = 1.0;
 uniform vec4 swarm[8];  // where you are, a few places in the swarm, and how bright
 uniform vec4 swarm_tint = vec4(1.0, 0.45, 0.12, 1.0);
@@ -38,8 +39,9 @@ void vertex() {
 		r = 17.0;
 		col = swarm_tint.rgb * s.w;
 	} else {
-		vec4 a = texelFetch(cells, ivec2((id % 64) * 3, id / 64), 0);
-		vec4 c = texelFetch(cells, ivec2((id % 64) * 3 + 2, id / 64), 0);
+		vec4 a = texelFetch(cells, ivec2((id % 64) * 4, id / 64), 0);
+		vec4 c = texelFetch(cells, ivec2((id % 64) * 4 + 2, id / 64), 0);
+		float mend = smoothstep(0.0, 2.4 + c.z * 0.10, now - texelFetch(cells, ivec2((id % 64) * 4 + 3, id / 64), 0).w);
 		int m = int(c.x + 0.5);
 		if (m > 0) {
 			vec4 p = vec4(at.x, y, at.y, 1.0);
@@ -50,10 +52,10 @@ void vertex() {
 		if (INSTANCE_CUSTOM.z > 0.0) {
 			// a neon sign or a lit window: it shines until its cell burns
 			r = 9.0;
-			col = COLOR.rgb * INSTANCE_CUSTOM.z * neon * (1.0 - smoothstep(0.0, 1.0, age));
+			col = COLOR.rgb * INSTANCE_CUSTOM.z * neon * max(1.0 - smoothstep(0.0, 1.0, age), mend * mend);
 		} else if (field > 1.5) {
 			r = 2.5 + c.z * 0.75;
-			col = vec3(smoothstep(0.0, 6.0, age), 0.0, 0.0) * 0.6;
+			col = vec3(smoothstep(0.0, 6.0, age), 0.0, 0.0) * 0.6 * (1.0 - mend);
 		} else {
 			float p = 0.0;
 			if (age > 0.0 && age < c.w && now < a.y) {
@@ -62,7 +64,9 @@ void vertex() {
 			float sway = 1.0 + 0.16 * sin(flick * 2.1 + float(id)) * sin(flick * 1.3 + float(id) * 2.7) * (1.0 - quiet);
 			// long after, a little of the light stays
 			float late = smoothstep(c.w * 0.7, c.w * 1.1, age) * step(2.5, a.w) * step(a.w, 3.5) * (now < a.y ? 1.0 : 0.0) * 0.030 * exp(-max(age - c.w, 0.0) / 160.0);
-			col = fire_tint(c.y) * (p * sway * min(c.z, 7.0) * 0.105 + late);
+			col = fire_tint(c.y) * (p * sway * min(c.z, 7.0) * 0.105 * (1.0 - 0.94 * hush) + late * (1.0 + 0.8 * hush)) * (1.0 - mend);
+			// while she mends it, it shines warm and soft
+			col += vec3(1.0, 0.60, 0.30) * mend * (1.0 - mend) * min(c.z, 6.0) * 0.020 * step(now, 900000.0);
 		}
 	}
 	if (field > 0.5 && field < 1.5) { col = vec3(max(col.r, max(col.g, col.b)) * max(y, 0.0) / 32.0, 0.0, 0.0); }

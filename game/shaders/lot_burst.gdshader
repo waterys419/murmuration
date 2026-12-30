@@ -36,7 +36,7 @@ void vertex() {
 		float wd = max(0.06, length(to) * 0.0012);
 		VERTEX = mix(q, p, corner.y + 0.5) + side * corner.x * 2.0 * wd;
 		float u = t / life;
-		look = vec4(w.x > 0.5 ? mix(fire_tint(w.x), vec3(1.0), 0.10) : mix(vec3(1.0, 0.45, 0.10), vec3(1.0, 0.15, 0.02), u), (1.0 - u) * (w.z > 0.5 ? smoothstep(0.0, 0.35, t) : smoothstep(0.0, 0.06, t)) * smoothstep(1.0, 5.0, length(to)));
+		look = vec4(w.x > 0.5 ? mix(fire_tint(w.x), vec3(1.0), 0.10) : mix(vec3(1.0, 0.45, 0.10), vec3(1.0, 0.15, 0.02), u), (1.0 - u) * (w.z > 0.5 ? smoothstep(0.0, 0.35, t) : smoothstep(0.0, 0.06, t)) * smoothstep(4.0, 13.0, length(to)));
 	}
 }
 void fragment() {
