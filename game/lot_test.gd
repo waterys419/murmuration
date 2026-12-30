@@ -417,6 +417,23 @@ func _film(take: int, seconds: float) -> void:
 		fire.seek(at[-1][0])
 	fire.pose_movers()
 	ok(fire.print_of() == at[-1][1], "take %d: and forwards again to the end" % take)
+	# and in every picture while the ring of the big breath runs out
+	var wrong := 0
+	lot.breath_rest = 0.0
+	fire.gather()
+	for i in 70:
+		_go(DT * 1.01, {"slower": 1.0, "breath": i == 0})
+		fire.pose_movers()
+		var then: float = fire.now
+		var was: int = fire.print_of()
+		_go(DT * 1.01, {"slower": 1.0})
+		var later: float = fire.now
+		fire.seek(then)
+		fire.pose_movers()
+		wrong += int(fire.print_of() != was)
+		fire.seek(later)
+		fire.pose_movers()
+	ok(wrong == 0, "take %d: the film is right in every picture while the ring runs (%d are not)" % [take, wrong])
 	# now the whole show
 	lot._finish_take()
 	var saw := {}

@@ -505,6 +505,8 @@ func step(dt: float) -> void:
 	act_t += dt
 	match act:
 		WATCH, PLAY:
+			if act == PLAY or not fire.film.is_empty():
+				fire.tick(dt)
 			if act == PLAY:
 				_fly(dt)
 			_burn(dt)
@@ -586,7 +588,7 @@ func _burn(dt: float) -> void:
 		# nobody has lit anything: the crew waits, and the film does not run
 		look.blow(dt)
 		return
-	fire.step(dt)
+	fire.step()
 	look.blow(dt)
 	fire.caught_now = fire.caught
 	fire.caught = []

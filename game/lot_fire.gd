@@ -372,8 +372,13 @@ func updraft(p: Vector3) -> float:
 	return sum
 
 
-func step(dt: float) -> void:
+# The clock goes on first, before anything else in a picture. The ring of the big breath used to light
+# things before the clock had moved, so on the film they belonged to the picture before.
+func tick(dt: float) -> void:
 	now += dt
+
+
+func step() -> void:
 	# a part of the fire each time, so that a big one costs no more than a small one
 	var k := live.size()
 	var todo := mini(k, maxi(24, k / 7))
