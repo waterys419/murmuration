@@ -1328,6 +1328,9 @@ func stop_flying() -> void:
 
 # The horse and his rider, the sheriff and the driver, in Dry Feather only.
 func show_ride_hint() -> void:
+	if lot.busy():
+		show_lot_keys()
+		return
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	if west.driving:
 		hint.text = DryFeather.DRIVE_PAD if pad_active else DryFeather.DRIVE_HINT
@@ -1342,6 +1345,15 @@ func show_ride_hint() -> void:
 	hint_tween.tween_property(hint, "modulate:a", 0.95, 0.4)
 	hint_tween.tween_interval(9.0)
 	hint_tween.tween_property(hint, "modulate:a", 0.0, 2.0)
+
+
+# The fire and its two birds have their own small sign with pictures, so the line below stays away.
+func show_lot_keys() -> void:
+	if hint_tween:
+		hint_tween.kill()
+	hint.modulate.a = 0.0
+	if lot.hud:
+		lot.hud.again()
 
 
 func end_ride_hint() -> void:
@@ -2106,6 +2118,9 @@ func _show_hint(delay: float) -> void:
 	if hint_tween:
 		hint_tween.kill()
 	if menu.visible:
+		return
+	if lot.busy():
+		show_lot_keys()
 		return
 	hint_tween = create_tween()
 	hint_tween.tween_interval(delay)

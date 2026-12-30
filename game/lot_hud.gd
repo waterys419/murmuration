@@ -47,6 +47,23 @@ func begin(_night: int) -> void:
 	sign_long = 9.0 if shown == 1 else (4.0 if shown < 4 else 0.0)
 
 
+# The sign once more: the keys have changed, or the menu was open.
+func again() -> void:
+	sign_t = 0.0
+	sign_long = 6.0
+
+
+# What the sign shows: what you can do as the one you are.
+func keys_now() -> Array:
+	if lot.act == lot.PHOENIX:
+		return ["fly", "fast", "stay", "song"]
+	if lot.act != lot.PLAY:
+		return []
+	if lot.hawk.on:
+		return ["fly", "fast", "stay", "take", "hawk", "phoenix"]
+	return ["fly", "fast", "stay", "breath", "hawk", "phoenix"]
+
+
 func did(what: String) -> void:
 	used[what] = used.get(what, 0) + 1
 
@@ -103,8 +120,9 @@ func _draw() -> void:
 		draw_circle(at + Vector2(0, 7), 4.6, Color(0.30, 0.13, 0.05, 0.5))
 	var pad: bool = lot.m.pad_active
 	var up := smoothstep(0.4, 1.4, sign_t) * (1.0 - smoothstep(sign_long - 1.6, sign_long, sign_t)) if sign_long > 0.0 else 0.0
-	if up > 0.01 and lot.act == lot.PLAY:
-		_row(["fly", "fast", "stay", "breath", "hawk", "phoenix"], up, pad)
+	var row := keys_now()
+	if up > 0.01 and not row.is_empty():
+		_row(row, up, pad)
 	for key: String in hints:
 		if hints[key] > 0.01:
 			_row([key], hints[key] * (1.0 - up), pad)

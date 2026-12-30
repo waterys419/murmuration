@@ -362,6 +362,7 @@ func _begin() -> void:
 	m.look_yaw = 0.0
 	m.look_pitch = 0.0
 	ear.begin()
+	m.show_lot_keys()
 	if hud:
 		hud.begin(night)
 	tell()
@@ -494,6 +495,7 @@ func step(dt: float) -> void:
 			phoenix.rising(act_t, dt)
 			if act_t >= Phoenix.RISE:
 				act = PHOENIX
+				m.show_lot_keys()
 				act_t = 0.0
 				cam_fwd = forward()
 		PHOENIX:

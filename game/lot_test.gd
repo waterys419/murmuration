@@ -209,6 +209,23 @@ func _key(code: Key) -> void:
 	m._unhandled_input(e)
 
 
+# The fire tells its own keys, never those of the horse, the birds or the wind.
+func _own_keys(who: String) -> void:
+	var was: bool = m.pad_active
+	for pad in [not was, was]:
+		m.hint.text = m.DryFeather.RIDE_HINT
+		m.hint.modulate.a = 0.9
+		lot.hud.sign_t = 99.0
+		m._use_pad(pad)
+		ok(m.hint.modulate.a == 0.0 and not m.hint_tween.is_running() and lot.hud.sign_t < 1.0, "%s shows his own keys with %s" % [who, "the controller" if pad else "the keyboard"])
+	for key: String in lot.hud.keys_now():
+		ok(lot.hud.KEYS.has(key), "%s: a key for %s" % [who, key])
+	ok(not lot.hud.keys_now().is_empty(), "%s has a sign" % who)
+	m.hint.modulate.a = 0.9
+	m._show_hint(0.0)
+	ok(m.hint.modulate.a == 0.0, "%s: no other line after the menu" % who)
+
+
 func _menu() -> void:
 	m.set_place(m.LOT)
 	ok(m.lot_row.visible and not m.bird_acts.visible, "shows its own row in the menu")
@@ -226,6 +243,7 @@ func _menu() -> void:
 	m.toggle_menu()
 	_key(KEY_1)
 	ok(lot.act == lot.PLAY and lot.night == 1, "key 1 starts the quiet night")
+	_own_keys("the fire")
 	_go(4.0, {"slower": 1.0})
 	for c in lot.made.first_cells:
 		lot.fire.light(c, lot.pos)
@@ -238,6 +256,7 @@ func _menu() -> void:
 	_go(0.2, {"slower": 1.0})
 	_key(KEY_E)
 	ok(lot.hawk.on, "key E makes you the firehawk")
+	_own_keys("the firehawk")
 	ok(m._presence_state() == "flying as the firehawk", "and Discord hears it")
 	_go(2.5, {})
 	_key(KEY_E)
@@ -248,6 +267,7 @@ func _menu() -> void:
 	ok(m._presence_state() == "flying as the phoenix", "and Discord hears it too")
 	_go(7.0, {})
 	ok(lot.act == lot.PHOENIX, "and she is there after seven seconds")
+	_own_keys("the Phoenix")
 	_key(KEY_1)
 	ok(lot.act == lot.PHOENIX, "nothing sends her away")
 	_key(KEY_0)
