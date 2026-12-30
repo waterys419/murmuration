@@ -1,7 +1,8 @@
 extends RefCounted
-## Self test of Backlot 9: the fire spreads and stops, the last spark never goes out, the film brings
-## back everything exactly, you never get stuck and never leave the lot, and nothing of it is left
-## when you go somewhere else. Run by selftest.gd, or alone with --lottest (and --lotpart=1 to 6).
+## Self test of Backlot 9: the fire spreads and stops, the last spark never goes out, the hawk loses
+## nothing and carries fire over water, the Phoenix brings back everything exactly, the circle always
+## closes, you never get stuck and never leave the lot, and nothing of it is left when you go somewhere
+## else. Run by selftest.gd, or alone with --lottest (and --lotpart=1 to 8).
 
 const Set := preload("res://lot_set.gd")
 const Fire := preload("res://lot_fire.gd")
@@ -48,8 +49,8 @@ func run(from: Node) -> void:
 		_kinds()
 		_last_spark()
 	if part in [0, 3]:
-		_film(1, 60.0)
-		_film(3, 75.0)
+		_circle(1, 45.0)
+		_circle(3, 60.0)
 	if part in [0, 4]:
 		_edges()
 		_no_stick()
@@ -58,8 +59,15 @@ func run(from: Node) -> void:
 		_water()
 		_secrets()
 	if part in [0, 6]:
-		_takes()
+		_nights()
 		_calm()
+	if part in [0, 7]:
+		_hawk()
+		_carries()
+		_dives()
+	if part in [0, 8]:
+		_alone()
+		_any_moment()
 	_gone()
 	m.set_place(m.MARSH)
 	m.set_sky(m.ORDER.front())
@@ -79,12 +87,12 @@ func _go(seconds: float, ride: Dictionary) -> void:
 		m._process(DT)
 
 
-func _fresh(take: int) -> void:
+func _fresh(night: int) -> void:
 	lot.stop()
 	lot._clean()
 	lot.act = lot.WATCH
 	lot.ride = {"slower": 1.0}
-	lot.play(take)
+	lot.play(night)
 
 
 # Somebody who plays: to what has not burned yet, and a big breath now and then.
@@ -211,26 +219,41 @@ func _menu() -> void:
 	for b in m.lot_row.get_children():
 		if b is Button:
 			words.append(b.text)
-	ok(words == (["take one", "take two", "take three", "just burn", "rewind"] as Array[String]), "its row reads %s" % [words])
+	ok(words == (["quiet night", "windy night", "wild night", "just burn", "firehawk", "phoenix"] as Array[String]), "its row reads %s" % [words])
 	var view: Vector2 = m.get_viewport().get_visible_rect().size
+	ok(m.lot_keys.visible and m.lot_keys.text.contains("firehawk") and m.lot_keys.text.contains("phoenix"), "and it tells the new keys")
 	ok(m.menu.size.x * m.menu.scale.x <= view.x and m.menu.size.y * m.menu.scale.y <= view.y + 1.0, "the menu still fits on the screen")
 	m.toggle_menu()
 	_key(KEY_1)
-	ok(lot.act == lot.PLAY and lot.take == 1, "key 1 starts take 1")
+	ok(lot.act == lot.PLAY and lot.night == 1, "key 1 starts the quiet night")
 	_go(4.0, {"slower": 1.0})
 	for c in lot.made.first_cells:
 		lot.fire.light(c, lot.pos)
 	_go(1.0, {"slower": 1.0})
 	_key(KEY_L)
 	ok(m.pilot.mode == 0 and lot.act == lot.PLAY, "key L does nothing here")
+	_key(KEY_E)
+	ok(not lot.hawk.on, "key E does nothing while you are small")
+	lot.size = 6000.0
+	_go(0.2, {"slower": 1.0})
+	_key(KEY_E)
+	ok(lot.hawk.on, "key E makes you the firehawk")
+	ok(m._presence_state() == "flying as the firehawk", "and Discord hears it")
+	_go(2.5, {})
+	_key(KEY_E)
+	ok(not lot.hawk.on and m._presence_state() == "playing as the fire", "and back again")
+	_go(2.0, {"slower": 1.0})
 	_key(KEY_Z)
-	ok(lot.act == lot.REWIND, "key Z runs the film back")
-	_go(lot.BACK + 0.5, {"slower": 1.0})
-	ok(lot.act == lot.PLAY and lot.take == 1, "and the same take begins again")
+	ok(lot.act == lot.HUSH, "key Z calls the Phoenix")
+	ok(m._presence_state() == "flying as the phoenix", "and Discord hears it too")
+	_go(7.0, {})
+	ok(lot.act == lot.PHOENIX, "and she is there after seven seconds")
+	_key(KEY_1)
+	ok(lot.act == lot.PHOENIX, "nothing sends her away")
+	_key(KEY_0)
+	ok(lot.act == lot.WATCH and lot.fire.ever == 0, "key 0 stops, and the set is whole")
 	_key(KEY_2)
-	if lot.act == lot.REWIND:  # something had caught already, so the film goes back first
-		_go(lot.BACK + 0.2, {"slower": 1.0})
-	ok(lot.act == lot.PLAY and lot.take == 0, "key 2 just burns")
+	ok(lot.act == lot.PLAY and lot.night == 0, "key 2 just burns")
 	_key(KEY_0)
 	ok(lot.act == lot.WATCH, "key 0 stops")
 	var pad := InputEventJoypadButton.new()
@@ -238,15 +261,23 @@ func _menu() -> void:
 	lot.play(1)
 	for c in lot.made.first_cells:
 		lot.fire.light(c, lot.pos)
+	lot.size = 6000.0
 	_go(0.5, {"slower": 1.0})
+	pad.button_index = JOY_BUTTON_DPAD_UP
+	m._input(pad)
+	ok(lot.hawk.on, "up on the D-pad makes the firehawk")
+	_go(2.5, {})
+	pad.button_index = JOY_BUTTON_X
+	m._input(pad)
+	ok(lot.act == lot.PLAY, "X only takes and lets go")
 	pad.button_index = JOY_BUTTON_DPAD_LEFT
 	m._input(pad)
-	ok(lot.act == lot.REWIND, "left on the D-pad runs the film back")
+	ok(lot.act == lot.HUSH and not lot.hawk.on, "left on the D-pad calls the Phoenix")
 	pad.button_index = JOY_BUTTON_B
 	m._input(pad)
 	ok(lot.act == lot.WATCH, "B stops")
 	m.set_place(m.MARSH)
-	ok(not m.lot_row.visible and m.bird_acts.visible, "takes its row away again")
+	ok(not m.lot_row.visible and not m.lot_keys.visible and m.bird_acts.visible, "takes its row away again")
 
 
 func _memory() -> void:
@@ -396,71 +427,80 @@ func _last_spark() -> void:
 	ok(not fire.live.is_empty() and lot.size > 5.0, "one spark is enough to begin again (%.0f)" % lot.size)
 
 
-# ---------------------------------------------------------------- 3: the film runs back
+# ---------------------------------------------------------------- 3: burning down, and the Phoenix
 
-func _film(take: int, seconds: float) -> void:
-	_fresh(take)
-	var clean: int = fire.print_of()
-	var at := []
-	for i in int(seconds / 7.5):
-		_play(7.5)
-		fire.pose_movers()
-		at.append([fire.now, fire.print_of(), fire.live.size()])
-	ok(fire.film.size() > 60, "take %d: something burned (%d things on the film)" % [take, fire.film.size()])
-	# to any moment, there and back again
-	for round_ in 2:
-		for i in range(at.size() - 1, -1, -1):
-			fire.seek(at[i][0])
-			fire.pose_movers()
-			fire.gather()
-			ok(fire.print_of() == at[i][1] and fire.live.size() == at[i][2], "take %d: the film shows second %.0f exactly as it was" % [take, at[i][0]])
-		fire.seek(at[-1][0])
-	fire.pose_movers()
-	ok(fire.print_of() == at[-1][1], "take %d: and forwards again to the end" % take)
-	# and in every picture while the ring of the big breath runs out
-	var wrong := 0
-	lot.breath_rest = 0.0
-	fire.gather()
-	for i in 70:
-		_go(DT * 1.01, {"slower": 1.0, "breath": i == 0})
-		fire.pose_movers()
-		var then: float = fire.now
-		var was: int = fire.print_of()
-		_go(DT * 1.01, {"slower": 1.0})
-		var later: float = fire.now
-		fire.seek(then)
-		fire.pose_movers()
-		wrong += int(fire.print_of() != was)
-		fire.seek(later)
-		fire.pose_movers()
-	ok(wrong == 0, "take %d: the film is right in every picture while the ring runs (%d are not)" % [take, wrong])
-	# now the whole show
-	lot._finish_take()
-	var saw := {}
-	var back := 0.0
-	var steps := 0
-	var before: float = fire.part
-	var jump := 0.0
-	while lot.act != lot.PLAY and steps < 60 * 30:
-		saw[lot.act] = true
-		if lot.act == lot.REWIND:
-			back += DT
-			jump = maxf(jump, fire.part - before)
-		before = fire.part
-		_go(DT * 1.01, {"slower": 1.0})
-		steps += 1
-	ok(saw.has(lot.CLAP) and saw.has(lot.SHOT) and saw.has(lot.LAST) and saw.has(lot.REWIND), "take %d: clapperboard, best moment, last look, and the way back" % take)
-	ok(back > 8.0 and back < 12.0, "take %d: the city stands again after about ten seconds (%.1f)" % [take, back])
-	ok(jump < 0.02, "take %d: it only ever un-burns on the way back" % take)
-	ok(lot.act == lot.PLAY and lot.take == (take + 1 if take < 3 else 1), "take %d: and the next one begins" % take)
-	fire.pose_movers()
-	ok(fire.print_of() == clean, "take %d: everything is back exactly as it was" % take)
-	ok(fire.live.is_empty() and fire.part == 0.0 and fire.film.is_empty(), "take %d: nothing is burning any more" % take)
-	var still := true
+# Everything she has to bring back: the pieces, what fell, what the hawk carried away.
+func _as_new(label: String, clean: int) -> void:
+	ok(fire.print_of() == clean, label + ": the Phoenix brings back everything exactly, to the last number")
+	ok(fire.live.is_empty() and fire.mending.is_empty() and fire.green.is_empty() and fire.ashes == 0.0, label + ": nothing burns or glows any more")
+	var up := true
 	for mv in fire.movers:
-		still = still and mv.at >= Fire.NEVER and not mv.asked
-	ok(still, "take %d: everything that fell stands again" % take)
-	ok(fire.due.is_empty(), "take %d: and nothing is still to come" % take)
+		up = up and mv.at >= Fire.NEVER and mv.back >= Fire.NEVER and not mv.asked
+	ok(up, label + ": everything that fell stands again")
+	var home := true
+	for q in lot.hawk.things:
+		home = home and q.state == 0 and q.node.transform.is_equal_approx(q.home) and q.node.visible
+	ok(home, label + ": what the hawk carried away is back too")
+
+
+# From the call to the next spark. ride: how you fly her. Gives how long it took.
+func _phoenix(label: String, clean: int, most: float, ride := {}) -> float:
+	var clock := 0.0
+	var saw := {}
+	var worst := 0.0
+	var before: float = 2.0
+	var same := false
+	while lot.act != lot.PLAY and clock < most:
+		if lot.act == lot.PHOENIX and ride.is_empty():
+			# somebody who looks for what is still in ashes, and sings now and then
+			var s: Vector2 = lot.phoenix._by_herself(DT) if not lot.phoenix.todo.is_empty() else Vector2.ZERO
+			lot.ride = {"steer": s, "faster": 0.4, "breath": randf() < DT * 0.3}
+		else:
+			lot.ride = ride
+		saw[lot.act] = true
+		if lot.act == lot.PHOENIX:
+			worst = maxf(worst, fire.part - before)
+			before = fire.part
+		if lot.act == lot.FOLD and fire.green.is_empty() and not same:
+			same = true
+			fire.pose_movers()
+			_as_new(label, clean)
+		m.idle = 0.0
+		m._process(DT)
+		clock += DT
+		if not _inside(label):
+			break
+	ok(same, label + ": she is done before she folds her wings")
+	ok(saw.has(lot.HUSH) and saw.has(lot.PHOENIX) and saw.has(lot.FOLD), label + ": ashes, Phoenix, and home to the lamp")
+	ok(worst <= 0.0, label + ": it only ever gets better while she is here")
+	ok(lot.act == lot.PLAY and lot.size == 1.0 and lot.pos.distance_to(lot.START) < 0.6, label + ": and it begins again with one spark in the lamp (%.0f s)" % clock)
+	ok(fire.print_of() == clean and fire.ever == 0 and fire.due.is_empty(), label + ": with a whole city")
+	return clock
+
+
+func _circle(night: int, seconds: float) -> void:
+	_fresh(night)
+	var clean: int = fire.print_of()
+	_play(seconds)
+	# the big things too, so that there is something to bring home
+	for name in ["donut", "wheel", "saucer", "water tower"]:
+		var mv: Object = _find(name)
+		if mv.at >= Fire.NEVER and mv.start.is_valid():
+			mv.asked = true
+			mv.start.call(mv)
+	_burn_legs(lot.made.letters[0])
+	_burn_legs(_find("tower 0"))
+	_play(18.0)
+	var down := 0
+	for mv in fire.movers:
+		down += int(mv.at < Fire.NEVER)
+	ok(fire.part > 0.05 and down > 8, "night %d: much has burned (%.2f) and fallen (%d)" % [night, fire.part, down])
+	lot.call_phoenix()
+	ok(fire.due.is_empty() and fire.asleep, "night %d: the fires go to sleep" % night)
+	var was: int = lot.night
+	var part: float = fire.part
+	_phoenix("night %d" % night, clean, 400.0)
+	ok(lot.night == (was if part < 0.5 else was % 3 + 1), "night %d: and then the right night begins" % night)
 
 
 # ---------------------------------------------------------------- 4: the edge
@@ -597,9 +637,9 @@ func _falls() -> void:
 
 
 func _water() -> void:
-	for take in 4:
-		_fresh(take)
-		ok(lot.water.rain == (take >= 2) and lot.water.driving == (take == 3), "take %d has the right water in it" % take)
+	for night in 4:
+		_fresh(night)
+		ok(lot.water.rain == (night >= 2) and lot.water.driving == (night == 3), "night %d has the right water in it" % night)
 	# a sprinkler puts something out
 	_fresh(2)
 	lot.pos = Vector3(-150, 60, 0)
@@ -658,19 +698,35 @@ func _secrets() -> void:
 	ok(m._place_song_path() == "" or m._place_song_path().ends_with("backlot-9.mp3"), "and it waits for a song of its own")
 
 
-# ---------------------------------------------------------------- 6: takes, the breath, less motion
+# ---------------------------------------------------------------- 6: the nights, the breath, less motion
 
-func _takes() -> void:
-	# the film ends by itself
+func _nights() -> void:
+	# when the city has burned down, she comes by herself
 	_fresh(2)
 	for c in lot.made.first_cells:
 		fire.light(c, fire.mid[c])
 	_go(1.0, {"slower": 1.0})
-	fire.now = lot.FILM[2] - 0.5
+	ok(lot.act == lot.PLAY, "a night does not end while there is something to burn")
+	for c in range(1, fire.count):
+		if fire.state[c] == Fire.BURNING:
+			fire.live.remove_at(fire.live.find(c))
+		fire.state[c] = Fire.ASHES
+		fire.on[c] = 0.0
+		fire.ashes += fire.share[c]
+	fire.live = PackedInt32Array()
 	_go(1.0, {"slower": 1.0})
-	ok(lot.act == lot.CLAP, "the clapperboard falls when the film is full")
-	ok(lot.best > 0.0 or fire.part < 0.001, "and counts what burned")
+	ok(lot.act == lot.HUSH and lot.next_night == 3, "when the city has burned down the Phoenix comes, and after her a wilder night")
+	ok(lot.best > 0.9, "and it counts what burned")
+	lot.best = 0.0
 	lot.stop()
+	# no words of the film any more
+	var words := []
+	t._collect(m.lot_row, words)
+	t._collect(m.lot_keys, words)
+	words.append_array(lot.NIGHTS)
+	for s: String in words:
+		for w in ["take one", "film", "rewind", "cut", "scene", "clap"]:
+			ok(not s.contains(w), "'%s' has a film word in it" % s)
 	# just burn never ends
 	_fresh(0)
 	for c in lot.made.first_cells:
@@ -678,11 +734,11 @@ func _takes() -> void:
 	fire.now = 5000.0
 	_go(3.0, {"slower": 1.0})
 	ok(lot.act == lot.PLAY and not lot.water.rain and not lot.water.driving, "just burn has no water and no end")
-	# the film clock does not start before something burns
+	# the clock does not start before something burns
 	_fresh(1)
 	lot.pos = Vector3(0, 40, 30)
 	_go(6.0, {"slower": 1.0})
-	ok(fire.now == 0.0, "the camera waits for the first flame")
+	ok(fire.now == 0.0, "the night waits for the first flame")
 	# bigger, wider
 	var ring := []
 	for s in [1.0, 1500.0, 13000.0]:
@@ -753,6 +809,277 @@ func _calm() -> void:
 	m.calm.less_motion = was
 
 
+# ---------------------------------------------------------------- 7: the firehawk
+
+func _hawk() -> void:
+	_fresh(0)
+	lot.pos = Vector3(0, 30, 60)
+	lot.size = 1000.0
+	_go(1.0, {"steer": Vector2(0.2, 0.0)})
+	lot.turn_hawk()
+	ok(not lot.hawk.on and not lot.hawk.ready_, "a small swarm is no hawk yet")
+	lot.size = 8000.0
+	_go(1.5, {"steer": Vector2(0.2, 0.0)})
+	ok(lot.hawk.ready_ and lot.hawk.omen.visible, "a big one is, and it shows")
+	var many: int = lot.swarm.n
+	var before: float = lot.size
+	lot.turn_hawk()
+	ok(lot.hawk.on and lot.size == before, "swarm to hawk: nothing is lost")
+	var last: Vector3 = lot.pos
+	var slowest := INF
+	var jump := 0.0
+	var least := 9999
+	for i in 75:
+		_go(DT * 1.01, {})
+		slowest = minf(slowest, last.distance_to(lot.pos) / DT)
+		jump = maxf(jump, last.distance_to(lot.pos))
+		last = lot.pos
+		least = mini(least, lot.swarm.n)
+	ok(slowest > 4.0 and jump < 1.2, "you go on flying while you change (%.1f m/s, %.2f m)" % [slowest, jump])
+	ok(lot.hawk.morph == 1.0 and lot.hawk.bird.visible and lot.hawk.first_beat, "after two seconds he is there and beats his wings")
+	ok(least > 300, "a part of the real swarm flies behind him (%d)" % least)
+	var tail := 0.0
+	_go(3.0, {"faster": 1.0})
+	for i in lot.swarm.n:
+		tail = maxf(tail, lot.swarm.bird(i).distance_to(lot.pos))
+	ok(tail > 12.0 and tail < 80.0, "as a long tail (%.0f m)" % tail)
+	# he flies like the hawk over the marsh
+	ok(absf(lot.speed - lot.hawk.Pilot.TUNE[2].fast) < 4.0, "he is as fast as the other hawk (%.0f)" % lot.speed)
+	lot.pos.y = 60.0
+	lot.hawk.pilot.pos.y = 60.0
+	_go(1.2, {"breath": true})
+	ok(lot.speed > 38.0 and lot.pitch < -0.3, "and he dives (%.0f m/s)" % lot.speed)
+	_go(2.0, {"steer": Vector2(0, 0.6)})
+	lot.size = 7000.0
+	before = lot.size
+	lot.turn_hawk()
+	ok(not lot.hawk.on and lot.size == before, "hawk to swarm: nothing is lost either")
+	_go(3.0, {"slower": 1.0})
+	ok(lot.hawk.morph == 0.0 and not lot.hawk.bird.visible and lot.swarm.n > int(many * 0.6), "and all of the swarm is there again (%d, before %d)" % [lot.swarm.n, many])
+	# without anything to eat he gets smaller and falls apart, and you go on
+	lot.size = 5000.0
+	_go(0.3, {})
+	lot.turn_hawk()
+	var secs := 0
+	while lot.hawk.on and secs < 200:
+		_go(1.0, {"steer": Vector2(0.5, 0.0)})
+		secs += 1
+	ok(secs > 12 and secs < 150 and lot.act == lot.PLAY and lot.size > 1000.0, "a hungry hawk falls apart into the swarm after a while (%d s, %.0f)" % [secs, lot.size])
+
+
+func _carries() -> void:
+	var kinds := {}
+	for q in lot.hawk.things:
+		kinds[q.what] = kinds.get(q.what, 0) + 1
+		ok(q.home.origin.is_finite() and Vector2(q.home.origin.x, q.home.origin.z).length() < Set.LIMIT and q.home.origin.y > Set.height(q.home.origin.x, q.home.origin.z) - 0.1, "a thing lies in a good place")
+	ok(kinds.get(0, 0) >= 5 and kinds.get(1, 0) >= 5 and kinds.get(2, 0) >= 5, "there are branches, palm leaves and letters (%s)" % [kinds])
+	# he takes one, flies over the open water, and lights the pier with it
+	_fresh(0)
+	var goal_cell := 0
+	var gap := 0.0
+	for c in range(1, fire.count):
+		var p: Vector3 = fire.mid[c]
+		if fire.share[c] > 0.0 and fire.kind[c] == Fire.WOOD and Set.surface(p.x, p.z) == 1 and p.distance_to(Vector3(-140, 0, 60)) > gap:
+			gap = p.distance_to(Vector3(-140, 0, 60))
+			goal_cell = c
+	ok(goal_cell > 0, "something wooden stands in the water")
+	lot.size = 9000.0
+	var near: Object = null
+	for q in lot.hawk.things:
+		if q.what == 0 and (near == null or q.home.origin.x < near.home.origin.x):
+			near = q
+	lot.pos = near.home.origin + Vector3(12, 5, 0)
+	lot.yaw = PI * 0.5
+	_go(0.2, {})
+	lot.turn_hawk()
+	_go(2.2, {})
+	lot.hawk.pilot.pos = near.home.origin + Vector3(4, 5, 0)
+	_go(0.3, {"slower": 1.0})
+	ok(lot.hawk.shining != null, "a branch near him begins to shine")
+	lot.grab()
+	ok(lot.hawk.held != null, "he takes it")
+	_go(0.6, {"slower": 1.0})
+	ok(lot.hawk.held.at.distance_to(lot.pos) < 3.0, "it hangs in his claws")
+	# in a wide bow over the water
+	var way := []
+	for i in 24:
+		var a := i / 23.0
+		way.append(Vector3(-196, 16, lerpf(-40, 80, a)))
+	var held: Object = lot.hawk.held
+	for p: Vector3 in way:
+		lot.hawk.pilot.pos = p
+		lot.size = maxf(lot.size, 6000.0)
+		_go(0.25, {"slower": 1.0})
+	ok(lot.hawk.held == held and lot.hawk.on and Set.surface(-196, 40) == 1, "and it goes on burning over the water")
+	var target: Vector3 = fire.mid[goal_cell]
+	ok(fire.state[goal_cell] == Fire.WHOLE, "nothing burns there yet")
+	lot.hawk.pilot.pos = Vector3(target.x, fire.hi[goal_cell].y + 7.0, target.z)
+	lot.hawk.pilot.speed = 0.5
+	lot.hawk.pilot._update_vel()
+	lot.pos = lot.hawk.pilot.pos
+	lot.vel = Vector3.ZERO
+	held.node.position = lot.pos
+	lot.grab()
+	ok(lot.hawk.held == null and lot.hawk.flown == 1, "he lets it go")
+	lot.hawk.pilot.pos = Vector3(0, 60, 0)
+	_go(6.0, {})
+	var lit := 0
+	for c in fire.around(target, 7.0):
+		lit += int(fire.state[c] != Fire.WHOLE)
+	ok(lit > 0, "and a new fire starts on the other side of the water (%d)" % lit)
+	# into the open water it only hisses
+	var q2: Object = lot.hawk.things[1]
+	q2.state = 2
+	q2.at = Vector3(-196, 3, -20)
+	q2.v = Vector3.ZERO
+	_go(3.0, {})
+	ok(q2.state == 4 and lot.ear.heard.get("steam", 0) > 0, "in the open water it goes out")
+	# and with her everything is where it was
+	lot.call_phoenix()
+	_go(10.0, {})
+	for i in 150:
+		if lot.act == lot.FOLD:
+			break
+		_go(1.0, {})
+	_go(3.0, {})
+	var home := 0
+	for q in lot.hawk.things:
+		home += int(q.state == 0)
+	ok(home == lot.hawk.things.size(), "the Phoenix puts it back where it was (%d of %d)" % [home, lot.hawk.things.size()])
+
+
+func _dive_at(p: Vector3, from: Vector3) -> void:
+	lot.size = 9000.0
+	lot.pos = from
+	_go(0.2, {})
+	lot.turn_hawk()
+	_go(2.1, {})
+	var d := p - from
+	lot.hawk.pilot.pos = from
+	lot.hawk.pilot.yaw = atan2(-d.x, -d.z)
+	lot.hawk.pilot.pitch = -0.4
+	lot.hawk.pilot.speed = 30.0
+	for i in 60:
+		var e: Vector3 = p - lot.pos
+		if lot.hawk.strikes > 0 or lot.water.hits > 0:
+			break
+		lot.hawk.pilot.yaw = atan2(-e.x, -e.z)
+		_go(DT * 1.01, {"breath": true, "steer": Vector2(0, clampf((atan2(e.y, Vector2(e.x, e.z).length()) + 0.5) / 0.436, -1.0, 1.0))})
+
+
+func _dives() -> void:
+	# into a house
+	_fresh(0)
+	_dive_at(Vector3(13, 5, 40), Vector3(-10, 22, 62))
+	ok(lot.hawk.strikes > 0 and fire.live.size() > 2, "what he dives into bursts into flames (%d)" % fire.live.size())
+	# into the legs of the water tower
+	_fresh(0)
+	var legs: PackedInt32Array = lot.made.water_tower.legs
+	_dive_at(fire.mid[legs[0]], fire.mid[legs[0]] + Vector3(-26, 17, -20))
+	var on := 0
+	for c in legs:
+		on += int(fire.state[c] == Fire.BURNING)
+	ok(on == legs.size(), "a dive on its legs sets the water tower on fire (%d of %d)" % [on, legs.size()])
+	_go(40.0, {})
+	ok(lot.water.flood_at < Fire.NEVER, "and then it falls")
+	# into the truck
+	_fresh(3)
+	_dive_at(lot.water.truck.position + Vector3(0, 2, 0), lot.water.truck.position + Vector3(18, 18, 20))
+	ok(lot.water.hits == 1 and lot.water.aflame() > 0.0 and lot.water.tank == 0.0, "a dive on the truck counts too")
+	_go(1.0, {})
+	ok(not lot.water.flames().is_empty(), "it burns")
+	_go(60.0, {})
+	ok(lot.water.aflame() == 0.0, "and drives home to be put out")
+
+
+# ---------------------------------------------------------------- 8: the circle always closes
+
+# You call her and then you do nothing at all.
+func _alone() -> void:
+	_fresh(1)
+	var clean: int = fire.print_of()
+	for c in range(1, fire.count):
+		if c % 3 > 0:
+			fire.light(c, fire.mid[c])
+	_go(20.0, {"slower": 1.0})
+	lot.call_phoenix()
+	var secs := _phoenix("alone", clean, 500.0, {"slower": 0.0})
+	ok(secs < 420.0, "if you do nothing she mends all of it by herself (%.0f s)" % secs)
+
+
+# She can be called in any moment and out of any shape.
+func _any_moment() -> void:
+	_fresh(1)
+	lot.call_phoenix()
+	ok(lot.act == lot.PLAY, "without any ashes there is no Phoenix")
+	var clean: int = fire.print_of()
+	fire.light(lot.made.first_cells[0], lot.pos)
+	lot.call_phoenix()
+	_phoenix("one sheet of paper", clean, 60.0, {"slower": 0.0})
+	# out of the hawk, in the middle of the change, with something in his claws, in just burn
+	for wait: float in [0.4, 2.6]:
+		_fresh(0)
+		clean = fire.print_of()
+		for c in fire.around(Vector3(0, 5, 40), 30.0):
+			fire.light(c, fire.mid[c])
+		lot.size = 9000.0
+		lot.pos = Vector3(4, 9, 70)
+		_go(0.3, {})
+		lot.turn_hawk()
+		_go(wait, {})
+		lot.grab()
+		lot.call_phoenix()
+		ok(lot.act == lot.HUSH and not lot.hawk.on, "she comes out of the hawk as well")
+		_phoenix("out of the hawk", clean, 200.0)
+		ok(lot.night == 0, "and just burn stays just burn")
+	# wild flying as the Phoenix, into every corner and never letting go
+	for k in 6:
+		_fresh(0)
+		for c in fire.around(Vector3(0, 5, 0), 60.0):
+			fire.light(c, fire.mid[c])
+		_go(2.0, {"slower": 1.0})
+		lot.call_phoenix()
+		_go(7.0, {})
+		var last := Vector3.INF
+		var stuck := 0
+		for i in 20:
+			_go(1.0, {"steer": Vector2([0.0, 1.0, -0.3][k % 3], [0.0, 1.0, -1.0][(k / 2) % 3]), "faster": 1.0, "breath": i % 5 == 0})
+			if not _inside("wild Phoenix %d" % k) or lot.act != lot.PHOENIX:
+				break
+			stuck = stuck + 1 if last.distance_to(lot.pos) < 1.0 else 0
+			last = lot.pos
+			ok(stuck < 3, "the Phoenix is stuck at %s" % lot.pos)
+	# and the hawk
+	for k in 6:
+		_fresh(0)
+		lot.pos = Vector3(0, 20, 0)
+		lot.yaw = TAU * k / 6.0
+		lot.size = 13000.0
+		_go(0.3, {})
+		lot.turn_hawk()
+		var last := Vector3.INF
+		var stuck := 0
+		for i in 20:
+			lot.size = 13000.0
+			_go(1.0, {"steer": Vector2([0.0, 1.0, -0.3][k % 3], [0.0, 1.0, -1.0][(k / 2) % 3]), "faster": 1.0, "breath": i % 3 == 0})
+			if not _inside("wild hawk %d" % k):
+				break
+			stuck = stuck + 1 if last.distance_to(lot.pos) < 1.0 else 0
+			last = lot.pos
+			ok(stuck < 3, "the hawk is stuck at %s" % lot.pos)
+	# if you go away in the middle, nothing of her stays
+	_fresh(0)
+	for c in fire.around(Vector3(0, 5, 0), 40.0):
+		fire.light(c, fire.mid[c])
+	_go(2.0, {"slower": 1.0})
+	lot.call_phoenix()
+	_go(9.0, {})
+	m.set_place(m.MARSH)
+	ok(not lot.phoenix.bird.visible and not lot.phoenix.veil.visible and lot.phoenix.hush == 0.0 and fire.ever == 0 and lot.act == lot.WATCH, "nothing of the Phoenix is left when you go")
+	m.set_place(m.LOT)
+	ok(fire.print_of() == clean, "and the city is whole when you come back")
+
+
 # ---------------------------------------------------------------- and nothing is left
 
 func _gone() -> void:
@@ -764,12 +1091,12 @@ func _gone() -> void:
 	_go(4.0, {"steer": Vector2(0.4, 0.0)})
 	ok(fire.live.size() > 30 and lot.ear.loud_now() > 0, "a big fire is burning before you leave")
 	m.set_place(m.MARSH)
-	ok(fire.live.is_empty() and fire.film.is_empty() and fire.part == 0.0 and fire.due.is_empty(), "nothing keeps burning after you go")
+	ok(fire.live.is_empty() and fire.ever == 0 and fire.part == 0.0 and fire.due.is_empty(), "nothing keeps burning after you go")
 	var clock: float = fire.now
 	_go(2.0, {})
 	ok(fire.now == clock and fire.live.is_empty(), "and it does not go on where you cannot see it")
 	ok(lot.ear.loud_now() == 0, "nothing of it is heard any more")
-	ok(m._presence_state() != "playing as the fire", "Discord knows that you left")
+	ok(m._presence_state() not in ["playing as the fire", "flying as the firehawk", "flying as the phoenix"], "Discord knows that you left")
 	var lamps := 0
 	for c: Light3D in lot.root.find_children("*", "Light3D", true, false):
 		lamps += int(c.is_visible_in_tree())
