@@ -5,7 +5,7 @@ handful of neighbours, and the whole sky moves as one. Made with Godot 4.7.
 
 There are four places to watch them: the marsh, the old city rooftops, a mountain lake and Dry Feather,
 an old western town. Four more are made for resting, one of them on the moon. And in Backlot 9, a film
-set on its last night, you are not a bird at all: you are the fire.
+set in the hills, you are the fire itself: a swarm of sparks, a firehawk and a Phoenix.
 Press Esc for the menu, where you can change the place, the sky, the size of the flock and more.
 
 ## Music
@@ -76,40 +76,53 @@ storms that roll in from the prairie.
 
 ## Backlot 9
 
-Night on a movie lot, and the last night of filming. The whole city is a set: the houses are fronts held
-up by beams, the hills are painted canvas, the palms are paper and wire. There is nobody on the lot, no
-people and no animals. You are the fire.
+Night on a movie lot. The whole city is a set: the houses are fronts held up by beams, the hills are
+painted canvas, the palms are paper and wire. There is nobody on the lot, no people and no animals. You
+are the fire.
 
 You begin as one spark from a broken stage lamp. Whatever you touch lights up, and its sparks join you,
-until you are a whole murmuration of fire: the same flock with the same rules, only burning.
+until you are a whole murmuration of fire. Then you can become the **firehawk**. When the city has burned
+down, everything goes quiet, and out of the ashes the **Phoenix** rises and brings all of it back. At the
+end she is one small spark in the broken lamp, and it begins again.
 
 | Key | What it does |
 | --- | --- |
-| 1 | the takes, one after the other |
-| 2 | just burn: no water, no takes, no end |
+| 1 | the three nights, one after the other |
+| 2 | just burn: no water and no end |
 | A and D, W and S, or the arrows | turn, climb and dive, as with the bird |
 | Shift | faster |
 | Ctrl | stay, and burn harder |
-| Space | the big breath: pull in tight, then burst out in a ring. The bigger you are, the bigger the ring |
-| Z | rewind: the film runs back and the whole city un-burns |
+| Space | the swarm: the big breath, a ring that lights what it touches. The firehawk: dive. The Phoenix: her song |
+| E | the swarm becomes the firehawk, and the firehawk the swarm |
+| Q | the firehawk takes what shines, and lets it go |
+| Z | call the Phoenix, at any time |
 | 0 or Esc | let go of the fire and only watch |
 
-With a controller: left stick steers, RT faster, LT stays, A is the big breath, left on the D-pad rewinds
-and B stops. The menu has a button for every take, for just burn and for rewind.
+With a controller: left stick steers, RT faster, LT stays, A is the breath, the dive and the song, up on
+the D-pad is the firehawk, X takes and lets go, left on the D-pad calls the Phoenix and B stops. The menu
+has a button for every night, for just burn, for the firehawk and for the Phoenix.
 
-- **Eat:** fire near you makes you bigger. Over water or bare concrete you shrink, and water makes you
-  small. You can never lose: the last spark never goes out.
+- **Eat:** fire near you makes you bigger. Over water or bare concrete the swarm shrinks, and water makes
+  you small. You can never lose: the last spark never goes out.
+- **The firehawk:** when the swarm is big enough, two wings of light open round it. He is fast and has a
+  real dive. A part of your swarm flies behind him as a long tail. He can carry a burning branch, a palm
+  leaf or a letter from a sign over water and concrete, and where he drops it a new fire begins. If he
+  dives into something, he bursts into flames there. If he does not eat, he gets smaller and falls apart
+  into the swarm again.
+- **The Phoenix:** nothing can hurt her, and there is no clock. Where she flies, towers stand up, letters
+  climb back up the hill, palms get their leaves and the big wheel rolls home. Her song sends out a wide
+  ring of light. If you do nothing, she slowly heals the rest by herself. Everything comes back exactly as
+  it was.
 - **Rise:** a big fire makes hot air. Steer up over it and it carries you high.
 - **Wind:** the hot wind from the desert turns now and then. With it you jump whole streets, against it
   you work.
 - **Everything burns in its own way:** paper and canvas flare, wood takes its time, leans and falls, palms
   are torches, paint and fireworks colour you, and film reels race like a fuse.
-- **Three takes:** a quiet night, then sprinklers, then everything and a wild wind. After each one the
-  clapperboard falls shut, you see the best moment as a slow film shot, and then the film runs backwards.
+- **Three nights:** a quiet night, a windy night with sprinklers, and a wild night with everything.
 - **The water:** sprinklers on timers, a water truck that drives by itself, and one big water tower. Burn
   its legs and the sprinklers run dry.
-- **Less motion** calms the flames, the sparks and the camera down further. Nothing flashes and the camera
-  never shakes.
+- **Less motion** calms the flames, the sparks, both birds and the camera down further. Nothing flashes
+  and the camera never shakes.
 
 There are six small secrets. Somewhere there is also a right letter to light first.
 
@@ -167,8 +180,8 @@ X lands or takes off, B goes back to watching. The menu buttons start flying, an
 ## Sounds
 
 The songs are named under Music. The sounds of Dry Feather, of the ringed moon and of Backlot 9 are made
-from nothing but sums and noise by three small programs in this repo, `tools/west_sounds.py`,
-`tools/moon_sounds.py` and `tools/lot_sounds.py`. No recordings are used in them.
+from nothing but sums and noise by four small programs in this repo, `tools/west_sounds.py`,
+`tools/moon_sounds.py`, `tools/lot_sounds.py` and `tools/lot_bird_sounds.py`. No recordings are used in them.
 
 ## Self test
 
