@@ -139,29 +139,59 @@ def room(x, seconds, wet, bright, seed, stereo=True):
     return np.stack(out, 1) if stereo else out[0]
 
 
-def whistle():
-    """Three-note steam whistle, two long, one short, one long, across miles of prairie."""
+# how high the whistle may be: the three notes of its chord
+WHISTLES = {"a_bit_higher": (523.3, 659.3, 784.0), "high": (659.3, 830.6, 987.8), "highest": (784.0, 987.8, 1174.7)}
+
+
+def whistle(notes=WHISTLES["high"]):
+    """A bright old three-note steam whistle, two long, one short, one long, across the prairie."""
     calls = [(0.0, 1.7), (2.2, 1.6), (4.2, 0.55), (5.1, 2.5)]
     n = int(8.2 * R)
     x = np.zeros(n)
-    for start, long in calls:
+    flow = shaped(8 * R, band(0, 9), 41)  # steam never blows quite evenly
+    for c, (start, long) in enumerate(calls):
         m = int(long * R)
         t = np.arange(m) / R
-        press = np.minimum(t / 0.16, 1) * np.minimum((long - t) / 0.28, 1).clip(0) ** 0.8
-        bend = 0.955 + 0.045 * np.minimum(t / 0.22, 1) - 0.05 * np.maximum(0, 1 - (long - t) / 0.3) ** 2
+        left = long - t
+        press = np.minimum(t / 0.07, 1) ** 1.5 * np.minimum(left / 0.24, 1).clip(0) ** 0.9
+        shake = flow[c * R:c * R + m]
         y = np.zeros(m)
-        for f, a in [(277.2, 1.0), (349.2, 0.85), (415.3, 0.8), (554.4, 0.25)]:
-            ph = 2 * np.pi * np.cumsum(f * bend * (1 + 0.0025 * np.sin(2 * np.pi * 5.2 * t + f))) / R
-            y += a * (np.sin(ph) + 0.22 * np.sin(2 * ph) + 0.08 * np.sin(3 * ph))
-        y += shaped(max(m, 8192), band(300, 1800), 5)[:m] * 0.28
+        for k, (f, a) in enumerate(zip(notes, (1.0, 0.82, 0.66))):
+            # a quick scoop up, each note a moment after the last, and a little drop at the end
+            bend = 1 - 0.17 * np.exp(-t / (0.045 + 0.012 * k)) - 0.075 * np.maximum(0, 1 - left / 0.26) ** 2
+            bend *= 1 + 0.0016 * np.sin(2 * np.pi * (5.0 + 0.3 * k) * t + f) + 0.0011 * shake
+            ph = 2 * np.pi * np.cumsum(f * bend) / R
+            tone = np.sin(ph) + 0.16 * np.sin(2 * ph + 0.4) + 0.13 * np.sin(3 * ph + 1.1) + 0.03 * np.sin(4 * ph)
+            y += a * tone * np.minimum(t / (0.05 + 0.02 * k), 1) * (1 + 0.07 * shake)
+        # the steam itself: a breath round the notes, a hiss above them, and most of it at the start
+        breath = shaped(5 * R, band(notes[0] * 0.8, notes[2] * 1.9), 50 + c)[:m] * 0.34
+        hiss = shaped(5 * R, band(2300, 6500), 60 + c)[:m] * 0.55
+        y += (breath + hiss) * (1 + 1.5 * np.exp(-t / 0.07))
         s = int(start * R)
         x[s:s + m] += y * press
-    # far away: the high part is lost, and the land answers
+    # a little way off: the very top is softer, and the land answers
     f = np.fft.rfftfreq(n, 1 / R)
-    x = np.fft.irfft(np.fft.rfft(x) / (1 + (f / 850) ** 2), n)
-    y = room(x, 4.0, 0.72, 900, 31)
+    x = np.fft.irfft(np.fft.rfft(x) / (1 + (f / 4200) ** 2), n)
+    y = room(x, 4.0, 0.42, 1700, 31)
     fade = np.minimum(np.arange(len(y))[::-1] / (1.2 * R), 1)
     return y * fade[:, None]
+
+
+def loud(x):
+    """How loud the loudest third of a second is to an ear, which hears high notes better than low ones."""
+    f = np.fft.rfftfreq(len(x), 1 / R)
+    q = f ** 2
+    ear = 1.2589 * 12194.0 ** 2 * q * q / ((q + 20.6 ** 2) * np.sqrt((q + 107.7 ** 2) * (q + 737.9 ** 2)) * (q + 12194.0 ** 2))
+    y = np.fft.irfft(np.fft.rfft(x, axis=0) * ear[:, None], len(x), axis=0)
+    w = R // 3
+    run = np.cumsum(np.concatenate([[0.0], (y ** 2).mean(1)]))
+    return np.sqrt((run[w:] - run[:-w]).max() / w)
+
+
+def save_whistle(which="high"):
+    """No louder to the ear than the deep whistle it used to be, so its waves must be smaller."""
+    x = whistle(WHISTLES[which])
+    save("whistle", x, 0.122 / loud(x) * np.abs(x).max())
 
 
 def bell():
@@ -376,6 +406,10 @@ def boot(k, wood):
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
     only_new = "--new" in sys.argv
+    # the whistle alone, and how high:  --whistle a_bit_higher | high | highest
+    if "--whistle" in sys.argv:
+        save_whistle((sys.argv[sys.argv.index("--whistle") + 1:] or ["high"])[0])
+        sys.exit()
     # the sheriff's gun; with --gun nothing else is made again
     for k in range(5):
         save(f"shot_{k}", shot(k), 0.9)
@@ -402,6 +436,6 @@ if __name__ == "__main__":
         save(f"wood_{k}", hoof_wood(k), 0.8)
     for k in range(5):
         save(f"creak_{k}", creak(k), 0.6)
-    save("whistle", whistle(), 0.7)
+    save_whistle()
     save("bell", bell(), 0.7)
     save("piano", piano(), 0.75)
