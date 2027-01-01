@@ -24,7 +24,8 @@ void vertex() {
 }
 
 void fragment() {
-	if (wpos.y * side < 0.0) {
+	// a little of the bank goes on below the ice, so the ice can fade out over it
+	if (wpos.y * side < (side > 0.0 ? -0.45 : 0.08)) {
 		discard;
 	}
 	// long, low drifts shaped by old wind

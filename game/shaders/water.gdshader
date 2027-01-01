@@ -2,6 +2,7 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, fog_disabled, depth_draw_always;
 
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest;
 uniform vec3 deep_col : source_color = vec3(0.04, 0.05, 0.07);
 uniform vec3 haze_col : source_color = vec3(0.8, 0.6, 0.5);
 uniform vec3 sun_col : source_color = vec3(1.0, 0.8, 0.5);
@@ -98,4 +99,12 @@ void fragment() {
 	}
 	ALBEDO = col;
 	ALPHA = 1.0;
+	if (ice > 0.0) {
+		// the snow creeps over the rim of the ice, so the pond has no cut-out edge
+		float z = textureLod(depth_tex, SCREEN_UV, 0.0).r;
+		vec4 under = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, z, 1.0);
+		vec3 floor_at = (INV_VIEW_MATRIX * vec4(under.xyz / under.w, 1.0)).xyz;
+		float deep = wpos.y - floor_at.y + (vnoise(p * 1.7) - 0.5) * 0.16;
+		ALPHA = mix(1.0, smoothstep(0.02, 0.34, deep), ice);
+	}
 }

@@ -48,12 +48,15 @@ void fragment() {
 	vec3 col = mix(base_col, tip_col, hf) * shade;
 	col = mix(col, sheen_col * shade, gust * hf * hf * 0.3);
 	col = mix(col, mix(petal_a, petal_b, tint), petal);
+	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	// far away the blades are thinner than a pixel: let them melt into the meadow, or they sparkle
+	float near = 1.0 - smoothstep(35.0, 130.0, dist) * 0.8;
+	col = mix(mix(base_col, tip_col, 0.22), col, max(near, petal));
 	ALBEDO = col;
 	ROUGHNESS = 1.0;
 	BACKLIGHT = vec3(0.05, 0.06, 0.04) * hf;
 	EMISSION = glow_col * lit * glow * hf * hf * 0.5 + col * petal * (0.13 + lit * 0.35)
 		// the night sky shines through the tips, so the grass never goes black against the moon
-		+ haze_col * hf * hf * (0.5 + 0.5 * gust) * (1.0 - petal);
-	float dist = length(wpos - CAMERA_POSITION_WORLD);
+		+ haze_col * hf * hf * (0.5 + 0.5 * gust) * (1.0 - petal) * near;
 	FOG = vec4(haze_col, 1.0 - exp(-dist * haze * 0.6));
 }
