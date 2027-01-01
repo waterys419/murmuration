@@ -44,6 +44,8 @@ var posts: Array[PackedFloat32Array] = []  # solid and round: [x, z, radius, top
 var floors: Array[PackedFloat32Array] = []  # boards to walk on: [min x, min z, max x, max z, height]
 var roofs: Array[PackedFloat32Array] = []  # what only a bird can reach: [min x, min z, max x, max z, top]
 var wild := {}  # solid and round, out in the desert, kept by squares of ten metres: [x, z, radius, top]
+var beds: Array[Mesh] = []  # gravel and sand under the railway, in the colours of the land itself
+var stones: Array[Mesh] = []  # loose ones along it, only worth drawing from near by
 var extras: Array[Mesh] = []  # looked at, never bumped into: the telegraph wires
 var perches := PackedVector3Array()  # where the flock may sit for the night
 var perch_free: Array[Vector3] = []  # good places for one big bird
@@ -983,18 +985,126 @@ static func rail_gap(p: Vector3) -> float:
 	return Vector2(maxf(q.x, 0.0), maxf(q.y, 0.0)).length() + minf(maxf(q.x, q.y), 0.0) - BEND
 
 
+# The bed of the track, across it: so far from the middle, so high, how much gravel, how much sand.
+# It is low between the rails, where the top of the wood shows, comes up to the rails, lies over the
+# ends of the ties and runs out into the prairie.
+const BED := [[0.0, 0.030, 0.9, 0.35], [0.36, 0.032, 0.9, 0.35], [0.62, 0.044, 1.0, 0.25], [GAUGE, 0.072, 1.0, 0.2], [0.87, 0.084, 1.0, 0.2],
+	[1.04, 0.106, 1.0, 0.3], [1.25, 0.116, 1.0, 0.45], [1.5, 0.084, 0.85, 0.7], [1.82, 0.034, 0.5, 0.9], [2.3, 0.003, 0.0, 1.0]]
+
+
+# One stretch of it, a row on either side of every tie. ties: how deep in sand each tie lies.
+func _bed(from: float, to: float, ties: PackedFloat32Array, lumps: FastNoiseLite, r: RandomNumberGenerator) -> void:
+	var b := Toy.new()
+	var loose := Toy.new()
+	var rows := ties.size() * 2 + 2
+	var cols := BED.size() * 2 - 1
+	var at := PackedVector3Array()
+	var kind := PackedVector2Array()
+	for j in rows:
+		var tie := (j - 1) / 2
+		var ends := j == 0 or j == rows - 1
+		var q := rail_at(lerpf(from, to, j / (rows - 1) if ends else (tie + (0.31 if j % 2 == 1 else 0.69)) / ties.size()))
+		var d: Vector3 = q[1]
+		var out := Vector3(-d.z, 0, d.x)
+		var deep := 0.0 if ends else ties[tie] * (1.0 if (tie + j) % 2 == 0 else 0.4)  # blown up against one side
+		for i in cols:
+			var side := signf(i - BED.size() + 1)
+			var c: Array = BED[absi(i - BED.size() + 1)]
+			var p: Vector3 = q[0] + out * side * float(c[0])
+			var n := lumps.get_noise_2d(p.x, p.z)
+			var high: float = c[1]
+			if c[0] < GAUGE - 0.05:
+				# sand drifts over the middle of some ties, but by the rails the wood always shows
+				high = minf(high + deep * (1.0 - float(c[0]) / 0.62) + 0.022 * n, 0.2 if c[0] < 0.6 else 0.046)
+			elif c[0] < 0.9:
+				high = minf(high + 0.012 * n, 0.084)  # never up on the rails
+			elif c[2] > 0.0:
+				high += 0.045 * n + deep * 0.3
+			else:
+				p += out * side * 0.45 * n  # no straight edge
+			p.y = lerpf(0.002, high, _off_road(p))
+			at.append(p)
+			kind.append(Vector2(float(c[2]) * _off_road(p), clampf(float(c[3]) + deep * 9.0 + 0.5 * n, 0.0, 1.0)))
+	for j in rows:
+		for i in cols:
+			var k := j * cols + i
+			var across := at[j * cols + mini(i + 1, cols - 1)] - at[j * cols + maxi(i - 1, 0)]
+			var along := at[mini(j + 1, rows - 1) * cols + i] - at[maxi(j - 1, 0) * cols + i]
+			if j == 0 or j == rows - 1:
+				along.y = 0.0  # the next stretch carries on with the same light
+			var up := along.cross(across)
+			b.point(at[k], Vector3.UP if i == 0 or i == cols - 1 else up * signf(up.y), kind[k])  # at its edge it is lit like the land
+	b._weave(0, rows, cols)
+	beds.append(b.mesh())
+	# small stones that have rolled off, and never one by a rail
+	for k in int((to - from) * 4.5):
+		var u := r.randf_range(0.0, 0.5) if r.randf() < 0.16 else r.randf_range(0.98, 2.7)
+		var i := 0
+		while i < BED.size() - 2 and float(BED[i + 1][0]) < u:
+			i += 1
+		var side := 1.0 if r.randf() < 0.5 else -1.0
+		var v := r.randf() * (rows - 1)
+		var j := mini(int(v), rows - 2)
+		var col := BED.size() - 1 + int(side) * i
+		var w := clampf(inverse_lerp(BED[i][0], BED[i + 1][0], u), 0.0, 1.0)
+		var p := at[j * cols + col].lerp(at[j * cols + col + int(side)], w).lerp(at[(j + 1) * cols + col].lerp(at[(j + 1) * cols + col + int(side)], w), v - j)
+		if u > 2.3:
+			p += (at[j * cols + col + int(side)] - at[j * cols + col]).normalized() * (u - 2.3)
+		p.y = maxf(p.y, 0.0)
+		if _off_road(p) < 0.99 or floor_at(p.x, p.z).y > 0.5:
+			continue
+		_stone(loose, p, r.randf_range(0.022, 0.032 if u < 0.9 or p.y > 0.09 else 0.05), r)
+	stones.append(loose.mesh())
+
+
+# A flat little stone, seven points and no underside.
+func _stone(b: RefCounted, p: Vector3, size: float, r: RandomNumberGenerator) -> void:
+	var g := r.randf_range(0.20, 0.42)
+	b.paint(Color(g, g * r.randf_range(0.80, 0.90), g * r.randf_range(0.62, 0.78)))
+	var turn := r.randf() * TAU
+	var first: int = b.v.size()
+	var lean := Vector3(r.randf_range(-0.3, 0.3), 1.0, r.randf_range(-0.3, 0.3))
+	b.point(p + lean * size * r.randf_range(0.55, 0.85), lean, Vector2(2.0, 0.0))
+	for k in 6:
+		var a := turn + TAU * k / 6.0
+		var d := Vector3(cos(a), 0.0, sin(a) * 0.8)
+		b.point(p + d * size * r.randf_range(0.85, 1.25) - Vector3(0, 0.012, 0), d + Vector3(0, 0.35, 0), Vector2(2.0, 0.0))
+	for k in 6:
+		b.tri(first, first + 1 + k, first + 1 + (k + 1) % 6)
+
+
+# 1 along the track, 0 where a road goes over it: there the planks lie, and no gravel.
+static func _off_road(p: Vector3) -> float:
+	var free := 1.0
+	for c in CROSSINGS:
+		var o: Vector3 = p - c[0]
+		if absf(o.z) < 4.0:
+			free = minf(free, smoothstep(4.1, 5.3, absf(o.x)))
+	return free
+
+
 # Two rails all the way round the town, and the wire that follows them.
 func _railway() -> void:
 	var long := rail_length()
 	var parts := 8
+	var own := RandomNumberGenerator.new()  # its own, so that nothing else in the town moves
+	own.seed = 1874
+	var lumps := FastNoiseLite.new()
+	lumps.seed = 74
+	lumps.frequency = 0.45
 	for part in parts:
 		var from := long * part / parts
 		var to := long * (part + 1) / parts
 		t.paint(_shade(RAW, 0.62), BEAM)
 		var n := int((to - from) / 0.92)
+		var ties := PackedFloat32Array()
 		for k in n:
 			var q := rail_at(from + (k + 0.5) * (to - from) / n)
-			var keep: Transform3D = _put(Transform3D(Basis.looking_at(q[1], Vector3.UP), q[0]))
+			# no two alike: a little deeper, a little askew, and now and then one nearly lost in sand
+			var lost := own.randf()
+			ties.append(0.0 if lost < 0.62 else (lost - 0.62) * 0.2)
+			var lies := Basis.looking_at(q[1], Vector3.UP) * Basis(Vector3.UP, own.randfn() * 0.018) * Basis(Vector3.BACK, clampf(own.randfn() * 0.006, -0.012, 0.012))
+			var keep: Transform3D = _put(Transform3D(lies, q[0] - Vector3(0, own.randf() * own.randf() * 0.028, 0)))
 			t.box(Vector3(0, 0.02, 0), Vector3(2.5 + rng.randf() * 0.15, 0.14, 0.24), 0.02)
 			t.xf = keep
 		t.paint(Color(0.3, 0.25, 0.22), METAL, 0.6)
@@ -1006,6 +1116,7 @@ func _railway() -> void:
 				path.append((q[0] as Vector3) + Vector3(-d.z, 0, d.x) * s * GAUGE + Vector3(0, 0.13, 0))
 			t.tube(path, _all(65, 0.055), 4, false)
 		_done()
+		_bed(from, to, ties, lumps, own)
 	for c in CROSSINGS:
 		_crossing(c[0])
 	_done()

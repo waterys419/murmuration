@@ -145,6 +145,13 @@ func build(main: Node3D) -> void:
 	horse_mat.shader = preload("res://shaders/horse.gdshader")
 	for piece in west.pieces:
 		_show(town, piece, wood_mat)
+	var bed_mat := ShaderMaterial.new()
+	bed_mat.shader = preload("res://shaders/west_bed.gdshader")
+	for bed in west.beds:
+		_show(town, bed, bed_mat, false)
+	for few in west.stones:
+		var mi := _show(town, few, bed_mat, false)
+		mi.visibility_range_end = 150.0
 	for wires in west.extras:
 		_show(town, wires, wood_mat, false)
 	desert = Wild.new()
@@ -303,6 +310,8 @@ func _solid() -> void:
 	var tf := Transform3D(Basis.from_scale(Vector3.ONE * S), -West.MIDDLE * S)
 	for piece: Mesh in west.pieces:
 		faces.append_array(tf * piece.get_faces())
+	for bed: Mesh in west.beds:
+		faces.append_array(tf * bed.get_faces())
 	faces.append_array(desert.faces)
 	# every gable, chimney and shop front as it really is, not only the plain boxes above
 	var top := g.top
