@@ -3,8 +3,8 @@ render_mode cull_back, diffuse_lambert, specular_disabled;
 // Round bushes. They wake up with a gentle glow when birds pass close by, then slowly fade.
 #include "res://shaders/wake.gdshaderinc"
 
-uniform vec3 leaf_col : source_color = vec3(0.05, 0.08, 0.045);
-uniform vec3 lit_col : source_color = vec3(0.13, 0.17, 0.1);
+uniform vec3 leaf_col : source_color = vec3(0.07, 0.11, 0.066);
+uniform vec3 lit_col : source_color = vec3(0.3, 0.38, 0.26);
 uniform vec3 glow_col : source_color = vec3(0.55, 0.85, 0.32);
 uniform float glow = 1.0;
 uniform float clock;
@@ -42,6 +42,9 @@ void fragment() {
 	BACKLIGHT = vec3(0.04, 0.05, 0.04) * open;
 	// the light lives inside the leaves: strongest where they open to the sky
 	EMISSION = glow_col * lit * glow * (0.12 + 0.35 * open) * (0.6 + 0.8 * speck);
+	// a rim of night light round the leaves, so a bush stays round and is never a black hole
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 2.0);
+	EMISSION += haze_col * (1.0 - far) * (0.14 + 0.9 * rim) * (0.35 + 0.65 * open) * (0.6 + 0.8 * speck);
 	float dist = length(wpos - CAMERA_POSITION_WORLD);
 	FOG = vec4(haze_col, 1.0 - exp(-dist * haze * 0.6));
 }

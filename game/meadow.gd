@@ -55,6 +55,7 @@ func build() -> void:
 	hills_mesh = _hills()
 	_bushes()
 	_grass()
+	_flowers()
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = _landing
@@ -309,6 +310,68 @@ func grass_clump() -> ArrayMesh:
 			st.set_color(Color(rng.randf_range(0.8, 1.0), v[1], 0.0))
 			st.add_vertex(v[0])
 	return st.commit()
+
+
+## Three thin stems, each with one small open flower that looks up.
+func flower_clump() -> ArrayMesh:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for k in 3:
+		var a := TAU * (k / 3.0) + rng.randf_range(-0.5, 0.5)
+		var off := Vector3(cos(a), 0, sin(a)) * rng.randf_range(0.08, 0.3)
+		var face := rng.randf() * TAU
+		var side := Vector3(cos(face), 0, sin(face)) * 0.012
+		var head := off * 1.5 + Vector3.UP * rng.randf_range(0.72, 1.0)
+		for v in [[off - side, 0.0], [off + side, 0.0], [head, 0.8]]:
+			st.set_normal(Vector3.UP)
+			st.set_color(Color(1.0, v[1], 0.0))
+			st.add_vertex(v[0])
+		var up := (off * 0.9 + Vector3.UP).normalized()
+		var px := up.cross(Vector3.FORWARD).normalized()
+		var pz := up.cross(px)
+		var big := rng.randf_range(0.065, 0.09)
+		for p in 5:
+			var b := TAU * p / 5.0
+			var l := b - 0.6
+			var r := b + 0.6
+			for v: Vector3 in [Vector3.ZERO, (px * cos(l) + pz * sin(l)) * big * 0.72 + up * 0.03, (px * cos(r) + pz * sin(r)) * big * 0.72 + up * 0.03,
+					(px * cos(l) + pz * sin(l)) * big * 0.72 + up * 0.03, (px * cos(b) + pz * sin(b)) * big * 1.15 + up * 0.035, (px * cos(r) + pz * sin(r)) * big * 0.72 + up * 0.03]:
+				st.set_normal(up)
+				st.set_color(Color(1.0, 0.9, 1.0))
+				st.add_vertex(head + v)
+	return st.commit()
+
+
+## Night flowers, in loose drifts: most of them near the pond and around the old wall and the log.
+func _flowers() -> void:
+	var clump := flower_clump()
+	var cells := {}
+	for drift in 46:
+		var a := rng.randf() * TAU
+		var far := 14.0 + 120.0 * pow(rng.randf(), 1.4)
+		var mid := Vector2(cos(a), sin(a)) * far
+		var wide := rng.randf_range(3.0, 9.0)
+		var tint := 0.0 if rng.randf() < 0.62 else 1.0
+		for k in rng.randi_range(22, 64):
+			var q := mid + Vector2(rng.randfn(), rng.randfn()) * wide * 0.5
+			if pond_edge(q.x, q.y) < 0.8:
+				continue
+			var key := Vector2i(floori(q.x / 60.0), floori(q.y / 60.0))
+			if not cells.has(key):
+				cells[key] = []
+			cells[key].append([Vector3(q.x, height(q.x, q.y) - 0.03, q.y), clampf(tint + rng.randf_range(-0.2, 0.2), 0.0, 1.0)])
+	for key in cells:
+		var list: Array = cells[key]
+		var mm := MultiMesh.new()
+		mm.transform_format = MultiMesh.TRANSFORM_3D
+		mm.use_custom_data = true
+		mm.mesh = clump
+		mm.instance_count = list.size()
+		for i in list.size():
+			var s := rng.randf_range(0.8, 1.25)
+			mm.set_instance_transform(i, Transform3D(Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s), list[i][0]))
+			mm.set_instance_custom_data(i, Color(rng.randf_range(0.9, 1.1), rng.randf() * TAU, list[i][1], 0.0))
+		grass.append(mm)
 
 
 func _grass() -> void:
