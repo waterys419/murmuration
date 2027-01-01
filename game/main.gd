@@ -93,6 +93,7 @@ var sun: DirectionalLight3D
 var cam: Camera3D
 var snow: GPUParticles3D
 var sound: Node
+var lake_light: RefCounted = preload("res://lake_light.gd").new()
 var calm: Node  # the three calm places and their quiet touches
 var west: Node  # Dry Feather, its dust and the horse
 var moon: Node  # the ringed moon and everyone you can be there
@@ -239,7 +240,7 @@ var clips: Node
 func _ready() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	Engine.max_fps = 60
-	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest", "--roundtest", "--cometest", "--lottest"]:
+	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest", "--roundtest", "--cometest", "--lottest", "--laketest"]:
 		test_mode = test_mode or flag in OS.get_cmdline_user_args()
 	if test_mode:
 		settings_path = "user://selftest_settings.cfg"
@@ -447,6 +448,7 @@ func _build_world() -> void:
 	calm.rumble = calm_rumble
 	add_child(calm)
 	calm.build(self, mirror)
+	lake_light.build(self)
 	west = DryFeather.new()
 	west.dust_level = west_dust
 	west.chose_dust = west_dust_chosen
@@ -1180,6 +1182,7 @@ func _process(dt: float) -> void:
 	bird_mat.set_shader_parameter("ahead", sim_acc)
 	bird_mat_m.set_shader_parameter("ahead", sim_acc)
 	calm.step(dt)
+	lake_light.step(dt)
 	west.step(dt)
 	moon.step(dt)
 	lot.step(dt)

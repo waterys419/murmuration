@@ -444,6 +444,62 @@ func _check_lake() -> void:
 	_p("lake checks complete")
 
 
+# What lives in the lake: it stays in the lake, it comes when you fly low, it waits for you, and it
+# leaves nothing behind in the other places.
+func _check_lake_light() -> void:
+	var l: RefCounted = m.lake_light
+	var was_place: String = m.place
+	m.stop_flying()
+	m.set_place(m.MARSH)
+	l.step(0.1)
+	_lake_check(not l.node.visible, "nothing of it in the marsh")
+	m.set_process(false)
+	m.set_place(m.LAKE)
+	var dry := 0
+	var jump := 0.0
+	var before: Vector2 = l.at
+	for i in 1800:
+		l.step(1.0 / 20.0)
+		jump = maxf(jump, before.distance_to(l.at))
+		before = l.at
+		if not l._open(l.at, 6.0):
+			dry += 1
+	_lake_check(l.node.visible and dry == 0 and l.state == l.WANDER, "it swims by itself and keeps to the water, %d times on land" % dry)
+	_lake_check(jump < 2.0, "it never jumps, at most %.2f m" % jump)
+	# fly low across the lake, round and round
+	m.start_flying(m.Pilot.BIRD)
+	var p: RefCounted = m.pilot
+	var seen := {}
+	var a := 0.0
+	dry = 0
+	for i in 3600:
+		a += 13.0 / 110.0 / 30.0
+		p.pos = Vector3(cos(a) * 110.0 - 40.0, 5.0, sin(a) * 110.0 + 30.0)
+		p.yaw = atan2(-sin(a), cos(a))
+		if l.state == l.RING and l.t > 8.0:
+			p.pos = Vector3(l.heart.x, 5.0, l.heart.y)
+		l.step(1.0 / 30.0)
+		seen[l.state] = true
+		if not l._open(l.at, 6.0):
+			dry += 1
+		if l.state == l.BLOOM and l.t > 3.0:
+			break
+	_lake_check(seen.has(l.FOLLOW) and seen.has(l.RING), "it comes, and then it waits for you: %s" % str(seen.keys()))
+	_lake_check(l.found == 1 and l.bloom > 0.5 and m.msg.text == l.SAY, "you find it, and it opens")
+	_lake_check(dry == 0, "still never on land, %d" % dry)
+	_lake_check(m.sound.notes.size() <= m.sound.MAX_VOICES, "only a few notes at once")
+	m.stop_flying()
+	for i in 900:
+		l.step(1.0 / 10.0)
+	_lake_check(l.state == l.WANDER and l.bloom == 0.0 and l.trust < 0.1, "then it goes its own way again")
+	m.set_place(m.CITY)
+	l.step(0.1)
+	_lake_check(not l.node.visible, "nothing of it over the rooftops")
+	m.sound.notes.clear()
+	m.set_place(was_place)
+	m.set_process(true)
+
+
 func _check_controller() -> void:
 	var start_yaw: float = m.yaw
 	var start_h: float = m.cam_h
@@ -541,6 +597,11 @@ func _run() -> void:
 		_p("fly tests done; failures=%d" % failures)
 		get_tree().quit(1 if failures > 0 else 0)
 		return
+	if "--laketest" in OS.get_cmdline_user_args():
+		await _check_lake_light()
+		_p("lake light tests done; failures=%d" % failures)
+		get_tree().quit(1 if failures > 0 else 0)
+		return
 	if "--westtest" in OS.get_cmdline_user_args():
 		await _check_west()
 		_p("west tests done; failures=%d" % failures)
@@ -577,6 +638,7 @@ func _run() -> void:
 		return
 	await _check_controller()
 	await _check_lake()
+	await _check_lake_light()
 	if not "--short" in OS.get_cmdline_user_args():  # these five can also run by themselves, side by side
 		await _check_calm()
 		await _check_west()

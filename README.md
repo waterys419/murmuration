@@ -7,6 +7,8 @@ There are four places to watch them: the marsh, the old city rooftops, a mountai
 an old western town. Four more are made for resting, one of them on the moon. And in Backlot 9, a film
 set in the hills, you are the fire itself: a swarm of sparks, a firehawk and a Phoenix.
 Press Esc for the menu, where you can change the place, the sky, the size of the flock and more.
+Every place has a small picture. Use the mouse, the arrow keys and Enter, or a controller. Sound, steering and the
+other switches have a page of their own, under "settings".
 
 ## Music
 

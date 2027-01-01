@@ -90,6 +90,7 @@ func _process(dt: float) -> void:
 	var frames := pb.get_frames_available()
 	if calm != "":
 		_process_calm_timers(dt)
+	if calm != "" or lake:
 		var k := notes.size() - 1
 		while k >= 0:
 			if notes[k][2] > 6.0:
@@ -131,6 +132,8 @@ func _process(dt: float) -> void:
 		# The lake: small waves on the stones, and now and then a loon far across the water.
 		if lake:
 			lap_t += inv
+			if not notes.is_empty():
+				air += _play_notes(inv) * 1.5
 			lap += (wn - lap) * 0.035
 			var swell := 0.5 + 0.5 * sin(lap_t * 2.1 + sin(lap_t * 0.37) * 3.0)
 			air += lap * swell * swell * swell * 0.5
@@ -183,6 +186,23 @@ func _loon(t: float) -> float:
 
 
 # ---------------------------------------------------------------- the calm places
+
+# The pond notes and far chimes, one sample of them.
+func _play_notes(inv: float) -> float:
+	var clear := 0.0
+	for v in notes:
+		v[2] += inv
+		var age: float = v[2]
+		v[0] = fmod(v[0] + TAU * v[1] * inv, TAU * 8.0)
+		var ph: float = v[0]
+		if v[4] == 0:
+			var env := minf(age / 0.05, 1.0) * exp(-age * 1.15)
+			clear += (sin(ph) + 0.22 * sin(ph * 2.0) * exp(-age * 3.0)) * env * 0.035 * v[3]
+		else:
+			var env := minf(age / 0.01, 1.0) * exp(-age * 0.6)
+			clear += (sin(ph) + 0.35 * sin(ph * 2.76) * exp(-age * 1.2) + 0.2 * sin(ph * 5.4) * exp(-age * 2.0)) * env * 0.008 * v[3]
+	return clear
+
 
 # One quiet note for a ring on the pond. A few at most ring together, each a little softer.
 func note(freq: float, amp := 1.0, kind := 0) -> void:
@@ -308,18 +328,7 @@ func _calm_sample(wn: float, inv: float, air: float) -> Vector2:
 			_creak_pos += 1
 			if _creak_pos >= _creak.size():
 				_creak_pos = -1
-	# the pond notes and far chimes
-	for v in notes:
-		v[2] += inv
-		var age: float = v[2]
-		v[0] = fmod(v[0] + TAU * v[1] * inv, TAU * 8.0)
-		var ph: float = v[0]
-		if v[4] == 0:
-			var env := minf(age / 0.05, 1.0) * exp(-age * 1.15)
-			clear += (sin(ph) + 0.22 * sin(ph * 2.0) * exp(-age * 3.0)) * env * 0.035 * v[3]
-		else:
-			var env := minf(age / 0.01, 1.0) * exp(-age * 0.6)
-			clear += (sin(ph) + 0.35 * sin(ph * 2.76) * exp(-age * 1.2) + 0.2 * sin(ph * 5.4) * exp(-age * 2.0)) * env * 0.008 * v[3]
+	clear += _play_notes(inv)
 	# warm and muffled down low, wide and airy up high
 	var open := lerpf(0.09, 0.5, _cur_h)
 	_wide += (wn - _wide) * 0.3
