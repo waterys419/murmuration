@@ -85,6 +85,10 @@ var wet := 0.0
 var settled := 0.0
 var place := MARSH
 var place_buttons := {}
+var main_page: VBoxContainer
+var settings_page: VBoxContainer
+var settings_btn: Button
+var key_nav := false  # the arrow keys are walking through the menu
 var sun: DirectionalLight3D
 var cam: Camera3D
 var snow: GPUParticles3D
@@ -139,7 +143,10 @@ const FLY_HINTS := {
 const STEER_IN := 1.4  # how fast a held key builds up to a full turn or climb, per second
 const STEER_OUT := 2.2  # how fast it eases back when you let go
 
-const MENU_HINT := "Scroll to come closer or step back.   Press F for full screen."
+const MENU_HINT := "Mouse, or arrow keys and Enter.   Esc to go back.   Outside the menu: scroll to come closer, F for full screen."
+const CARDS := {MARSH: "marsh", CITY: "rooftops", LAKE: "lake", WEST: "west", LOT: "lot",
+	MEADOW: "meadow", WONDER: "wonder", FOREST: "forest", MOON: "moon"}
+const SMALL_WINDOW := 800.0  # below this height the menu grows a little
 const PUFF := 0.35  # a quick click still blows for this long
 const PAD_HINT := "Left stick to walk.   Right stick to look.   Hold A or RT for wind.   LB / RB to change sky.   Y to save a clip.   Start for more."
 var pad_id := -1
@@ -990,6 +997,7 @@ func _palette(key: String) -> Dictionary:
 func _update_sky_labels() -> void:
 	for k in sky_buttons.keys():
 		sky_buttons[k].text = _mood(k)
+		sky_buttons[k].icon = _sky_dot(k)
 
 
 # A soft cross-fade from the last place to the new one, so the light never jumps.
@@ -1771,15 +1779,30 @@ func _use_pad(active: bool) -> void:
 	_show_hint(0.0)
 
 
+# The arrow keys walk through the menu, like the D-pad. The first press only shows where you are.
+func _menu_keys(e: InputEvent) -> void:
+	if not menu.visible:
+		return
+	if e is InputEventKey and e.pressed and e.keycode in [KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT, KEY_TAB]:
+		if not key_nav:
+			key_nav = true
+			_set_menu_focus()
+			get_viewport().set_input_as_handled()
+	elif key_nav and (e is InputEventMouseButton or (e is InputEventMouseMotion and e.relative.length() > 3.0)):
+		key_nav = false
+		_set_menu_focus()
+
+
 func _set_menu_focus() -> void:
-	var enabled := pad_active and menu.visible
+	var enabled := (pad_active or key_nav) and menu.visible
 	for control in menu_controls:
 		if not enabled and control.has_focus():
 			control.release_focus()
 		# Sky buttons already supported keyboard focus before controller use.
 		control.focus_mode = Control.FOCUS_ALL if enabled or sky_buttons.values().has(control) else Control.FOCUS_NONE
 	if enabled:
-		menu_controls[0].grab_focus()
+		# start where you are, not at the first place
+		(settings_btn if settings_page.visible else place_buttons[place]).grab_focus()
 
 
 func _stick(raw: Vector2) -> Vector2:
@@ -1817,6 +1840,7 @@ func _release_gust(aim: Vector2) -> void:
 func _input(e: InputEvent) -> void:
 	if e is InputEventMouse or e is InputEventKey:
 		_use_pad(false)
+		_menu_keys(e)
 		return
 	if not (e is InputEventJoypadButton or e is InputEventJoypadMotion):
 		return
@@ -1858,7 +1882,9 @@ func _input(e: InputEvent) -> void:
 		match e.button_index:
 			JOY_BUTTON_START: toggle_menu()
 			JOY_BUTTON_B:
-				if menu.visible:
+				if menu.visible and settings_page.visible:
+					show_settings(false)
+				elif menu.visible:
 					toggle_menu()
 				elif west.busy():
 					get_off()
@@ -1912,6 +1938,8 @@ func _unhandled_input(e: InputEvent) -> void:
 			lot.stop()
 		elif flying and not menu.visible:
 			stop_flying()
+		elif menu.visible and settings_page.visible:
+			show_settings(false)
 		else:
 			toggle_menu()
 		return
@@ -2066,15 +2094,23 @@ func _full_text() -> void:
 		full_btn.text = "back to a window" if w.mode == Window.MODE_FULLSCREEN or w.mode == Window.MODE_EXCLUSIVE_FULLSCREEN else "full screen"
 
 
-# In Dry Feather the menu has two more rows. If it is taller than the window it shrinks to fit.
+# If the menu is larger than the window it shrinks to fit. In a small window it grows a little.
 func _fit_menu() -> void:
 	var room := get_viewport().get_visible_rect().size.y - 12.0
+	var wide := get_viewport().get_visible_rect().size.x - 12.0
+	# rows come and go with the place: never keep the height of the tallest one
+	if menu.size.y > menu.get_combined_minimum_size().y + 1.0:
+		menu.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 	menu.pivot_offset = menu.size * 0.5
-	menu.scale = Vector2.ONE * (minf(1.0, room / maxf(menu.size.y, 1.0)) if west.here or moon.here or lot.here else 1.0)
+	# in a small window the letters may take all the room there is
+	var want := clampf(SMALL_WINDOW / maxf(get_window().size.y, 1.0), 1.0, 1.25)
+	menu.scale = Vector2.ONE * minf(want, minf(room / maxf(menu.size.y, 1.0), wide / maxf(menu.size.x, 1.0)))
 
 
 func toggle_menu() -> void:
 	menu.visible = not menu.visible
+	key_nav = false
+	show_settings(false)
 	if lot_keys:
 		lot_keys.text = Lot.PAD_KEYS if pad_active else Lot.KEYS
 	clips.paused = menu.visible
@@ -2150,7 +2186,7 @@ func _build_ui() -> void:
 	th.set_color("font_pressed_color", "CheckButton", Color(1, 0.86, 0.62))
 	th.set_color("font_hover_pressed_color", "CheckButton", Color(1, 0.9, 0.7))
 	var panel := StyleBoxFlat.new()
-	panel.bg_color = Color(0.04, 0.045, 0.08, 0.78)
+	panel.bg_color = Color(0.04, 0.045, 0.08, 0.86)
 	panel.set_corner_radius_all(26)
 	panel.set_content_margin_all(34)
 	panel.border_color = Color(1, 1, 1, 0.09)
@@ -2202,6 +2238,9 @@ func _build_ui() -> void:
 	var kt := ImageTexture.create_from_image(knob)
 	th.set_icon("grabber", "HSlider", kt)
 	th.set_icon("grabber_highlight", "HSlider", kt)
+	# a switch you can read at a glance: the knob sits left and grey, or right and warm
+	for st in ["checked", "unchecked", "checked_disabled", "unchecked_disabled"]:
+		th.set_icon(st, "CheckButton", _switch_icon(st.begins_with("checked"), st.ends_with("disabled")))
 
 	var root := Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -2263,18 +2302,18 @@ func _build_ui() -> void:
 	menu.set_anchors_preset(Control.PRESET_CENTER)
 	menu.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	menu.grow_vertical = Control.GROW_DIRECTION_BOTH
-	menu.custom_minimum_size = Vector2(900, 0)
+	menu.custom_minimum_size = Vector2(1180, 0)
 	menu.visible = false
 	root.add_child(menu)
 	menu.resized.connect(_fit_menu)  # the first time, its true height is only known a moment later
 	var vb := VBoxContainer.new()
-	vb.add_theme_constant_override("separation", 16)
+	vb.add_theme_constant_override("separation", 14)
 	menu.add_child(vb)
 
 	var title := Label.new()
 	title.text = "Murmuration"
 	title.add_theme_font_override("font", italic)
-	title.add_theme_font_size_override("font_size", 46)
+	title.add_theme_font_size_override("font_size", 42)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(title)
 	var line := Label.new()
@@ -2286,47 +2325,35 @@ func _build_ui() -> void:
 	line.add_theme_font_override("font", italic)
 	line.modulate.a = 0.8
 	vb.add_child(line)
-	var places := HBoxContainer.new()
-	places.alignment = BoxContainer.ALIGNMENT_CENTER
-	places.add_theme_constant_override("separation", 14)
-	var caption := Label.new()
-	caption.text = "place"
-	caption.add_theme_font_override("font", italic)
-	places.add_child(caption)
-	var choices := ButtonGroup.new()
-	for key in [MARSH, CITY, LAKE, WEST, LOT]:
-		var choice := _button(places, key, set_place.bind(key))
-		choice.toggle_mode = true
-		choice.button_group = choices
-		choice.button_pressed = key == place
-		place_buttons[key] = choice
-	vb.add_child(places)
-	# the three calm places, on a row of their own
-	var quiet := HBoxContainer.new()
-	quiet.alignment = BoxContainer.ALIGNMENT_CENTER
-	quiet.add_theme_constant_override("separation", 14)
-	var spacer := Label.new()
-	spacer.text = "calm"
-	spacer.add_theme_font_override("font", italic)
-	quiet.add_child(spacer)
-	for key in Calm.PLACES:
-		if not grounds.has(key):
-			continue
-		var choice := _button(quiet, key, set_place.bind(key))
-		choice.toggle_mode = true
-		choice.button_group = choices
-		choice.button_pressed = key == place
-		place_buttons[key] = choice
-	var by_moon := _button(quiet, MOON, set_place.bind(MOON))
-	by_moon.toggle_mode = true
-	by_moon.button_group = choices
-	by_moon.button_pressed = place == MOON
-	place_buttons[MOON] = by_moon
-	vb.add_child(quiet)
+	# two pages: where you are and who you are, and behind one button the things you set once
+	main_page = VBoxContainer.new()
+	main_page.add_theme_constant_override("separation", 16)
+	vb.add_child(main_page)
+	settings_page = VBoxContainer.new()
+	settings_page.add_theme_constant_override("separation", 22)
+	settings_page.visible = false
+	vb.add_child(settings_page)
 
+	# every place has its own small picture; the quiet ones are the second row
+	var where := _section(main_page, "place", italic)
+	var choices := ButtonGroup.new()
+	for row in [[MARSH, CITY, LAKE, WEST, LOT], Calm.PLACES + [MOON]]:
+		var places := HBoxContainer.new()
+		places.add_theme_constant_override("separation", 12)
+		for key in row:
+			if key in Calm.PLACES and not grounds.has(key):
+				continue
+			var choice := _button(places, key, set_place.bind(key))
+			choice.toggle_mode = true
+			choice.button_group = choices
+			choice.button_pressed = key == place
+			_make_card(choice, load("res://menu/%s.jpg" % CARDS[key]))
+			place_buttons[key] = choice
+		where.add_child(places)
+
+	var air := _section(main_page, "sky", italic)
 	var skyrow := HBoxContainer.new()
-	skyrow.alignment = BoxContainer.ALIGNMENT_CENTER
-	skyrow.add_theme_constant_override("separation", 10)
+	skyrow.add_theme_constant_override("separation", 12)
 	var grp := ButtonGroup.new()
 	for name in ORDER:
 		var b := Button.new()
@@ -2335,30 +2362,13 @@ func _build_ui() -> void:
 		b.button_group = grp
 		b.button_pressed = name == preset
 		b.pressed.connect(set_sky.bind(name))
+		b.add_theme_constant_override("h_separation", 10)
 		skyrow.add_child(b)
 		sky_buttons[name] = b
-	vb.add_child(skyrow)
-	# the D-pad still goes from the first row of places straight down to the skies;
-	# the calm row is one step to the right of the mountain lake
-	for i in 3:
-		var from: Button = place_buttons[[MARSH, CITY, LAKE][i]]
-		from.focus_neighbor_bottom = from.get_path_to(sky_buttons[ORDER[i]])
-	if place_buttons.has(MEADOW):
-		var by_lake: Button = place_buttons[LAKE]
-		var town: Button = place_buttons[WEST]
-		by_lake.focus_neighbor_right = by_lake.get_path_to(town)
-		town.focus_neighbor_left = town.get_path_to(by_lake)
-		var film: Button = place_buttons[LOT]
-		town.focus_neighbor_right = town.get_path_to(film)
-		film.focus_neighbor_left = film.get_path_to(town)
-		film.focus_neighbor_right = film.get_path_to(place_buttons[MEADOW])
-		film.focus_neighbor_bottom = film.get_path_to(sky_buttons[ORDER[3]])
-		town.focus_neighbor_bottom = town.get_path_to(sky_buttons[ORDER[3]])
-		place_buttons[MEADOW].focus_neighbor_left = place_buttons[MEADOW].get_path_to(film)
+	air.add_child(skyrow)
 
 	# how much dust hangs over Dry Feather
 	dust_row = HBoxContainer.new()
-	dust_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	dust_row.add_theme_constant_override("separation", 10)
 	var dusty := Label.new()
 	dusty.text = "dust"
@@ -2371,30 +2381,92 @@ func _build_ui() -> void:
 		b.button_group = how_much
 		dust_buttons.append(b)
 	dust_row.visible = false
-	vb.add_child(dust_row)
+	air.add_child(dust_row)
 	show_dust()
 
+	# who you can be here: each place shows its own row
+	var who := _section(main_page, "be", italic)
+	var fly := HBoxContainer.new()
+	fly.add_theme_constant_override("separation", 12)
+	_button(fly, "fly as the brightest star", func(): start_flying(Pilot.BIRD))
+	_button(fly, "fly as the hawk", func(): start_flying(Pilot.HAWK))
+	drift_btn = _button(fly, "just drift", func(): start_drift())
+	drift_btn.visible = false
+	who.add_child(fly)
+	sky_fly = fly
+	moon_fly = HBoxContainer.new()
+	moon_fly.add_theme_constant_override("separation", 12)
+	_button(moon_fly, "fly as starlight", func(): fly_by_moon(Pilot.BIRD))
+	_button(moon_fly, "fly as a star", func(): fly_by_moon(Pilot.STAR))
+	_button(moon_fly, "fly as an ice comet", func(): fly_by_moon(Pilot.ICE_COMET))
+	_button(moon_fly, "", func(): fly_by_moon(Pilot.SURPRISE))
+	who.add_child(moon_fly)
+	ride_btn = HBoxContainer.new()
+	ride_btn.add_theme_constant_override("separation", 12)
+	_button(ride_btn, "ride The Horse With No Name", func(): west.start_ride())
+	_button(ride_btn, "be the sheriff", func(): west.start_law())
+	_button(ride_btn, "drive the train", func(): west.start_train())
+	ride_btn.visible = false
+	who.add_child(ride_btn)
+	lot_row = HBoxContainer.new()
+	lot_row.add_theme_constant_override("separation", 12)
+	for i in 3:
+		_button(lot_row, Lot.NIGHTS[i + 1], func(): lot.play(i + 1))
+	_button(lot_row, "just burn", func(): lot.play(0))
+	_button(lot_row, "firehawk", func():
+		toggle_menu()
+		lot.turn_hawk())
+	_button(lot_row, "phoenix", func(): lot.call_phoenix())
+	lot_row.visible = false
+	who.add_child(lot_row)
+	lot_keys = Label.new()
+	lot_keys.add_theme_font_override("font", italic)
+	lot_keys.add_theme_font_size_override("font_size", 19)
+	lot_keys.modulate.a = 0.8
+	lot_keys.visible = false
+	who.add_child(lot_keys)
+
+	var birds := _section(main_page, "flock", italic)
 	var grid := GridContainer.new()
-	grid.columns = 3
-	grid.add_theme_constant_override("h_separation", 18)
-	grid.add_theme_constant_override("v_separation", 10)
-	var gc := CenterContainer.new()
-	gc.add_child(grid)
-	vb.add_child(gc)
-	_knob(grid, "calm", "restless", restless, func(v): restless = v)
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 14)
+	birds.add_child(grid)
+	_knob(grid, "calm", "restless", restless, func(v): restless = v, 190)
 	_knob(grid, "small flock", "huge flock", count_k, func(v):
 		count_k = v
-		flock.set_count(int(lerpf(1200.0, Flock.MAXN, v))))
-	_knob(grid, "soft", "loud", 0.6, func(v): sound.volume = v)
-	steer_slider = _knob(grid, "gentle steering", "quick steering", steer_sense, func(v):
+		flock.set_count(int(lerpf(1200.0, Flock.MAXN, v))), 190)
+	flock.set_count(int(lerpf(1200.0, Flock.MAXN, count_k)))
+	var acts := HBoxContainer.new()
+	acts.add_theme_constant_override("separation", 12)
+	_button(acts, "call the falcon", func():
+		if not calm.is_calm(place) and not moon.here:
+			falcon.call_now(flock))
+	_button(acts, "scatter them", func(): flock.scatter())
+	_button(acts, "send them to roost", func(): start_roost())
+	_button(acts, "a new evening", func(): new_evening())
+	birds.add_child(acts)
+	bird_acts = acts
+
+	# the second page
+	var set_grid := GridContainer.new()
+	set_grid.columns = 3
+	set_grid.add_theme_constant_override("h_separation", 18)
+	set_grid.add_theme_constant_override("v_separation", 16)
+	var gc := CenterContainer.new()
+	gc.add_child(set_grid)
+	settings_page.add_child(gc)
+	_knob(set_grid, "soft", "loud", 0.6, func(v): sound.volume = v)
+	steer_slider = _knob(set_grid, "gentle steering", "quick steering", steer_sense, func(v):
 		steer_sense = v
 		pilot.sense = steer_factor()
 		save_settings())
-	flock.set_count(int(lerpf(1200.0, Flock.MAXN, count_k)))
-
-	var toggles := HFlowContainer.new()
-	toggles.alignment = FlowContainer.ALIGNMENT_CENTER
-	toggles.add_theme_constant_override("h_separation", 22)
+	var toggles := GridContainer.new()
+	toggles.columns = 2
+	toggles.add_theme_constant_override("h_separation", 60)
+	toggles.add_theme_constant_override("v_separation", 12)
+	var tc := CenterContainer.new()
+	tc.add_child(toggles)
+	settings_page.add_child(tc)
 	sound_btn = _check(toggles, "sound", false, func(v): sound.set_on(v))
 	_check(toggles, "music", true, func(v): music_on = v)
 	falcon_btn = _check(toggles, "a falcon hunts on its own", true, func(v):
@@ -2420,96 +2492,118 @@ func _build_ui() -> void:
 		moon_less_glow = v
 		moon.settle()
 		save_settings()))
-	vb.add_child(toggles)
-	# Keep every toggle reachable when the flow wraps differently across fonts.
-	for i in range(1, toggles.get_child_count()):
-		var prev := toggles.get_child(i - 1) as Control
-		var next := toggles.get_child(i) as Control
-		prev.focus_neighbor_right = prev.get_path_to(next)
-		next.focus_neighbor_left = next.get_path_to(prev)
 
-	var acts := HBoxContainer.new()
-	acts.alignment = BoxContainer.ALIGNMENT_CENTER
-	acts.add_theme_constant_override("separation", 12)
-	_button(acts, "call the falcon", func():
-		if not calm.is_calm(place) and not moon.here:
-			falcon.call_now(flock))
-	_button(acts, "scatter them", func(): flock.scatter())
-	_button(acts, "send them to roost", func(): start_roost())
-	_button(acts, "a new evening", func(): new_evening())
-	vb.add_child(acts)
-	bird_acts = acts
-	var fly := HBoxContainer.new()
-	fly.alignment = BoxContainer.ALIGNMENT_CENTER
-	fly.add_theme_constant_override("separation", 12)
-	_button(fly, "fly as the brightest star", func(): start_flying(Pilot.BIRD))
-	_button(fly, "fly as the hawk", func(): start_flying(Pilot.HAWK))
-	drift_btn = _button(fly, "just drift", func(): start_drift())
-	drift_btn.visible = false
-	vb.add_child(fly)
-	sky_fly = fly
-	moon_fly = HBoxContainer.new()
-	moon_fly.alignment = BoxContainer.ALIGNMENT_CENTER
-	moon_fly.add_theme_constant_override("separation", 12)
-	_button(moon_fly, "fly as starlight", func(): fly_by_moon(Pilot.BIRD))
-	_button(moon_fly, "fly as a star", func(): fly_by_moon(Pilot.STAR))
-	_button(moon_fly, "fly as an ice comet", func(): fly_by_moon(Pilot.ICE_COMET))
-	_button(moon_fly, "", func(): fly_by_moon(Pilot.SURPRISE))
-	vb.add_child(moon_fly)
-	ride_btn = HBoxContainer.new()
-	ride_btn.alignment = BoxContainer.ALIGNMENT_CENTER
-	ride_btn.add_theme_constant_override("separation", 12)
-	_button(ride_btn, "ride The Horse With No Name", func(): west.start_ride())
-	_button(ride_btn, "be the sheriff", func(): west.start_law())
-	_button(ride_btn, "drive the train", func(): west.start_train())
-	ride_btn.visible = false
-	vb.add_child(ride_btn)
-	lot_row = HBoxContainer.new()
-	lot_row.alignment = BoxContainer.ALIGNMENT_CENTER
-	lot_row.add_theme_constant_override("separation", 12)
-	var be := Label.new()
-	be.text = "be the fire"
-	be.add_theme_font_override("font", italic)
-	lot_row.add_child(be)
-	for i in 3:
-		_button(lot_row, Lot.NIGHTS[i + 1], func(): lot.play(i + 1))
-	_button(lot_row, "just burn", func(): lot.play(0))
-	_button(lot_row, "firehawk", func():
-		toggle_menu()
-		lot.turn_hawk())
-	_button(lot_row, "phoenix", func(): lot.call_phoenix())
-	lot_row.visible = false
-	vb.add_child(lot_row)
-	lot_keys = Label.new()
-	lot_keys.add_theme_font_override("font", italic)
-	lot_keys.add_theme_font_size_override("font_size", 18)
-	lot_keys.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	lot_keys.modulate.a = 0.75
-	lot_keys.visible = false
-	vb.add_child(lot_keys)
 	vb.add_child(_gap(2))
-
 	var bottom := HBoxContainer.new()
 	bottom.alignment = BoxContainer.ALIGNMENT_CENTER
 	bottom.add_theme_constant_override("separation", 12)
+	_button(bottom, "carry on", func(): toggle_menu())
+	settings_btn = _button(bottom, "settings", func(): show_settings(not settings_page.visible))
 	_button(bottom, "save a clip", func(): save_clip())
 	full_btn = _button(bottom, "back to a window", func(): toggle_fullscreen())
-	_button(bottom, "carry on", func(): toggle_menu())
 	_button(bottom, "leave", func(): get_tree().quit())
 	vb.add_child(bottom)
 	menu_hint = Label.new()
 	menu_hint.text = MENU_HINT
 	menu_hint.add_theme_font_override("font", italic)
-	menu_hint.add_theme_font_size_override("font_size", 18)
+	menu_hint.add_theme_font_size_override("font_size", 19)
 	menu_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	menu_hint.modulate.a = 0.55
+	menu_hint.modulate.a = 0.7
 	vb.add_child(menu_hint)
 	for node in menu.find_children("*", "Control", true, false):
 		if node is BaseButton or node is HSlider:
 			menu_controls.append(node)
+	_update_sky_labels()
 	_set_menu_focus()
 	show_moon_menu()
 	_show_hint(4.0)
+
+
+# One line of the menu: a quiet word on the left, and on the right what belongs to it.
+func _section(page: Control, word: String, italic: Font) -> VBoxContainer:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 20)
+	var caption := Label.new()
+	caption.text = word
+	caption.add_theme_font_override("font", italic)
+	caption.custom_minimum_size = Vector2(62, 42)
+	caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	caption.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	caption.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	caption.modulate.a = 0.75
+	row.add_child(caption)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation", 12)
+	row.add_child(content)
+	page.add_child(row)
+	return content
+
+
+func _make_card(b: Button, picture: Texture2D) -> void:
+	b.icon = picture
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.custom_minimum_size = Vector2(198, 132)
+	b.add_theme_font_size_override("font_size", 19)
+	for st in ["normal", "hover", "pressed", "hover_pressed"]:
+		var box: StyleBoxFlat = b.get_theme_stylebox(st).duplicate()
+		box.set_corner_radius_all(14)
+		box.content_margin_left = 6; box.content_margin_right = 6
+		box.content_margin_top = 6; box.content_margin_bottom = 5
+		if st in ["pressed", "hover_pressed"]:
+			box.border_color = Color(1, 0.8, 0.55, 0.9)
+			box.set_border_width_all(2)
+		b.add_theme_stylebox_override(st, box)
+
+
+func _switch_icon(on: bool, off_duty: bool) -> Texture2D:
+	var img := Image.create(50, 26, false, Image.FORMAT_RGBA8)
+	var track := Color(0.96, 0.76, 0.5, 0.75) if on else Color(1, 1, 1, 0.2)
+	var knob := Color(1, 0.98, 0.94) if on else Color(0.78, 0.78, 0.82)
+	var at := Vector2(36.5 if on else 12.5, 12.5)
+	for y in 26:
+		for x in 50:
+			var p := Vector2(x, y)
+			var body := clampf(12.5 - p.distance_to(Vector2(clampf(x, 12.5, 36.5), 12.5)), 0.0, 1.0)
+			var c := Color(track, track.a * body)
+			c = c.lerp(Color(knob, 1.0), clampf(9.0 - p.distance_to(at), 0.0, 1.0))
+			if off_duty:
+				c.a *= 0.4
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+
+# A small round piece of a sky, so its colours can be seen before it is chosen.
+func _sky_dot(key: String) -> Texture2D:
+	var p := _palette(key)
+	var top: Color = p.get("zenith", Color(0.1, 0.1, 0.2))
+	var low: Color = p.get("horizon", top)
+	var mid: Color = p.get("mid", top.lerp(low, 0.5))
+	if p.get("aurora", 0.0) > 0.0:
+		mid = Color(0.2, 0.75, 0.48).lerp(Color(0.58, 0.36, 0.85), p.get("aurora_violet", 0.0))
+	# a night sky is so dark that its dot would be a hole: keep its colours, lift its light
+	var lift := maxf(1.0, 0.5 / maxf(maxf(top.v, mid.v), low.v))
+	top *= lift
+	mid *= lift
+	low *= lift
+	var img := Image.create(28, 28, false, Image.FORMAT_RGBA8)
+	for y in 28:
+		var k := y / 27.0
+		var c := top.lerp(mid, k * 2.0) if k < 0.5 else mid.lerp(low, k * 2.0 - 1.0)
+		for x in 28:
+			c.a = clampf(13.5 - Vector2(x - 13.5, y - 13.5).length(), 0.0, 1.0)
+			img.set_pixel(x, y, c)
+	return ImageTexture.create_from_image(img)
+
+
+# The second page, and back again. The menu always opens on the first one.
+func show_settings(on: bool) -> void:
+	settings_page.visible = on
+	main_page.visible = not on
+	settings_btn.text = "back" if on else "settings"
+	_set_menu_focus()
+	_fit_menu.call_deferred()
 
 
 # By the moon you fly as other things, and there are two more switches.
@@ -2542,11 +2636,11 @@ func _gap(h: int) -> Control:
 	return c
 
 
-func _knob(grid: GridContainer, l: String, r: String, v: float, cb: Callable) -> HSlider:
+func _knob(grid: GridContainer, l: String, r: String, v: float, cb: Callable, wide := 300) -> HSlider:
 	var a := Label.new()
 	a.text = l
 	a.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	a.custom_minimum_size = Vector2(150, 0)
+	a.custom_minimum_size = Vector2(150 if wide == 300 else 0, 0)
 	a.modulate.a = 0.8
 	grid.add_child(a)
 	var s := HSlider.new()
@@ -2554,14 +2648,14 @@ func _knob(grid: GridContainer, l: String, r: String, v: float, cb: Callable) ->
 	s.max_value = 1.0
 	s.step = 0.01
 	s.value = v
-	s.custom_minimum_size = Vector2(300, 30)
+	s.custom_minimum_size = Vector2(wide, 30)
 	s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	s.focus_mode = Control.FOCUS_NONE
 	s.value_changed.connect(cb)
 	grid.add_child(s)
 	var b := Label.new()
 	b.text = r
-	b.custom_minimum_size = Vector2(150, 0)
+	b.custom_minimum_size = Vector2(150 if wide == 300 else 0, 0)
 	b.modulate.a = 0.8
 	grid.add_child(b)
 	return s

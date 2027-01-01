@@ -153,6 +153,59 @@ func _check_menu_routes() -> void:
 	first.grab_focus()
 
 
+# The second page: everything on it can be reached, B goes back to the first page, and so does Esc.
+func _check_settings_page() -> void:
+	var was := get_viewport().gui_get_focus_owner()
+	m.settings_btn.pressed.emit()
+	await get_tree().process_frame
+	_pad_check(m.settings_page.visible and not m.main_page.visible and m.settings_btn.has_focus(), "settings page")
+	var reached: Array = [m.settings_btn]
+	var index := 0
+	while index < reached.size():
+		for direction in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+			if reached[index] is HSlider and direction in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+				continue
+			reached[index].grab_focus()
+			_tap(direction)
+			var target := get_viewport().gui_get_focus_owner()
+			if target != null and not reached.has(target):
+				reached.append(target)
+		index += 1
+	var shown: int = m.menu_controls.filter(func(c): return c.is_visible_in_tree()).size()
+	_pad_check(reached.size() == shown, "settings routes %d/%d" % [reached.size(), shown])
+	_tap(JOY_BUTTON_B)
+	_pad_check(m.menu.visible and m.main_page.visible and not m.settings_page.visible, "B back to the first page")
+	# the keyboard: the first arrow shows where you are, the next one walks, Enter chooses, Esc goes back
+	var here: String = m.place
+	_menu_key(KEY_DOWN)
+	_pad_check(m.key_nav and not m.pad_active and m.place_buttons[here].has_focus(), "arrow keys start here")
+	_menu_key(KEY_DOWN)
+	_menu_key(KEY_DOWN)
+	_pad_check(m.sky_buttons.values().has(get_viewport().gui_get_focus_owner()), "arrow keys walk")
+	m.settings_btn.grab_focus()
+	_menu_key(KEY_ENTER)
+	_pad_check(m.settings_page.visible, "Enter chooses")
+	_menu_key(KEY_ESCAPE)
+	_pad_check(m.menu.visible and m.main_page.visible, "Esc goes back one step")
+	# the whole menu fits in the window, also after the longer page
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var view: Vector2 = get_viewport().get_visible_rect().size
+	_pad_check(m.menu.size.x * m.menu.scale.x <= view.x and m.menu.size.y * m.menu.scale.y <= view.y, "menu fits")
+	m._use_pad(true)
+	was.grab_focus()
+
+
+func _menu_key(code: Key) -> void:
+	for down in [true, false]:
+		var event := InputEventKey.new()
+		event.keycode = code
+		event.physical_keycode = code
+		event.pressed = down
+		Input.parse_input_event(event)
+		Input.flush_buffered_events()
+
+
 func _check_city() -> void:
 	_pad_check(m.rooftops.visible and not m.marsh.visible and m.city_mirror.visible and not m.marsh_mirror.visible, "city scenery")
 	_pad_check(m.city_mirror.mesh == m.rooftops.mesh and m.rooftops.mesh.get_aabb().end.y > 60, "reflected skyline")
@@ -439,6 +492,9 @@ func _check_controller() -> void:
 	await get_tree().process_frame
 	_pad_check(m.place == m.CITY and not m.pad_a, "menu A place")
 	_check_city()
+	# the quiet places are the second row, and under them are the skies
+	_tap(JOY_BUTTON_DPAD_DOWN)
+	_pad_check(get_viewport().gui_get_focus_owner() == m.place_buttons[m.WONDER], "calm row")
 	_tap(JOY_BUTTON_DPAD_DOWN)
 	await get_tree().process_frame
 	_pad_check(m.sky_buttons.values().has(get_viewport().gui_get_focus_owner()), "sky row")
@@ -448,10 +504,14 @@ func _check_controller() -> void:
 	_axis(JOY_AXIS_LEFT_Y, 1.0)
 	await _wait(0.1)
 	_axis(JOY_AXIS_LEFT_Y, 0.0)
-	_pad_check(get_viewport().gui_get_focus_owner() is HSlider, "stick navigation")
-	var old: float = m.restless
+	_pad_check(m.sky_fly.is_ancestor_of(get_viewport().gui_get_focus_owner()), "stick navigation")
+	await _check_settings_page()
+	_tap(JOY_BUTTON_DPAD_DOWN)
+	_pad_check(get_viewport().gui_get_focus_owner() is HSlider, "slider row")
+	var knob: HSlider = get_viewport().gui_get_focus_owner()
+	var old: float = knob.value
 	_tap(JOY_BUTTON_DPAD_RIGHT)
-	_pad_check(m.restless > old, "slider")
+	_pad_check(knob.value > old, "slider")
 	_tap(JOY_BUTTON_DPAD_LEFT)
 	_tap(JOY_BUTTON_B)
 	_pad_check(not m.menu.visible and not m.menu_controls[0].has_focus(), "B back")
