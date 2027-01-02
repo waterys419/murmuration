@@ -176,6 +176,7 @@ var look_pitch := 0.0
 var steer_sense := 0.3  # the steering sensitivity slider, gentle by default
 var steer_slider: HSlider
 var fly_wave_cool := 0.0
+var dance: Node  # the flock dances to the music of the PC (only in the dance build)
 var settings_path := SETTINGS
 var edge_haze := 1.0
 # how much thicker the air gets at the edge (x) and up high (y), in each place
@@ -240,10 +241,13 @@ var clips: Node
 func _ready() -> void:
 	Presence.update_activity(place + " · " + sky_name(), _presence_state())
 	Engine.max_fps = 60
-	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest", "--roundtest", "--cometest", "--lottest", "--laketest"]:
+	for flag in ["--selftest", "--calmtest", "--westtest", "--moontest", "--edgetest", "--roundtest", "--cometest", "--lottest", "--laketest", "--dancetest"]:
 		test_mode = test_mode or flag in OS.get_cmdline_user_args()
 	if test_mode:
 		settings_path = "user://selftest_settings.cfg"
+	dance = preload("res://dance.gd").new()
+	if dance.wanted():
+		settings_path = "user://dance_settings.cfg"  # the real game keeps its own
 	pal_a = SKIES[preset]
 	pal_b = SKIES[preset]
 	load_settings()
@@ -267,6 +271,8 @@ func _ready() -> void:
 		fade_rect.visible = false
 		sound_btn.button_pressed = true
 		_say("Backlot 9.   Press 1 to be the fire, 2 to just burn, or Esc for the menu", 1.5)
+	add_child(dance)
+	dance.build(self)
 	if test_mode:
 		var tr: Node = load("res://selftest.gd").new()
 		add_child(tr)
@@ -1173,6 +1179,7 @@ func _process(dt: float) -> void:
 	sim_acc += dt
 	if lot.here:
 		sim_acc = 0.0  # the starlings are not on the film set; the fire has a flock of its own
+	dance.step(dt)
 	if sim_acc >= 1.0 / 30.0:
 		flock.step(minf(sim_acc, 1.0 / 20.0))
 		sim_acc = 0.0

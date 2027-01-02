@@ -648,6 +648,11 @@ func _run() -> void:
 		_p("lake light tests done; failures=%d" % failures)
 		get_tree().quit(1 if failures > 0 else 0)
 		return
+	if "--dancetest" in OS.get_cmdline_user_args():
+		failures += await load("res://dance_test.gd").new().run(self)
+		_p("dance tests done; failures=%d" % failures)
+		get_tree().quit(1 if failures > 0 else 0)
+		return
 	if "--westtest" in OS.get_cmdline_user_args():
 		await _check_west()
 		_p("west tests done; failures=%d" % failures)
