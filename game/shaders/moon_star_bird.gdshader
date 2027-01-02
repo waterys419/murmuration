@@ -15,12 +15,16 @@ uniform float ahead = 0.0;
 uniform float glide_min = 0.0;
 uniform float near_fade = 0.0;  // while you fly: birds this close to the camera shrink away
 
+#include "res://shaders/dance.gdshaderinc"
+
+varying vec3 shine;
 varying float glint;
 varying float tip;
 varying float far_k;
 varying vec3 tone;
 
 void vertex() {
+	shine = vec3(0.0);
 	vec3 vel = INSTANCE_CUSTOM.xyz;
 	float sp = length(vel);
 	if (sp < 0.001) {
@@ -44,6 +48,11 @@ void vertex() {
 				roll += exp(-dd * dd / 30.0) * 1.35 * (1.0 - age / 4.0);
 			}
 		}
+		vec3 move;
+		float lean;
+		dance(o, normalize(MODEL_MATRIX[1].xyz), float(INSTANCE_ID), clock, move, shine, lean);
+		roll += lean;
+		move = transpose(mat3(MODEL_MATRIX)) * move;  // the sky may be turned
 		float cr = cos(roll);
 		float srl = sin(roll);
 		vec3 r2 = r * cr + u * srl;
@@ -55,14 +64,14 @@ void vertex() {
 		float wing = COLOR.r;
 		float glide = max(smoothstep(-0.2, 0.6, sin(clock * 0.8 + seed * 50.0)), glide_min);
 		float beat = sin(clock * flap_rate * (0.85 + 0.3 * fract(seed * 7.0)) + seed * 40.0);
-		vec3 lp = VERTEX * scale;
+		vec3 lp = VERTEX * scale * (1.0 + dance_on * (0.45 + 0.35 * dance_bass));
 		if (near_fade > 0.0) {
 			lp *= smoothstep(near_fade * 0.45, near_fade, distance(o, CAMERA_POSITION_WORLD));
 		}
 		lp.y += wing * beat * flap_amp * glide * scale;
 		lp += off;
 		lp.z += sp * ahead;
-		VERTEX = r2 * lp.x + u2 * lp.y + f * lp.z;
+		VERTEX = r2 * lp.x + u2 * lp.y + f * lp.z + move;
 		tip = wing;
 		float hue = fract(seed * 13.7 + float(INSTANCE_ID) * 0.618034);
 		vec3 a = vec3(0.200, 0.807, 1.0);
@@ -81,5 +90,5 @@ void fragment() {
 	vec3 near = mix(vec3(0.06, 0.15, 0.34) + tone * 0.10, tone * 1.05 + vec3(0.05), t * t * t);
 	vec3 col = mix(near * 0.85, mix(tone, vec3(0.807, 0.947, 1.0), 0.25) * 0.95, far_k);
 	col += tone * glint * 1.5;
-	ALBEDO = min(col, vec3(1.15)) * mix(0.45, 1.0, glow_scale);
+	ALBEDO = min(col, vec3(1.15)) * mix(0.45, 1.0, glow_scale) * (1.0 - 0.45 * dance_on) + shine;
 }

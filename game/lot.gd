@@ -989,6 +989,8 @@ func _watch(dt: float) -> void:
 	var p := look_to + Vector3(sin(m.yaw) * d, clampf(m.cam_h, 6.0, 80.0) * 1.1 + 14.0, cos(m.yaw) * d)
 	p.y = maxf(p.y, Set.height(p.x, p.z) + 3.0)
 	cam.global_position = p if dt >= 1.0 else cam.global_position.lerp(p, minf(dt * 1.5, 1.0))
+	if m.dance.on_set():
+		look_to = m.dance.gaze(dt)  # birds dance over the set tonight
 	cam.look_at(look_to, Vector3.UP)
 	cam.rotate_object_local(Vector3.RIGHT, m.pitch)
 

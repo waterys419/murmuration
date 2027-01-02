@@ -12,6 +12,7 @@ uniform float rise_t = 9.5;
 uniform float with_t = 5.0;
 uniform float fade_t = 3.5;
 uniform float top = 34.0;
+uniform float ground = 0.0;     // where the water, the snow or the roof is
 uniform float speed = 1.0;
 uniform float delay_scale = 1.0;
 uniform float density = 1.0;
@@ -56,7 +57,7 @@ void vertex() {
 			float climb = smoothstep(0.0, 1.0, u);
 			float ang = a0 + spiral * (1.0 + 0.35 * v1) * 6.2832 * u;
 			float r = r0 + spiral * (7.0 + 15.0 * v2) * u;
-			vec3 spos = vec3(heart.x + cos(ang) * r, 0.10 + (top - 0.10) * climb, heart.z + sin(ang) * r);
+			vec3 spos = vec3(heart.x + cos(ang) * r, ground + 0.10 + (top - 0.10) * climb, heart.z + sin(ang) * r);
 			vec2 spoke = vec2(cos(a0), sin(a0));
 			vec2 fwd_s = vec2(-sin(ang), cos(ang));
 			vec2 fwd = normalize(mix(spoke, fwd_s, 0.35 + 0.55 * spiral));
@@ -108,7 +109,7 @@ void vertex() {
 				float y = max(0.06, y0 + 0.08 * sa - 0.5 * g * sa * sa);
 				vec2 xz = p0 + dir * (0.35 + 0.4 * h) * sa
 					+ vec2(cos(seed * 21.0), sin(seed * 21.0)) * 0.18 * sa;
-				vec3 c = vec3(xz.x, y, xz.y);
+				vec3 c = vec3(xz.x, ground + y, xz.y);
 				vec3 cr = INV_VIEW_MATRIX[0].xyz;
 				vec3 cu = INV_VIEW_MATRIX[1].xyz;
 				float size = 0.2 + 0.16 * h;

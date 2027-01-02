@@ -21,18 +21,7 @@ uniform float catch_reach = 0.0;
 uniform float catch_glow = 0.0;
 uniform float catch_out = 0.0;   // 0 to 1: one by one they go dark again
 
-// The dance: the whole flock breathes with the bass, a ring runs outward on each beat,
-// and the high notes glitter on single birds. All of it is drawn on top of the real flight.
-uniform vec3 dance_c = vec3(0.0);
-uniform float dance_on = 0.0;
-uniform float dance_bass = 0.0;
-uniform float dance_mid = 0.0;
-uniform float dance_high = 0.0;
-uniform float dance_phase = 0.0;
-uniform vec4 dance_rings = vec4(-100.0);  // how far each of the last four rings has run
-uniform vec4 dance_hits = vec4(0.0);      // and how strong it is
-uniform vec3 dance_col = vec3(1.0, 0.6, 0.3);
-
+#include "res://shaders/dance.gdshaderinc"
 varying vec3 shine;
 varying float glint;
 varying float lit;
@@ -60,27 +49,10 @@ void vertex() {
 				roll += exp(-dd * dd / 30.0) * 1.35 * (1.0 - age / 4.0);
 			}
 		}
-		vec3 move = vec3(0.0);
-		if (dance_on > 0.001) {
-			vec3 out_ = o - dance_c;
-			float away = length(out_) + 0.01;
-			vec3 dir = out_ / away;
-			move = out_ * dance_bass * 0.34;
-			move.y += sin(o.x * 0.075 + o.z * 0.05 + dance_phase) * dance_mid * 7.0;
-			float ring = 0.0;
-			for (int i = 0; i < 4; i++) {
-				float d = (away - dance_rings[i]) / 6.0;
-				ring += exp(-d * d) * dance_hits[i];
-			}
-			ring = min(ring, 1.3);
-			move += dir * ring * 7.0;
-			roll += ring * 0.9;
-			move *= dance_on;
-			float own2 = fract(float(INSTANCE_ID) * 0.61803399);
-			float tw = pow(max(sin(clock * (3.0 + own2 * 4.0) + own2 * 71.0), 0.0), 10.0);
-			shine = dance_col * (ring * 1.15 + dance_bass * 0.28 + 0.06) + vec3(1.0, 0.95, 0.85) * tw * dance_high * 0.9;
-			shine *= dance_on;
-		}
+		vec3 move;
+		float lean;
+		dance(o, vec3(0.0, 1.0, 0.0), float(INSTANCE_ID), clock, move, shine, lean);
+		roll += lean;
 		float cr = cos(roll);
 		float srl = sin(roll);
 		vec3 r2 = r * cr + u * srl;

@@ -14,6 +14,7 @@ uniform float quiet = 0.0;
 uniform float fade = 1.0;
 uniform float body = 1.0;  // how much of the soft round glow there is
 uniform float close = 3.0;  // nearer to the camera than this there are none, so that you see where you go
+#include "res://shaders/dance.gdshaderinc"
 varying vec4 look;
 
 void vertex() {
@@ -30,6 +31,11 @@ void vertex() {
 		float s2 = fract(seed * 17.31 + float(INSTANCE_ID) * 0.618);
 		vec3 off = vec3(sin(seed * 91.0 + clock * (0.9 + s2)), sin(seed * 57.0 + clock * 1.3) * 0.7, sin(seed * 33.0 + clock * (0.7 + s2)));
 		o += off * mix(1.15, 0.45, gather) + vel * ahead;
+		vec3 move;
+		vec3 shine;
+		float lean;
+		dance(o, vec3(0.0, 1.0, 0.0), float(INSTANCE_ID), clock, move, shine, lean);
+		o += move;
 		vec3 to = CAMERA_POSITION_WORLD - o;
 		float dist = length(to);
 		vec3 side = normalize(cross(f, to) + vec3(0.00001));
@@ -46,6 +52,7 @@ void vertex() {
 		// far away every spark is drawn a little wider than it is, so it gives a little less light
 		bright *= mix(1.0, clamp(24.0 / (dist * 0.85), 0.30, 1.0), 1.0 - big);
 		col = mix(col, col * vec3(1.0, 0.55, 0.4), big * (1.0 - tinted));
+		col += shine * (1.0 - 0.8 * big);
 		look = vec4(col, bright * fade * smoothstep(close * 0.5, close, dist));
 	}
 }

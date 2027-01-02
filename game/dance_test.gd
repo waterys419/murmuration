@@ -42,11 +42,37 @@ func run(t: Node) -> int:
 		m._process(1.0 / 30.0)
 	_ok(absf(m.dist - 60.0) < 0.01, "scrolling wins over the camera seat")
 	_ok(d.music < 0.01 and absf(m.flock.hurry - 1.0) < 0.1 and m.restless > 0.3, "no more sound: it flies on as always")
-	m.set_place(m.MARSH)
-	for i in 30:
-		d.hear("1 1 1 1 1 %d 1" % (beats + i))
+	# and now every place
+	for where: String in m.place_buttons:
+		m.set_place(where)
+		var was: int = d.risings
+		var low := INF
+		var high := -INF
+		var wide := 0.0
+		for i in 30 * 45:
+			if i % 15 == 0:
+				beats += 1
+			d.hear("1 %.3f 0.5 0.4 %.3f %d 0.9" % [exp(-(i % 15) * 0.2), 0.3 if i < 300 else 0.95, beats])
+			m._process(1.0 / 30.0)
+			if i > 300:
+				low = minf(low, m.flock.center.y); high = maxf(high, m.flock.center.y)
+				wide = maxf(wide, Vector2(m.flock.center.x, m.flock.center.z).length())
+		var b: RefCounted = m.lake_light.birds
+		_ok(d.risings == was + 1, "%s: the birds of light rise (from %.1f m, %.0f m high), heights %.0f to %.0f, %.0f m out" % [where, b.ground, b.top, low, high, wide])
+		_ok(m.flock_inst.visible and m.flock.hurry > 1.2 and wide < 120.0, where + ": the flock is there and dances")
+		var star: bool = m.moon.here
+		var bm: ShaderMaterial = m.moon.star_bird_mat if star else m.bird_mat
+		_ok(bm.get_shader_parameter("dance_on") > 0.9 and m.flock_inst.material_override == bm, where + ": its own birds are lit")
+	# being the fire
+	m.set_place(m.LOT)
+	m.lot.play(0)
+	for i in 120:
+		d.hear("1 0.9 0.5 0.4 0.9 %d 0.9" % (beats + i / 15))
 		m._process(1.0 / 30.0)
-	_ok(d.risings == 1, "no lake, no birds of light")
+	_ok(not m.flock_inst.visible and m.lot.swarm.mat.get_shader_parameter("dance_on") > 0.3, "being the fire: the sparks dance, the starlings are gone")
+	m.lot.stop()
+	m.set_place(m.MARSH)
+	_ok(m.flock_inst.visible, "back at the marsh the birds are there")
 	m.set_process(true)
 	print("[selftest] dance tests done; failures=", bad)
 	return bad

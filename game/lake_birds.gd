@@ -36,6 +36,8 @@ var node := MultiMeshInstance3D.new()
 var twin := MultiMeshInstance3D.new()
 var mat := ShaderMaterial.new()
 var on := false
+var ground := 0.0         # in other places than the lake they may leave from higher up
+var top := TOP
 var clock := 0.0
 var heart := Vector3.ZERO
 var _notes := 0
@@ -116,6 +118,8 @@ func _dark() -> float:
 func _set_params(calm: bool) -> void:
 	var speed := CALM_SPEED if calm else 1.0
 	mat.set_shader_parameter("clock", clock)
+	mat.set_shader_parameter("ground", ground)
+	mat.set_shader_parameter("top", top)
 	mat.set_shader_parameter("heart", heart)
 	mat.set_shader_parameter("flock_pos", m.flock.center if m.flock != null else heart + Vector3(0, TOP, 0))
 	mat.set_shader_parameter("speed", speed)
@@ -128,7 +132,9 @@ func _set_params(calm: bool) -> void:
 	mat.set_shader_parameter("brightness", lerpf(0.78, 1.15, _dark()))
 
 
-func start(at: Vector2, calm: bool) -> void:
+func start(at: Vector2, calm: bool, from := 0.0, high := TOP) -> void:
+	ground = from
+	top = high
 	heart = Vector3(at.x, 0.0, at.y)
 	clock = 0.0
 	_notes = 0
@@ -136,7 +142,7 @@ func start(at: Vector2, calm: bool) -> void:
 	reach = 0.0
 	on = true
 	node.visible = true
-	twin.visible = true
+	twin.visible = from <= 0.5 and m.water_plane.visible
 	_set_params(calm)
 
 
@@ -146,7 +152,7 @@ func _catch(calm: bool) -> void:
 	var s := clock * k
 	var c: Vector3 = m.flock.center
 	if s < CATCH_AT:
-		_from = (heart + Vector3(0, TOP * 0.8, 0) - c).limit_length(m.flock.spread * 0.8)
+		_from = (heart + Vector3(0, ground + top * 0.8, 0) - c).limit_length(m.flock.spread * 0.8)
 	reach = maxf(s - CATCH_AT, 0.0) * CATCH_SPEED
 	var end := CATCH_TILL + DELAY * 0.5
 	glow = smoothstep(CATCH_AT, CATCH_AT + 2.0, s) * (CATCH_CALM if calm else CATCH)

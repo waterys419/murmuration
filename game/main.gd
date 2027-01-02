@@ -1177,7 +1177,7 @@ func _process(dt: float) -> void:
 
 	# the flock thinks at a steady half pace; the drawing glides them forward in between
 	sim_acc += dt
-	if lot.here:
+	if lot.here and not dance.on_set():
 		sim_acc = 0.0  # the starlings are not on the film set; the fire has a flock of its own
 	dance.step(dt)
 	if sim_acc >= 1.0 / 30.0:
@@ -1193,6 +1193,7 @@ func _process(dt: float) -> void:
 	west.step(dt)
 	moon.step(dt)
 	lot.step(dt)
+	dance.steer(dt)
 	_apply_sky(dt)
 	_place_camera(dt)
 
