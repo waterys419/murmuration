@@ -15,9 +15,17 @@ uniform float ahead = 0.0;
 uniform float glide_min = 0.0;
 uniform float near_fade = 0.0;  // while you fly: birds this close to the camera shrink away
 
+// Light caught from the birds of the lake: it starts on one side and runs through the flock.
+uniform vec3 catch_from = vec3(0.0);
+uniform float catch_reach = 0.0;
+uniform float catch_glow = 0.0;
+uniform float catch_out = 0.0;   // 0 to 1: one by one they go dark again
+
 varying float glint;
+varying float lit;
 
 void vertex() {
+	lit = 0.0;
 	vec3 vel = INSTANCE_CUSTOM.xyz;
 	float sp = length(vel);
 	if (sp < 0.001) {
@@ -44,6 +52,14 @@ void vertex() {
 		vec3 u2 = u * cr - r * srl;
 
 		float seed = UV2.y;
+		if (catch_glow > 0.001) {
+			// every bird has its own moment to catch fire and its own moment to go out
+			float own = fract(seed * 91.7 + float(INSTANCE_ID) * 0.61803399);
+			float way = distance(o, catch_from) + own * 12.0;
+			lit = catch_glow * smoothstep(0.0, 9.0, catch_reach - way);
+			lit *= 1.0 - smoothstep(own * 0.75, own * 0.75 + 0.25, catch_out);
+			lit *= 0.82 + 0.18 * sin(clock * 1.7 + own * 40.0);
+		}
 		vec3 off = vec3(UV.x, UV2.x, UV.y);
 		off += vec3(sin(clock * 0.9 + seed * 31.0), sin(clock * 1.3 + seed * 17.0) * 0.5, sin(clock * 0.7 + seed * 23.0)) * 0.35;
 		float wing = COLOR.r;
@@ -62,5 +78,5 @@ void vertex() {
 }
 
 void fragment() {
-	ALBEDO = bird_col + glint_col * glint;
+	ALBEDO = bird_col + glint_col * glint + vec3(1.25, 0.74, 0.27) * lit;
 }

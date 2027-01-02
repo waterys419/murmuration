@@ -17,6 +17,7 @@ uniform float delay_scale = 1.0;
 uniform float density = 1.0;
 uniform float spiral = 1.0;
 uniform float flap = 1.0;
+uniform float flock_r = 26.0;   // how wide the real flock is now: the guests mix in with it
 uniform float brightness = 1.0;
 
 varying float v_glow;
@@ -54,18 +55,18 @@ void vertex() {
 			float u = clamp((age - 0.35) / (rise_t - 0.35), 0.0, 1.0);
 			float climb = smoothstep(0.0, 1.0, u);
 			float ang = a0 + spiral * (1.0 + 0.35 * v1) * 6.2832 * u;
-			float r = r0 + spiral * (9.0 + 5.0 * v2) * u;
+			float r = r0 + spiral * (7.0 + 15.0 * v2) * u;
 			vec3 spos = vec3(heart.x + cos(ang) * r, 0.10 + (top - 0.10) * climb, heart.z + sin(ang) * r);
 			vec2 spoke = vec2(cos(a0), sin(a0));
 			vec2 fwd_s = vec2(-sin(ang), cos(ang));
 			vec2 fwd = normalize(mix(spoke, fwd_s, 0.35 + 0.55 * spiral));
 			float g_ang = seed * 6.2832 + age * (0.16 + 0.12 * v1);
-			float g_r = 8.0 + 9.0 * v2;
-			float g_y = -3.5 + 7.0 * v3 + 1.6 * sin(age * 0.8 + seed * 17.0);
+			float g_r = flock_r * (0.25 + 0.95 * v2);
+			float g_y = flock_r * (-0.28 + 0.56 * v3) + 1.6 * sin(age * 0.8 + seed * 17.0);
 			vec3 gpos = flock_pos + vec3(cos(g_ang) * g_r, g_y, sin(g_ang) * g_r);
 			vec2 g_fwd = vec2(-sin(g_ang), cos(g_ang));
 			float j = clamp((age - rise_t) / max(with_t, 0.001), 0.0, 1.0);
-			float join = smoothstep(0.0, 0.72, j);
+			float join = smoothstep(0.0, 0.34, j);
 			vec3 c = mix(spos, gpos, join);
 			fwd = normalize(mix(fwd, g_fwd, join));
 			// like embers: a slow drift up and apart while the last light fades
@@ -76,7 +77,7 @@ void vertex() {
 			vec2 right = vec2(fwd.y, -fwd.x);
 			// first a flat shape of light on the water, then wings that open and gently flap
 			float open = smoothstep(0.12, 1.05, age);
-			float span = (1.9 + 0.9 * v3) * mix(0.45, 1.0, open);
+			float span = (2.1 + 1.5 * v3 * v3) * mix(0.45, 1.0, open);
 			float len = 1.1 + 0.3 * v2;
 			float lift = smoothstep(0.45, 1.35, age);
 			float beat = sin(age * 5.5 * flap + seed * 43.0 + abs(p.x) * 1.4);

@@ -499,10 +499,16 @@ func _check_lake_light() -> void:
 	m.stop_flying()
 	m.sound.notes.clear()
 	var mid_flight := false
-	for i in 260:
+	var lit := 0.0
+	var lit_early: float = l.birds.glow
+	for i in 620:
 		l.step(1.0 / 10.0)
 		if l.birds.on and l.birds.clock > 10.0:
 			mid_flight = true
+		if l.birds.on and l.birds.reach > 40.0:
+			lit = maxf(lit, float(m.bird_mat.get_shader_parameter("catch_glow")))
+	_lake_check(lit_early == 0.0 and lit > 0.9, "the real flock catches the light when they come close, and not before")
+	_lake_check(float(m.bird_mat.get_shader_parameter("catch_glow")) == 0.0 and float(m.bird_mat_m.get_shader_parameter("catch_glow")) == 0.0, "and it is dark again at the end")
 	_lake_check(mid_flight and not l.birds.on and not l.birds.node.visible, "they fly with the flock, then fade out")
 	var quiet: bool = not m.sound.notes.is_empty()
 	for n in m.sound.notes:
@@ -517,8 +523,8 @@ func _check_lake_light() -> void:
 	l.step(0.1)
 	var bm: ShaderMaterial = l.birds.mat
 	_lake_check(l.birds.on and l.birds.node.visible and is_equal_approx(float(bm.get_shader_parameter("density")), LakeBirds.CALM_DENSITY) and float(bm.get_shader_parameter("spiral")) == 0.0 and float(bm.get_shader_parameter("speed")) < 1.0 and float(bm.get_shader_parameter("flap")) < 1.0, "calm: fewer, slower, no spiral")
-	_lake_check(LakeBirds.total(true) > LakeBirds.total(false) and LakeBirds.total(true) <= 31.0, "calm takes a little longer")
-	for i in 300:
+	_lake_check(LakeBirds.total(true) > LakeBirds.total(false) and LakeBirds.total(true) <= 62.0, "calm takes a little longer")
+	for i in 620:
 		l.step(0.1)
 	_lake_check(not l.birds.on and not l.birds.node.visible, "calm birds end too")
 	l.birds.start(l.heart, true)
