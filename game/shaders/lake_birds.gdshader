@@ -76,8 +76,8 @@ void vertex() {
 			vec2 right = vec2(fwd.y, -fwd.x);
 			// first a flat shape of light on the water, then wings that open and gently flap
 			float open = smoothstep(0.12, 1.05, age);
-			float span = (1.05 + 0.55 * v3) * mix(0.45, 1.0, open);
-			float len = 0.62 + 0.18 * v2;
+			float span = (1.9 + 0.9 * v3) * mix(0.45, 1.0, open);
+			float len = 1.1 + 0.3 * v2;
 			float lift = smoothstep(0.45, 1.35, age);
 			float beat = sin(age * 5.5 * flap + seed * 43.0 + abs(p.x) * 1.4);
 			float wing = lift * (0.10 + 0.30 * flap) * abs(p.x) * beat;
@@ -110,7 +110,7 @@ void vertex() {
 				vec3 c = vec3(xz.x, y, xz.y);
 				vec3 cr = INV_VIEW_MATRIX[0].xyz;
 				vec3 cu = INV_VIEW_MATRIX[1].xyz;
-				float size = 0.14 + 0.12 * h;
+				float size = 0.2 + 0.16 * h;
 				vec3 world = c + cr * (p.x * size) + cu * (p.y * size);
 				float env = smoothstep(0.0, 0.12, sa) * (1.0 - smoothstep(tf + 0.02, slife, sa));
 				float twinkle = 0.84 + 0.16 * sin(sa * 4.5 + seed * 29.0);
@@ -134,7 +134,7 @@ void fragment() {
 		float body = smoothstep(0.17, 0.02, ax) * smoothstep(0.62, 0.40, abs(p.y + 0.10));
 		float tail = smoothstep(0.16, 0.02, ax * 2.2) * smoothstep(0.82, 0.55, p.y) * step(0.25, p.y);
 		float shape = max(max(wing, body), tail);
-		float halo = pow(max(1.0 - length(p), 0.0), 2.2) * 0.35;
+		float halo = pow(max(1.0 - length(p), 0.0), 2.0) * 0.6;
 		float water = v_flat * exp(-dot(p, p) * 3.0) * 0.35;
 		light = shape + halo + water;
 	} else {
