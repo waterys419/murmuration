@@ -18,12 +18,14 @@ const RING_R := 7.0
 const WAIT := 50.0      # how long it waits for you
 const SAY := "the lake has a flock of its own"
 const TUNE := [293.66, 440.0, 493.88, 587.33, 739.99, 880.0]
+const LakeBirds := preload("res://lake_birds.gd")
 
 enum { WANDER, FOLLOW, RING, BLOOM }
 
 var m: Node3D
 var node := MultiMeshInstance3D.new()
 var mat := ShaderMaterial.new()
+var birds := LakeBirds.new()
 var state := WANDER
 var trail := PackedVector2Array()
 var since := 0.0
@@ -64,12 +66,14 @@ func build(main: Node3D) -> void:
 	node.custom_aabb = AABB(Vector3(-260, -1, -260), Vector3(520, 3, 520))
 	node.visible = false
 	m.add_child(node)
+	birds.build(m)
 	for i in POINTS:
 		trail.append(at - Vector2(sin(heading), cos(heading)) * STEP * i)
 
 
 func leave() -> void:
 	node.visible = false
+	birds.stop()
 	state = WANDER
 	trust = 0.0
 	bloom = 0.0
@@ -155,6 +159,7 @@ func step(dt: float) -> void:
 				if found == 1 or found % 4 == 0:
 					m._say(SAY, 2.0)
 				_go(BLOOM)
+				birds.start(heart, calm)
 			elif t > WAIT:
 				trust = 0.5
 				rest = 30.0
@@ -175,6 +180,7 @@ func step(dt: float) -> void:
 	if state == BLOOM:
 		open = smoothstep(0.0, 2.2, t) * (1.0 - smoothstep(4.5, 9.0, t)) * (0.45 if calm else 1.0)
 	bloom = open
+	birds.step(dt, calm)
 	_swim(goal, want, turn, dt)
 	var wide := 3.6
 	if state == FOLLOW:

@@ -1,5 +1,6 @@
 extends Node
 const Lake := preload("res://lake.gd")
+const LakeBirds := preload("res://lake_birds.gd")
 ## Headless check: steps through every sky, the falcon, wind, roost and a new evening.
 
 var m: Node
@@ -466,10 +467,12 @@ func _check_lake_light() -> void:
 			dry += 1
 	_lake_check(l.node.visible and dry == 0 and l.state == l.WANDER, "it swims by itself and keeps to the water, %d times on land" % dry)
 	_lake_check(jump < 2.0, "it never jumps, at most %.2f m" % jump)
+	_lake_check(not l.birds.on and not l.birds.node.visible, "no light birds before the bloom")
 	# fly low across the lake, round and round
 	m.start_flying(m.Pilot.BIRD)
 	var p: RefCounted = m.pilot
 	var seen := {}
+	var early_birds := false
 	var a := 0.0
 	dry = 0
 	for i in 3600:
@@ -480,6 +483,8 @@ func _check_lake_light() -> void:
 			p.pos = Vector3(l.heart.x, 5.0, l.heart.y)
 		l.step(1.0 / 30.0)
 		seen[l.state] = true
+		if l.state != l.BLOOM and l.birds.on:
+			early_birds = true
 		if not l._open(l.at, 6.0):
 			dry += 1
 		if l.state == l.BLOOM and l.t > 3.0:
@@ -488,13 +493,48 @@ func _check_lake_light() -> void:
 	_lake_check(l.found == 1 and l.bloom > 0.5 and m.msg.text == l.SAY, "you find it, and it opens")
 	_lake_check(dry == 0, "still never on land, %d" % dry)
 	_lake_check(m.sound.notes.size() <= m.sound.MAX_VOICES, "only a few notes at once")
+	_lake_check(not early_birds and l.birds.on and l.birds.node.visible, "light birds start only in the bloom")
+	_lake_check(l.birds.node.multimesh != null and l.birds.node.multimesh.instance_count == LakeBirds.BIRDS * (1 + LakeBirds.SPARKS) and l.birds.node.get_child_count() == 0 and l.birds.mat.shader != null, "one MultiMesh and one shader for all light birds")
+	_lake_check(LakeBirds.climb(0.0) <= 0.11 and LakeBirds.climb(2.0) > 2.0 and LakeBirds.climb(LakeBirds.RISE_T) >= 30.0 and LakeBirds.TOP >= 30.0 and LakeBirds.TOP <= 40.0, "they rise above the water to about 34 m")
 	m.stop_flying()
+	m.sound.notes.clear()
+	var mid_flight := false
+	for i in 260:
+		l.step(1.0 / 10.0)
+		if l.birds.on and l.birds.clock > 10.0:
+			mid_flight = true
+	_lake_check(mid_flight and not l.birds.on and not l.birds.node.visible, "they fly with the flock, then fade out")
+	var quiet: bool = not m.sound.notes.is_empty()
+	for n in m.sound.notes:
+		quiet = quiet and n[3] <= 0.4
+	_lake_check(quiet, "their notes stay soft and no more than a few")
 	for i in 900:
 		l.step(1.0 / 10.0)
 	_lake_check(l.state == l.WANDER and l.bloom == 0.0 and l.trust < 0.1, "then it goes its own way again")
+	# calm mode: fewer birds, slower, no spiral; they end too, and leaving the lake hides them
+	m.calm.less_motion = true
+	l.birds.start(l.heart, true)
+	l.step(0.1)
+	var bm: ShaderMaterial = l.birds.mat
+	_lake_check(l.birds.on and l.birds.node.visible and is_equal_approx(float(bm.get_shader_parameter("density")), LakeBirds.CALM_DENSITY) and float(bm.get_shader_parameter("spiral")) == 0.0 and float(bm.get_shader_parameter("speed")) < 1.0 and float(bm.get_shader_parameter("flap")) < 1.0, "calm: fewer, slower, no spiral")
+	_lake_check(LakeBirds.total(true) > LakeBirds.total(false) and LakeBirds.total(true) <= 31.0, "calm takes a little longer")
+	for i in 300:
+		l.step(0.1)
+	_lake_check(not l.birds.on and not l.birds.node.visible, "calm birds end too")
+	l.birds.start(l.heart, true)
+	l.step(0.1)
+	_lake_check(l.birds.on and l.birds.node.visible, "they are out before leaving")
+	m.set_place(m.CITY)
+	l.step(0.1)
+	_lake_check(not l.birds.on and not l.birds.node.visible, "hidden after leaving the lake")
+	m.set_place(m.LAKE)
+	l.step(0.1)
+	_lake_check(not l.birds.on and not l.birds.node.visible, "they do not restart on their own")
+	m.calm.less_motion = false
 	m.set_place(m.CITY)
 	l.step(0.1)
 	_lake_check(not l.node.visible, "nothing of it over the rooftops")
+	_lake_check(not l.birds.node.visible, "nothing of the light birds over the rooftops")
 	m.sound.notes.clear()
 	m.set_place(was_place)
 	m.set_process(true)
