@@ -14,6 +14,18 @@ other switches have a page of their own, under "settings".
 
 "Golden Hour" and "Turning Flocks" by Waterys, made with Flow AI. They take turns. "Lanterns in the Snow" is the winter wonderland's own song. Turn the music on or off in the menu.
 
+## Dance to your own music
+
+Press Esc and switch on "dance to the music this PC plays". Then play any song, in any app, and the whole
+flock dances to it in every place: bass lets it breathe, each beat sends a ring of colour through it, and when a song
+opens up, birds of light join in. The game's own songs stay quiet meanwhile, and the falcon stays away.
+Songs with a clear beat show the most. "Less motion" in the settings makes it gentler. It starts switched off.
+
+How it listens: a small helper, `ears.exe`, is packed into the game and laid in the game's own data folder the first time
+you switch this on. It measures how loud the low, middle and high sounds are and tells the game, on this
+computer only. It never records, keeps or sends any sound, and it ends with the game or when you switch the dance
+off. Its full source is in the folder `ears`. Windows only. To start the game already dancing: `Murmuration.exe -- --dance`
+
 ## Calm places
 
 The menu's second row of places is made just for resting:

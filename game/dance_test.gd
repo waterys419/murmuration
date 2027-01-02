@@ -12,8 +12,12 @@ func run(t: Node) -> int:
 	m.set_place(m.LAKE)
 	await t.get_tree().process_frame
 	m.set_process(false)
-	_ok(d.on and not m.music_on and not m.sound.on, "dance is on and the game itself is silent")
-	_ok(m.settings_path != m.SETTINGS, "the real game's settings are not touched")
+	m.sound_btn.button_pressed = true
+	m.restless = 0.55
+	var dist0: float = m.dist
+	_ok(not d.on and m.sound.on and m._songs() and is_equal_approx(d.mood(0.55), 0.55), "off: the game is as always")
+	m.dance_btn.button_pressed = true
+	_ok(d.on and not m._songs() and not m.sound.on and not m.falcon.auto, "on: the game itself is silent, no falcon")
 	var beats := 0
 	var hue: Color = d._color
 	var top := -1e9
@@ -29,11 +33,11 @@ func run(t: Node) -> int:
 			top = maxf(top, m.flock.center.y)
 		if part[0] < 0.5:
 			_ok(d.risings == 0, "quiet part: no birds of light")
-			_ok(m.flock.hurry < 0.85 and m.restless < 0.3, "quiet part: slow and soft, hurry %.2f" % m.flock.hurry)
+			_ok(m.flock.hurry < 0.85 and d._mood < 0.3, "quiet part: slow and soft, hurry %.2f" % m.flock.hurry)
 			_ok(d.music > 0.99, "it knows that music plays")
 	_ok(d.risings == 1 and m.lake_light.birds.on, "loud part: the birds of light rise once")
 	_ok(m.dist > 95.0, "the camera steps back for it, %.0f m" % m.dist)
-	_ok(m.flock.hurry > 1.2 and m.restless > 0.7, "loud part: fast, hurry %.2f" % m.flock.hurry)
+	_ok(m.flock.hurry > 1.2 and d._mood > 0.7, "loud part: fast, hurry %.2f" % m.flock.hurry)
 	_ok(far_hue > 0.3 and d._hits.length() > 0.3, "rings and a new colour")
 	_ok(is_finite(top) and top < 130.0 and m.flock.center.length() < 170.0, "the flock stays in the picture, top %.0f" % top)
 	d.hear("rubbish")
@@ -41,7 +45,7 @@ func run(t: Node) -> int:
 	for i in 30 * 12:
 		m._process(1.0 / 30.0)
 	_ok(absf(m.dist - 60.0) < 0.01, "scrolling wins over the camera seat")
-	_ok(d.music < 0.01 and absf(m.flock.hurry - 1.0) < 0.1 and m.restless > 0.3, "no more sound: it flies on as always")
+	_ok(d.music < 0.01 and absf(m.flock.hurry - 1.0) < 0.1 and absf(d._mood - 0.55) < 0.1, "no more sound: it flies on as always")
 	# and now every place
 	for where: String in m.place_buttons:
 		m.set_place(where)
@@ -73,6 +77,19 @@ func run(t: Node) -> int:
 	m.lot.stop()
 	m.set_place(m.MARSH)
 	_ok(m.flock_inst.visible, "back at the marsh the birds are there")
+	# and off again, everything as before
+	m.set_place(m.LAKE)
+	m.dance_btn.button_pressed = false
+	m._process(1.0 / 30.0)
+	_ok(not d.on and m.sound.on and m._songs() and m.falcon.auto == m.falcon_wanted, "off: sound, songs and falcon are back")
+	_ok(m.flock.hurry == 1.0 and m.flock.roam == 1.0 and m.flock.lift == 46.0 and is_equal_approx(m.flock.restless, 0.55), "off: they fly as before")
+	_ok(is_zero_approx(m.bird_mat.get_shader_parameter("dance_on")) and not m.lake_light.birds.on and m.restless == 0.55, "off: no light left, your menu values untouched")
+	_ok(m.dist > 100.0, "off: the camera is back, %.0f m (was %.0f)" % [m.dist, dist0])
+	m.set_place(m.LOT)
+	m._process(1.0 / 30.0)
+	_ok(not m.flock_inst.visible, "off: the film set is empty again")
+	m.set_place(m.MARSH)
+	m.sound_btn.button_pressed = false
 	m.set_process(true)
 	print("[selftest] dance tests done; failures=", bad)
 	return bad

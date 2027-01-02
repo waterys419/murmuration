@@ -176,7 +176,7 @@ var look_pitch := 0.0
 var steer_sense := 0.3  # the steering sensitivity slider, gentle by default
 var steer_slider: HSlider
 var fly_wave_cool := 0.0
-var dance: Node  # the flock dances to the music of the PC (only in the dance build)
+var dance: Node  # the flock dances to the music this PC plays, if you switch it on
 var settings_path := SETTINGS
 var edge_haze := 1.0
 # how much thicker the air gets at the edge (x) and up high (y), in each place
@@ -216,6 +216,7 @@ var msg_tw: Tween
 var sky_buttons := {}
 var full_btn: Button
 var sound_btn: CheckButton
+var dance_btn: CheckButton
 # by Waterys; they play one after the other, round and round
 const SONGS := ["res://music/golden-hour.mp3", "res://music/turning-flocks.mp3"]
 var music: AudioStreamPlayer
@@ -246,8 +247,7 @@ func _ready() -> void:
 	if test_mode:
 		settings_path = "user://selftest_settings.cfg"
 	dance = preload("res://dance.gd").new()
-	if dance.wanted():
-		settings_path = "user://dance_settings.cfg"  # the real game keeps its own
+	dance.m = self
 	pal_a = SKIES[preset]
 	pal_b = SKIES[preset]
 	load_settings()
@@ -272,7 +272,8 @@ func _ready() -> void:
 		sound_btn.button_pressed = true
 		_say("Backlot 9.   Press 1 to be the fire, 2 to just burn, or Esc for the menu", 1.5)
 	add_child(dance)
-	dance.build(self)
+	if "--dance" in OS.get_cmdline_user_args() and not test_mode:
+		dance.set_on(true)
 	if test_mode:
 		var tr: Node = load("res://selftest.gd").new()
 		add_child(tr)
@@ -749,7 +750,7 @@ func _apply_sky(dt: float) -> void:
 	if at_lake:
 		_apply_lake(p, sd, glow, night, maxf(night, dusk), wind)
 	snow.emitting = p.snow and pal_mix > 0.3
-	flock.restless = clampf(restless + (0.25 if p.storm else 0.0), 0.0, 1.0)
+	flock.restless = clampf(dance.mood(restless) + (0.25 if p.storm else 0.0), 0.0, 1.0)
 	if calm_here:
 		calm.apply_sky(p, sd, night, wind, env.fog_light_color, env.fog_density)
 	if west.here:
@@ -822,6 +823,11 @@ func _same_song(a: AudioStream, b: AudioStream) -> bool:
 	return a != null and b != null and (a == b or place_songs.get(a.resource_path) == b or place_songs.get(b.resource_path) == a)
 
 
+# While they dance to your music, the game's own songs wait.
+func _songs() -> bool:
+	return music_on and not dance.on
+
+
 func _mix_music(dt: float) -> void:
 	var own := _place_song() if PLACE_SONGS.has(place) else null
 	# if the round is already playing this song, let it carry on instead of playing it twice
@@ -839,19 +845,19 @@ func _mix_music(dt: float) -> void:
 	place_mix = move_toward(place_mix, 1.0 if here else 0.0, dt / MUSIC_FADE)
 	music.volume_db = MUSIC_DB + linear_to_db(maxf(cos(place_mix * PI * 0.5), 0.0001))
 	place_music.volume_db = MUSIC_DB + linear_to_db(maxf(sin(place_mix * PI * 0.5) * west.ear.duck(), 0.0001))
-	music.stream_paused = not music_on or place_mix >= 1.0
-	place_music.stream_paused = not music_on
-	moon.ear.hold(place_mix if held and music_on else 0.0)
+	music.stream_paused = not _songs() or place_mix >= 1.0
+	place_music.stream_paused = not _songs()
+	moon.ear.hold(place_mix if held and _songs() else 0.0)
 	if held:
 		pass
 	elif place_mix > 0.0 and place_music.stream:
-		if not place_music.playing and music_on and not test_mode:
+		if not place_music.playing and _songs() and not test_mode:
 			place_music.play()
 	elif place_music.stream:
 		place_music.stop()
 		if not here:
 			place_music.stream = null
-	if place_mix <= 0.0 and place_music.stream == null and music.stream and not music.playing and music_on and not test_mode:
+	if place_mix <= 0.0 and place_music.stream == null and music.stream and not music.playing and _songs() and not test_mode:
 		music.play()
 
 
@@ -942,7 +948,7 @@ func set_place(next: String) -> void:
 	dust_row.visible = in_west
 	ride_btn.visible = in_west
 	_update_sky_labels()
-	falcon.auto = falcon_wanted and not calm_here and not in_moon and not in_lot
+	falcon.auto = falcon_wanted and not dance.on and not calm_here and not in_moon and not in_lot
 	if falcon_btn:
 		falcon_btn.disabled = calm_here or in_moon or in_lot
 	if drift_btn:
@@ -1069,7 +1075,7 @@ func _update_phase(dt: float) -> void:
 	phase_t += dt
 	match phase:
 		FLY:
-			if auto_evening:
+			if auto_evening and not dance.on:
 				ev = minf(ev + dt / 240.0, 0.72)
 				if ev >= 0.72:
 					start_roost()
@@ -1087,7 +1093,7 @@ func _update_phase(dt: float) -> void:
 				_say(quiet.get(place, "all settled. the marsh goes quiet"), 0.0)
 		NIGHT:
 			ev = move_toward(ev, 1.0, dt / 20.0)
-			if auto_evening and phase_t > 32.0:
+			if (auto_evening or dance.on) and phase_t > 32.0:
 				new_evening()
 		DAWN:
 			ev = move_toward(ev, 0.0, dt / 5.0)
@@ -2457,6 +2463,8 @@ func _build_ui() -> void:
 	_button(acts, "a new evening", func(): new_evening())
 	birds.add_child(acts)
 	bird_acts = acts
+	if dance.possible():
+		dance_btn = _check(birds, "dance to the music this PC plays", false, func(v): dance.set_on(v))
 
 	# the second page
 	var set_grid := GridContainer.new()
@@ -2482,7 +2490,7 @@ func _build_ui() -> void:
 	_check(toggles, "music", true, func(v): music_on = v)
 	falcon_btn = _check(toggles, "a falcon hunts on its own", true, func(v):
 		falcon_wanted = v
-		falcon.auto = v and not calm.is_calm(place) and not moon.here)
+		falcon.auto = v and not dance.on and not calm.is_calm(place) and not moon.here)
 	cursor_btn = _check(toggles, "birds avoid the cursor", cursor_scares, func(v):
 		cursor_scares = v
 		save_settings())

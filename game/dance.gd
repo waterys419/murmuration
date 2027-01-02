@@ -43,42 +43,97 @@ var _hurry := 1.0
 var _gaze := Vector3(0, 30, 0)
 var _roam := 1.0
 var _lift := 46.0
+var _mood := 0.4
+var _kept_dist := 125.0
+var _heard := false
+var _warned := false
+var _waited := 0.0
 
 
-static func ears_path() -> String:
-	return OS.get_executable_path().get_base_dir().path_join("ears.exe")
+const EARS := "res://ears/ears.exe"  # made from the source in the ears folder of the project
 
 
-func wanted() -> bool:
-	return "--dancetest" in OS.get_cmdline_user_args() or (OS.get_name() == "Windows" and FileAccess.file_exists(ears_path()))
+func possible() -> bool:
+	return OS.get_name() == "Windows" or m.test_mode
 
 
-func build(main: Node3D) -> void:
-	m = main
-	if not wanted():
+## The helper is packed into the game. It is laid beside your settings the first time you need it.
+func _ears() -> String:
+	var path := OS.get_user_data_dir().path_join("ears.exe")
+	var want := FileAccess.get_file_as_bytes(EARS)
+	if want.is_empty():
+		return ""
+	if not FileAccess.file_exists(path) or FileAccess.get_file_as_bytes(path) != want:
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		if f == null:
+			return ""
+		f.store_buffer(want)
+		f.close()
+	return path
+
+
+func set_on(yes: bool) -> void:
+	if yes == on or not possible():
 		return
-	on = true
-	if udp.bind(0, "127.0.0.1") == OK and not m.test_mode:
-		helper = OS.create_process(ears_path(), [str(udp.get_local_port()), str(OS.get_process_id())])
+	on = yes
+	if m.dance_btn:
+		m.dance_btn.set_pressed_no_signal(yes)
+	m.sound_btn.disabled = yes
 	# the PC's music is the music: the game itself stays silent, or it would dance to itself
-	m.music_on = false
-	m.sound_btn.button_pressed = false
-	m.sound_btn.disabled = true
-	m.auto_evening = false
-	m.falcon_wanted = false
-	if not m.test_mode:
-		m.set_sky("blue dusk")
-		m.set_place(m.LAKE)
-		m.fade_rect.visible = false
-	m.falcon.auto = false
-	m.dist = SEAT
-	_seat = SEAT
-	m.cam_h = 9.0
+	m.sound.set_on(not yes and m.sound_btn.button_pressed)
+	m.falcon.auto = m.falcon_wanted and not yes and not m.calm.is_calm(m.place) and not m.moon.here and not m.lot.here
+	if yes:
+		_begin()
+	else:
+		_end()
+
+
+func _begin() -> void:
+	news = 0.0
+	music = 0.0
+	_seen = -1
+	_warned = false
+	_heard = false
+	_waited = 0.0
+	_mood = m.restless
+	_kept_dist = m.dist
+	if udp.bind(0, "127.0.0.1") == OK and not m.test_mode:
+		var ears := _ears()
+		if ears != "":
+			helper = OS.create_process(ears, [str(udp.get_local_port()), str(OS.get_process_id())])
+	_arrive()
+	if m.phase == m.ROOST or m.phase == m.NIGHT:
+		m.new_evening()  # they were asleep
 	m._say("play a song, and the birds will dance", 1.0)
+
+
+func _end() -> void:
+	udp.close()
+	if helper > 0 and OS.is_process_running(helper):
+		OS.kill(helper)
+	helper = 0
+	bass = 0.0; mid = 0.0; high = 0.0; power = 0.0; music = 0.0
+	_hits = Vector4.ZERO
+	_draw_them()
+	m.lake_light.birds.stop()
+	var f: RefCounted = m.flock
+	f.mood_t = 0.0
+	if m.lot.here:
+		m.flock_inst.visible = false
+	if not m.west.busy():
+		f.hurry = 1.0
+		f.roam = 1.0
+		f.lift = home_lift()
+	m.dist = _kept_dist
 
 
 func _exit_tree() -> void:
 	udp.close()  # the helper sees the game end and stops by itself
+
+
+## How restless they are: what you chose in the menu, or what the song wants.
+func mood(chosen: float) -> float:
+	return _mood if on else chosen
 
 
 ## One message: is it listening, bass, mid, high, power, beats so far, strength of the last beat.
@@ -87,6 +142,7 @@ func hear(text: String) -> void:
 	if p.size() != 7:
 		return
 	news = 0.0
+	_heard = true
 	bass = clampf(p[1].to_float(), 0.0, 1.0)
 	mid = clampf(p[2].to_float(), 0.0, 1.0)
 	high = clampf(p[3].to_float(), 0.0, 1.0)
@@ -105,6 +161,10 @@ func step(dt: float) -> void:
 	while udp.is_bound() and udp.get_available_packet_count() > 0:
 		hear(udp.get_packet().get_string_from_ascii())
 	news += dt
+	_waited += dt
+	if not _heard and not _warned and _waited > 8.0 and not m.test_mode:
+		_warned = true
+		m._say("I cannot hear the music of this PC", 0.0)
 	if news > QUIET_AFTER:
 		bass = 0.0; mid = 0.0; high = 0.0; power = 0.0
 	var sounding := maxf(mid, bass) > 0.02
@@ -126,6 +186,12 @@ func step(dt: float) -> void:
 		birds.step(dt, calm)  # at the lake, the lake does it
 	if m.lot.here:
 		m.flock_inst.visible = on_set()
+	_draw_them()
+
+
+func _draw_them() -> void:
+	var calm: bool = m.calm.less_motion
+	var birds: RefCounted = m.lake_light.birds
 	var k := music * (0.4 if calm else 1.0)
 	var home: Vector3 = m.flock_inst.transform * m.flock.center
 	for bm in [m.bird_mat, m.bird_mat_m]:
@@ -192,7 +258,7 @@ func steer(dt: float) -> void:
 	f.hurry = _hurry
 	f.roam = _roam
 	f.lift = _lift
-	m.restless = lerpf(m.restless, lerpf(0.4, lerpf(0.1, 0.85, power), music), e)
+	_mood = lerpf(_mood, lerpf(m.restless, lerpf(0.1, 0.85, power), music), e)
 
 
 ## How high the flock flies in each place without music.
@@ -289,13 +355,3 @@ func _ground(at: Vector2) -> float:
 		elif g:
 			top = maxf(top, g.height(p.x, p.y))
 	return top if is_finite(top) else 0.0
-
-
-## Without a window the game rests, so an invisible try of the listening runs from here.
-func _process(dt: float) -> void:
-	if on and not m.test_mode and DisplayServer.get_name() == "headless":
-		step(minf(dt, 0.05))
-		if Engine.get_process_frames() % 60 == 0:
-			var f := FileAccess.open("user://heard.txt", FileAccess.WRITE)
-			f.store_line("news %.2f music %.2f bass %.2f mid %.2f high %.2f power %.2f beats %d helper %d" % [news, music, bass, mid, high, power, beats, helper])
-			f.close()
